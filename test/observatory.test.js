@@ -166,3 +166,18 @@ test('Nexus Resonance usage aliases preserve zero, missing and native precedence
  assert.equal(a.first,120);assert.equal(a.last,90);assert.equal(a.max,200);assert.equal(a.cacheEvents,3);assert.equal(a.changes,2);
  recordCacheCount(a,undefined);assert.equal(a.lastEventHasCache,false);assert.equal(a.last,90);
 });
+
+test('Nexus Resonance II preserves separate Gemini text parts without changing default',async()=>{
+ const {providerBody,compareGeminiParts}=await import('../lib/gateway/index.js');
+ const config={protocol:'gemini',model:'gemini-4-neon',params:{},promptPostProcessing:'semi'};
+ const messages=[{role:'system',content:'Rules'},{role:'user',content:'A'},{role:'user',content:'B'},{role:'assistant',content:'C'},{role:'user',content:'.'}];
+ const a=providerBody(config,messages,64),b=providerBody({...config,geminiPartsMode:'separate'},messages,64);
+ assert.deepEqual(a.contents[0].parts,[{text:'A\n\nB'}]);
+ assert.deepEqual(b.contents[0].parts,[{text:'A'},{text:'B'}]);
+ assert.deepEqual(a.systemInstruction,b.systemInstruction);
+ const report=compareGeminiParts(config,messages,64);
+ assert.equal(report.sameRoles,true);assert.equal(report.sameParameters,true);assert.equal(report.changedTurns,1);
+ const grown=providerBody({...config,geminiPartsMode:'separate'},[...messages,{role:'assistant',content:'D'},{role:'user',content:'.'}],64);
+ assert.deepEqual(grown.contents.slice(0,b.contents.length),b.contents);
+ assert.equal(messages[1].content,'A');
+});
