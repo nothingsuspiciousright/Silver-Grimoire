@@ -331,6 +331,39 @@ export function mountObservatory(parent,story){
    status.textContent='Диагностика кеша экспортирована · '+rows.length+' записей';
   }catch(e){status.textContent=e.message}
  }));
+ if(story)bar.append(button('✧ Экспорт структуры HTTP · TXT',async()=>{
+   try{
+    const data=await get('',story.id),modes=['send','reply','regenerate','continue','opening'];
+    let snapshot=null,source='local-swipe-preview';
+    if(data.payloadAvailable&&data.rows.some(r=>r.id===data.payloadId&&modes.includes(r.mode))){
+     try{const p=await get('/payload',story.id);if(p.id===data.payloadId){snapshot=p;source='sent-http'}}catch{}
+    }
+    if(!snapshot){
+     const {currentStory,macroRuntime}=await import('./narrative.js'),active=currentStory();
+     if(!active||active.id!==story.id)throw Error('Чат изменился');
+     const connection=selectedConnection(story.id);if(!connection)throw Error('Нет подключения');
+     const {magic}=previewSwipeMagic(active);
+     const response=await fetch('/api/observatory/preview-swipe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:active.id,revision:active.revision,connection,magic,macroRuntime:macroRuntime()})});
+     if(!response.ok)throw Error('Локальная сборка недоступна · HTTP '+response.status);
+     snapshot=await response.json();
+     if(currentStory()?.id!==active.id||currentStory()?.revision!==active.revision)throw Error('Чат изменился');
+    }
+    const payload=JSON.parse(snapshot.body),compiled=Array.isArray(snapshot.compiled)?snapshot.compiled:[],protocol=snapshot.protocol;
+    const turns=protocol==='gemini'?payload.contents:payload.messages;
+    const texts=u=>{const p=u?.parts??u?.content??u;return typeof p==='string'?[p]:Array.isArray(p)?p.flatMap(x=>typeof x?.text==='string'?[x.text]:[]):[]};
+    const bytes=s=>new TextEncoder().encode(s).length;
+    const safeRole=r=>['system','user','assistant','model','tool','developer'].includes(r)?r:'other';
+    const describe=(u,index)=>{const t=texts(u),joined=t.join('\n\n'),parts=u?.parts??u?.content;
+     const exactCompiled=compiled.flatMap((m,i)=>typeof m.content==='string'&&m.content===joined?[{index:i,role:safeRole(m.role)}]:[]).slice(0,20);
+     const markers=['[Start a new chat]','[New Chat]','[New chat]','[Start a new chat with the character]'];
+     return {index,role:safeRole(u?.role),bytes:bytes(JSON.stringify(u)),textChars:t.reduce((n,s)=>n+s.length,0),parts:Array.isArray(parts)?parts.map(p=>({kind:typeof p?.text==='string'?'text':p?.inlineData||p?.image_url?'image':'other',chars:typeof p?.text==='string'?p.text.length:null})):null,empty:!joined.trim(),knownMarker:markers.includes(joined.trim())?joined.trim():null,exactCompiled};
+    };
+    const row=data.rows.find(r=>r.id===snapshot.id),g=payload.generationConfig??{},numeric=o=>Object.fromEntries(Object.entries(o).filter(([k,v])=>['maxOutputTokens','max_tokens','max_completion_tokens','temperature','topP','top_p','topK','frequencyPenalty','presencePenalty','frequency_penalty','presence_penalty','stream','candidateCount','seed'].includes(k)&&['number','boolean'].includes(typeof v)));
+    const report={format:'Starlight HTTP Structure v1',source,providerSent:source==='sent-http',transport:snapshot.transport,protocol,route:snapshot.route,post:snapshot.post,topLevelFields:Object.keys(payload),system:payload.systemInstruction?describe({role:'system',parts:payload.systemInstruction.parts},0):null,turns:(Array.isArray(turns)?turns:[]).map(describe),parameters:{...numeric(payload),...numeric(g),thinkingLevel:['low','medium','high','minimal'].includes(g.thinkingConfig?.thinkingLevel)?g.thinkingConfig.thinkingLevel:null},audit:row?{mode:row.mode,usage:row.usage,prefix:row.prefix,cacheDetail:row.cacheDetail}:null,notes:['No new provider request','No story text or credentials included','Local preview is a swipe simulation, not historical HTTP','Exact compiled matches are indices, not source IDs']};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-http-structure.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    status.textContent='Структура экспортирована · '+(source==='sent-http'?'отправленный HTTP':'локальный свайп, без отправки');
+   }catch(e){status.textContent=e.message}
+ }));
  if(story)bar.append(button('Рассчитать контекст',async()=>{try{const response=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:selectedConnection(story.id)?.model??null,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});const v=await response.json();if(!response.ok)throw Error(v.error||'Ошибка компиляции');observePreview(v);refresh()}catch(e){status.textContent=e.message}}));
  return refresh();
 }
