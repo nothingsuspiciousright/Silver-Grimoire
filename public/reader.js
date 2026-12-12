@@ -293,6 +293,9 @@ function makeRow(row){
  if(dateLabel)meta.append(textEl('span','post-date','✧ '+dateLabel));
  const tokens=textEl('span','post-tokens',row.tokenLabel??'');tokens.title='Оценка по длине текста, не токенизатор модели';meta.append(tokens);
  if(row.model)meta.append(textEl('span','post-model',row.model));else if(row.role==='assistant')meta.append(textEl('span','post-model','Модель неизвестна'));
+ if(working&&row.role==='assistant'&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
+  const star=textEl('button','post-itemization','✧');star.type='button';star.title='Состав запроса · сообщение #'+(row.id+1);star.setAttribute('aria-label','Статистика запроса');star.onclick=()=>working?.action('itemization',row);meta.append(star);
+ }
  if(working&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
  const actions=textEl('div','post-actions',''),more=textEl('button','post-icon','⋯'),edit=textEl('button','post-icon','✎'),menu=textEl('div','post-menu','');
  postGlyph(more,'more');postGlyph(edit,'edit');more.type=edit.type='button';more.title='Действия сообщения';edit.title='Править текст';more.setAttribute('aria-label','Действия сообщения');more.setAttribute('aria-expanded','false');edit.setAttribute('aria-label','Править текст');edit.onclick=()=>startEdit(row);menu.hidden=true;
