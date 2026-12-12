@@ -142,6 +142,23 @@ function cacheInspector(host,row){
  const total=row.protocol==='anthropic'?[u.prompt_tokens,u.cached_tokens,u.cache_creation_tokens].every(valid)?u.prompt_tokens+u.cached_tokens+u.cache_creation_tokens:null:u.prompt_tokens;
  line(card,'Кеш провайдера',valid(u.cached_tokens)?fmt(u.cached_tokens)+' t':'—');
  line(card,'Доля кеша прошлого запроса',valid(total)&&total>0&&valid(u.cached_tokens)?fmt(Math.round(1000*u.cached_tokens/total)/10)+'%':'—');
+ line(card,'Запрос · время / ID',new Date(row.startedAt).toLocaleString()+' · '+row.id);
+ if(row.protocol==='gemini')line(card,'Явный cachedContent',row.explicitCache==null?'—':row.explicitCache?'Присутствует':'Отсутствует в запросе Starlight');
+ const a=row.cacheUsageAudit;
+ if(a){
+  line(card,'UsageMetadata · событий',fmt(a.events));
+  line(card,'Событий с cachedContentTokenCount',fmt(a.cacheEvents));
+  line(card,'Первое / последнее значение кеша',fmt(a.first)+' / '+fmt(a.last));
+  line(card,'Изменений значения в потоке',fmt(a.changes));
+  line(card,'Последний usage содержит кеш',a.lastEventHasCache?'Да':'Нет');
+ }
+ const p=row.cachePrecision;
+ if(p?.status==='local-text'){
+  line(card,'Совпавшие целые блоки · текст','≈ '+fmt(p.tokens)+' t');
+  line(card,'Токенизатор',p.engine??'Локальный');
+  if(valid(u.cached_tokens))line(card,'Разница оценки и кеша',fmt(p.tokens-u.cached_tokens)+' t');
+  card.append(el('p','panel-note','Только текст совпавших целых блоков; без частичного блока, служебной упаковки и серверной токенизации. Разница не доказывает потерю кеша.'));
+ }else if(d)line(card,'Токенизация префикса','Недоступна / нет завершённого расчёта');
  if(!d){card.append(el('p','panel-note','Нужны два запроса одной серии в текущей сессии сервера.'));host.append(card);return}
  line(card,'Совпавший префикс · минимум',fmt(d.matchedBytePercent)+'% байтов');
  line(card,'Совпавшие блоки',fmt(row.prefix?.matched)+' / '+fmt(row.prefix?.currentUnits));
