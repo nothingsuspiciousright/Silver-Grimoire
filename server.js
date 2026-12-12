@@ -14,7 +14,7 @@ import {createMigrationSnapshot,migrationCapacity} from './lib/migration-copy.js
 import {join as joinPath} from 'node:path';
 import {createLinguisticInstaller} from './lib/linguistic-installer.js';
 import {createCredentials} from './lib/credentials.js';
-import {discoverModels} from './lib/model-catalog.js';
+import {discoverModels,probeExplicitCache} from './lib/model-catalog.js';
 import {modelHealth} from './lib/model-health.js';
 import {createObservatory} from './lib/observatory.js';
 import {createGeneration} from './lib/generation.js';
@@ -250,6 +250,15 @@ const server=createServer(async(req,res)=>{
       else if(b.op==='clear'){await credentials.clear(b.id);json(res,200,{saved:false})}
       else throw new LibraryError('Invalid credential operation');
      }catch(e){if(!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Local credential storage error'})}return;
+    }
+    if(url.pathname==='/api/observatory/cache-probe'){
+     try{
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
+      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>32768)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+      let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+      if(!b||typeof b!=='object'||Array.isArray(b))throw new LibraryError('Invalid request');
+      json(res,200,await probeExplicitCache(await credentials.resolve(b)));
+     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:e instanceof LibraryError?e.message:'Cache probe unavailable'})}return;
     }
     if(url.pathname==='/api/models/health'){
      try{
