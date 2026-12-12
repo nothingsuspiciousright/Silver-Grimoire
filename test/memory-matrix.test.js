@@ -157,3 +157,24 @@ test('Lunar Cache benchmark · 240–298 message history, 30 successive local co
  t.diagnostic('LUNAR_CACHE_RESULT '+JSON.stringify(report));
  assert(newBytes>oldBytes,'stable wire prefix should increase in controlled fixture');
 });
+
+test('Historical cache regression: isolate the 8000 to 16000 output reserve change',async t=>{
+ const {providerBody}=await import('../lib/gateway/index.js');
+ const f=fixture(240);
+ const config={protocol:'gemini',model:'gemini-test',params:{},geminiOptions:{},promptPostProcessing:'semi'};
+ const prefix=(a,b)=>{const x=[a.systemInstruction,...a.contents],y=[b.systemInstruction,...b.contents];let n=0;while(n<x.length&&n<y.length&&JSON.stringify(x[n])===JSON.stringify(y[n]))n++;return n};
+ for(const pressure of [false,true]){
+  const input=structuredClone(f);
+  if(pressure)for(let i=input.end;i<input.rows.length;i++)input.rows[i].mes=('Historical scene '+i+' ').repeat(500);
+  input.memory.chronicleConfig.reservePercent=4;
+  const old=compile({...input,settings:{context:100000,output:8000,recapOnly:false}});
+  const next=compile({...input,settings:{context:100000,output:16000,recapOnly:false}});
+  assert(!old.blocked,old.warnings.join('; '));assert(!next.blocked,next.warnings.join('; '));
+  const a=providerBody(config,old.messages,8000),b=providerBody(config,next.messages,16000);
+  assert.equal(old.budget.available,92000);assert.equal(next.budget.available,84000);
+  const report={pressure,oldInput:old.budget.estimated,newInput:next.budget.estimated,oldHistory:old.trace.filter(x=>x.source.startsWith('history:')).length,newHistory:next.trace.filter(x=>x.source.startsWith('history:')).length,matchingUnits:prefix(a,b),sameSystem:JSON.stringify(a.systemInstruction)===JSON.stringify(b.systemInstruction)};
+  t.diagnostic('HISTORICAL_CACHE_RESERVE '+JSON.stringify(report));
+  if(!pressure){assert.deepEqual(a.contents,b.contents);assert.deepEqual(a.systemInstruction,b.systemInstruction)}
+  assert(next.budget.estimated<=next.budget.available);
+ }
+});
