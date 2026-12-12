@@ -20,6 +20,7 @@ test('local ledger persists only metadata, payload and prefix are process-local'
  const disk=await Promise.all((await readdir(join(root,'observatory'))).map(n=>readFile(join(root,'observatory',n),'utf8')));
  assert(!disk.join('').includes('SECRET_KEY'));assert(!disk.join('').includes('PRIVATE_CONTENT'));
  const reopened=createObservatory(root),v=await reopened.list(context.story);assert.equal(v.retained,2);assert.equal(v.totals.openai.fields.cached_tokens.sum,3);assert.equal(reopened.payload(context.story),null);assert.equal(o.payload(context.story).id,b.id);
+ const historical=await reopened.record(a.id);assert.equal(historical.id,a.id);assert.equal(historical.usage.cached_tokens,3);assert.equal(historical.budget.estimated,20);assert.equal(await reopened.record(b.id),null);assert.equal(await reopened.record('../private'),null);
 });
 
 test('request shape persists only allowlisted parameter and role metadata',async t=>{
