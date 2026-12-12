@@ -13,7 +13,7 @@ import {switchMagic,prepareMagic,finishMagic} from './narrative-magic.js';
 import {luminanceRequest,mountLuminance} from './luminance.js';
 import {beginLoading,settleContent,restorePanelPosition} from './loading.js';
 import {selectedConnection} from './connections.js';
-import {observeStory,openPromptView,openMessageItemization} from './observatory.js';
+import {observeStory,openPromptView,openMessageItemization,openMemoryDelivery} from './observatory.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
@@ -297,6 +297,7 @@ dialog.addEventListener('close',()=>{const fn=resolveForm;resolveForm=null;fn?.(
 $('narrative-close').onclick=()=>dialog.close();
 $('narrative-form').onsubmit=e=>{e.preventDefault();const fn=resolveForm;resolveForm=null;const data={title:$('narrative-name').value,text:$('narrative-text').value};dialog.close();fn?.(data)};
 async function action(op,row,variant){
+ if(op==='memory-delivery'){if(active&&!row.temporary&&active.rowIds[row.id])openMemoryDelivery(currentStory(),row,active.rowIds[row.id]);return}
  if(!active||busy)return;
  const a=active;
  if(op==='recover-partial'){
