@@ -13,7 +13,7 @@ import {switchMagic,prepareMagic,finishMagic} from './narrative-magic.js';
 import {luminanceRequest,mountLuminance} from './luminance.js';
 import {beginLoading,settleContent,restorePanelPosition} from './loading.js';
 import {selectedConnection} from './connections.js';
-import {observeStory,openPromptView} from './observatory.js';
+import {observeStory,openPromptView,openMessageItemization} from './observatory.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
@@ -92,10 +92,9 @@ function scheduleDraftEdges(){if(draftEdgeFrame)return;draftEdgeFrame=requestAni
 draft.addEventListener('scroll',scheduleDraftEdges,{passive:true});
 new ResizeObserver(scheduleDraftEdges).observe(draft);
 document.fonts?.ready.then(scheduleDraftEdges);
-const quickReplyButton=$('quick-replies-toggle');
 function draftText(text){draft.value=text;saveDraft(true)}
 function insertReply(text){if(!active||busy)return;const start=draft.selectionStart??draft.value.length,end=draft.selectionEnd??start;let value=draft.value.slice(0,start)+text+draft.value.slice(end);const escape=start===0&&value.startsWith('/');if(escape)value='/'+value;draftText(value);const cursor=start+text.length+(escape?1:0);draft.focus();draft.setSelectionRange(cursor,cursor)}
-const quickReplyMenu=bindQuickReplies({draft,trigger:quickReplyButton,popup:$('quick-replies-popover'),currentStory,canEdit:()=>!!active&&!busy,insert:insertReply,runScript:runStoryScript,openSettings:()=>document.dispatchEvent(new Event('starlight:quick-reply-settings'))});
+const quickReplyMenu=bindQuickReplies({draft,popup:$('quick-replies-popover'),currentStory,canEdit:()=>!!active&&!busy,insert:insertReply,runScript:runStoryScript,openSettings:()=>document.dispatchEvent(new Event('starlight:quick-reply-settings'))});
 
 const personaButton=$('quick-persona'),personaPopup=$('persona-popover'),personaContent=$('persona-quick-content');
 let personaEpoch=0;
@@ -229,7 +228,7 @@ function sync(){
   brandName.textContent=title;brandTitle.dataset.story=isStory;brandSubtitle.hidden=!!active;fitStoryTitle();
  }
  brandTitle.disabled=!active||busy;brandTitle.title=active?'Переименовать чат · '+title:'Starlight Constellations';
- document.body.dataset.assistant=active?.assistant?'on':'off';const enabled=!!active,connection=active?selectedConnection(active.id):null;tools.hidden=!enabled;quickReplyButton.hidden=!enabled||!quickRepliesEnabled();quickReplyButton.disabled=!enabled||busy||!quickRepliesEnabled();if(!enabled||busy||!quickRepliesEnabled())quickReplyMenu.close();draft.disabled=!enabled||busy;send.disabled=!enabled||busy;draft.placeholder=enabled?(connection?'Продолжение истории…':'Добавить сообщение вручную…'):'Открой историю…';
+ document.body.dataset.assistant=active?.assistant?'on':'off';const enabled=!!active,connection=active?selectedConnection(active.id):null;tools.hidden=!enabled;if(!enabled||busy||!quickRepliesEnabled())quickReplyMenu.close();draft.disabled=!enabled||busy;send.disabled=!enabled||busy;draft.placeholder=enabled?(connection?'Продолжение истории…':'Добавить сообщение вручную…'):'Открой историю…';
  draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;
  $('composer-status').textContent=enabled?(connection?connection.model:'Ручное редактирование')+(active.chronicleNotice==='draft-ready'?' · ✧ том готов':''):'Только чтение';
  $('narrative-undo').disabled=busy||!active?.undo;$('narrative-redo').disabled=busy||!active?.redo;
@@ -315,6 +314,7 @@ async function action(op,row,variant){
  const message=a.rowIds[row.id];if(!message)return;
  if(op==='continue'){if(!swipeState(row).canContinue)return;await generate('continue',false,false,row.id===a.messages-1?null:row);return}
  const base={op,message};
+ if(op==='itemization'){openMessageItemization(row);return}
  if(op==='prompt-view'){openPromptView(currentStory(),row,currentStory);return}
  if(op==='luminance'){
   const kind=variant?.kind,t=editTicket(row);let text=variant?.text??'';
