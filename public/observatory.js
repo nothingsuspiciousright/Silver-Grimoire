@@ -142,7 +142,24 @@ function proxyIntelligence(host,row,story){
  const p=row?.proxyCache??{};
  line(card,'Прочитано из кеша · HTTP',fmt(p.readTokens));
  line(card,'Записано в кеш · HTTP',fmt(p.writeTokens));
- line(card,'Стоимость · HTTP',typeof p.costUsd==='number'?'
+ line(card,'Стоимость · HTTP',typeof p.costUsd==='number'?'USD '+String(p.costUsd):'—');
+ card.append(el('p','panel-note','Только фактические числовые заголовки ответа. Прочерк — данные не получены.'));
+ if(story){
+  const result=el('p','panel-note','Проверка списка кешей: только GET, без создания кеша и генерации.');
+  const probe=button('Проверить Explicit Cache',async()=>{
+   const connection=selectedConnection(story.id);
+   if(!connection){result.textContent='Нет активного подключения';return}
+   probe.disabled=true;
+   try{
+    const r=await fetch('/api/observatory/cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(connection)});
+    const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
+    result.textContent='HTTP '+v.status+(v.listAccepted?' · список доступен; создание и стоимость не проверены.':' · список недоступен; поддержка создания не установлена.');
+   }catch(e){result.textContent=e.message}finally{probe.disabled=false}
+  });card.append(probe,result);
+ }
+ host.append(card);
+}
+function cacheInspector(host,row){
  const card=el('section','panel-card');card.append(el('h3','','✧ Astral Cache · Inspector'));
  const u=row.usage??{},d=row.cacheDetail;
  const valid=n=>Number.isSafeInteger(n)&&n>=0;
