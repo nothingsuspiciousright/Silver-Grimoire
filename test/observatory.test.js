@@ -108,3 +108,46 @@ test('Origin Trace identifies changed history inside merged wire user block with
  const disk=await Promise.all((await readdir(join(root,'observatory'))).map(n=>readFile(join(root,'observatory',n),'utf8')));
  assert(!disk.join('').includes('PRIVATE'));assert(!disk.join('').includes('preset:main'));
 });
+
+test('Cache Stability: native Gemini preserves historical wire prefix across moving live-tail instructions',async t=>{
+ const {providerBody}=await import('../lib/gateway/index.js');
+ const root=await mkdtemp(join(tmpdir(),'starlight-cache-stability-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const o=createObservatory(root,{tokenizer:{measure:async()=>({status:'unavailable'})}});
+ const config={url:new URL('https://proxy.invalid/v1beta/models/gemini-test:generateContent'),protocol:'gemini',model:'gemini-test',key:'fixture',stream:false,promptPostProcessing:'semi',params:{},geminiOptions:{}};
+ const context={config,story:'a'.repeat(32),revision:1,mode:'send',preview:{budget:{estimated:90000}},mediaCount:0};
+ const messages=n=>{
+  const result=[{role:'system',content:'Stable instruction '.repeat(1000)}];
+  for(let i=0;i<n;i++){
+   if(i===n-2)result.push({role:'system',content:'Live memory and note revision '+n});
+   result.push({role:'user',content:('User turn '+i+' ').repeat(200)},{role:'assistant',content:('Model turn '+i+' ').repeat(200)});
+  }
+  result.push({role:'user',content:'Next turn '+n});return result;
+ };
+ let previous=null;
+ for(let n=40;n<=48;n++){
+  const payload=providerBody(config,messages(n),4096);
+  const row=await o.begin(context,JSON.stringify(payload));
+  if(previous){
+   assert.deepEqual(payload.systemInstruction,previous.systemInstruction);
+   assert.equal(row.successComparison.otherChangedCount,0);
+   assert.deepEqual(row.successComparison.changedFields,[]);
+   assert(row.successComparison.prefix.matched>=1+2*(n-3));
+  }
+  row.httpStatus=200;await o.finish(row,'saved',{prompt_tokens:80000,completion_tokens:1000});previous=payload;
+ }
+});
+test('Cache Stability: failed request cannot replace successful baseline; extra fields are compared without exposing values',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-cache-baseline-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const o=createObservatory(root,{tokenizer:{measure:async()=>({status:'unavailable'})}});
+ const context={config:{url:new URL('https://proxy.invalid/v1beta/models/gemini-test:generateContent'),protocol:'gemini',model:'gemini-test',key:'fixture'},story:'a'.repeat(32),revision:1,mode:'send',preview:{budget:{estimated:20}},mediaCount:0};
+ const payload=(text,seed)=>JSON.stringify({systemInstruction:{parts:[{text:'stable'}]},contents:[{role:'user',parts:[{text}]}],generationConfig:{seed},customField:'PRIVATE_EXTRA_'+seed});
+ const a=await o.begin(context,payload('original',1));a.httpStatus=200;await o.finish(a,'saved',{prompt_tokens:20,completion_tokens:3});
+ const b=await o.begin(context,payload('failed',2));b.httpStatus=503;await o.finish(b,'error',null);
+ const c=await o.begin(context,payload('original',3));
+ assert.equal(c.prefix.matched,1);
+ assert.equal(c.successComparison.baselineId,a.id);
+ assert.equal(c.successComparison.prefix.matched,2);
+ assert.deepEqual(c.successComparison.changedFields,['generationConfig']);
+ assert.equal(c.successComparison.otherChangedCount,1);
+ assert(!JSON.stringify(c).includes('PRIVATE_EXTRA'));
+});
