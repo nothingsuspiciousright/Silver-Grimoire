@@ -258,7 +258,7 @@ const server=createServer(async(req,res)=>{
       let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!b||typeof b!=='object'||Array.isArray(b)||b.confirmSyntheticCache!==true)throw new LibraryError('Explicit paid probe confirmation required',422);
       const resolved=await credentials.resolve(b);
-      json(res,200,await probeSyntheticCache({...resolved,confirmSyntheticCache:true}));
+      json(res,200,await probeSyntheticCache({...resolved,confirmSyntheticCache:true,syntheticScenario:b.syntheticScenario}));
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:e instanceof LibraryError?e.message:'Synthetic probe unavailable; no automatic retry'})}return;
     }
     if(url.pathname==='/api/observatory/cache-probe'){
