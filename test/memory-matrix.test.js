@@ -178,3 +178,17 @@ test('Historical cache regression: isolate the 8000 to 16000 output reserve chan
   assert(next.budget.estimated<=next.budget.available);
  }
 });
+
+test('Stable Horizon preserves anchor across growth and protects mandatory tail',async()=>{
+ const {stableHorizon}=await import('../lib/silver-spectrum.js');
+ const rows=Array.from({length:100},(_,i)=>({i,cost:1000}));
+ const cost=r=>r.cost;
+ const a=stableHorizon(rows,cost,80000,14000,14);
+ assert.equal(a.reason,'rebased');assert(a.headroom>=4000);
+ const b=stableHorizon([...rows,{cost:1000}],cost,80000,14000,14,a.start);
+ assert.equal(b.start,a.start);assert.equal(b.reason,'retained');
+ const c=stableHorizon(rows,cost,80000,80000,14);
+ assert.equal(c.start,20);assert.equal(c.headroom,0);
+ assert.equal(stableHorizon(rows,cost,100000,14000,14,a.start).start,0);
+ assert.equal(stableHorizon(rows,cost,10000,14000,14).reason,'pressure');
+});
