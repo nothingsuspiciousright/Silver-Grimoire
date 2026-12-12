@@ -4,7 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
-import {connection,auxiliaryConnection,requestCompletion,createGeneration} from '../lib/generation.js';
+import {connection,auxiliaryConnection,requestCompletion,createGeneration,createMemoryDelivery,confirmMemoryDelivery} from '../lib/generation.js';
 import {createLibrary} from '../lib/library-store.js';
 import {createNarrative} from '../lib/narrative-store.js';
 import {createIdentity} from '../lib/identity-store.js';
@@ -743,4 +743,28 @@ test('Nexus separate parts is opt-in on the actual Gemini request and never inhe
  assert.deepEqual(bodies[0].generationConfig,bodies[1].generationConfig);
  assert.equal(auxiliaryConnection({...base,geminiPartsMode:'separate'}).geminiPartsMode,'joined');
  assert.equal(connection({...config,geminiPartsMode:'separate'}).geminiPartsMode,'joined');
+});
+
+test('memory delivery confirms exact text only in actual provider content',()=>{
+ const d=createMemoryDelivery({memory:{mode:'chronicle'},messages:[{role:'system',content:'HIDDEN · only James knows'},{role:'system',content:'The ship left Calais'},{role:'user',content:'not a memory'}],trace:[{source:'memory:verified',role:'system',estimatedTokens:8},{source:'memory:recall:volume:0',role:'system',estimatedTokens:7},{source:'history:1',role:'user'}]},'send');
+ assert.equal(d.entries.length,2);assert.equal(d.wireObserved,false);
+ confirmMemoryDelivery(d,JSON.stringify({systemInstruction:{parts:[{text:'Prefix\\nHIDDEN · only James knows'}]},contents:[{role:'user',parts:[{text:'not a memory'}]}],unused:'The ship left Calais'}));
+ assert.equal(d.wireObserved,true);assert.equal(d.entries[0].confirmed,true);assert.equal(d.entries[1].confirmed,false);
+});
+test('memory delivery is saved per generation variant and remains immutable after memory changes',async t=>{
+ const {id,n,s,story}=await setup(t);
+ let current=await n.mutate(story.id,{op:'memory',revision:story.revision,action:{type:'summary-only'}});
+ current=await n.mutate(story.id,{op:'memory',revision:current.revision,action:{type:'summary-current-edit',text:'Historical anchor one.'}});
+ const generate=createGeneration(n,s,id,async()=>success());
+ current=await generate({story:story.id,revision:current.revision,connection:config,draft:'Hello'},signal(),()=>{});
+ const snapshot=await n.snapshot(story.id),message=snapshot.rowIds.at(-1);
+ const first=await n.readMemoryDelivery(story.id,message,snapshot.revision,0);
+ assert.ok(first?.entries.some(e=>e.text.includes('Historical anchor one.')&&e.confirmed));
+ current=await n.mutate(story.id,{op:'memory',revision:current.revision,action:{type:'summary-current-edit',text:'Historical anchor two.'}});
+ current=await generate({story:story.id,revision:current.revision,connection:config,mode:'regenerate'},signal(),()=>{});
+ const after=await n.snapshot(story.id);
+ assert.deepEqual(await n.readMemoryDelivery(story.id,message,after.revision,0),first);
+ const second=await n.readMemoryDelivery(story.id,message,after.revision,1);
+ assert.ok(second?.entries.some(e=>e.text.includes('Historical anchor two.')&&e.confirmed));
+ assert.ok(!second.entries.some(e=>e.text.includes('Historical anchor one.')));
 });
