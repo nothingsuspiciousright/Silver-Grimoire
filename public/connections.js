@@ -194,7 +194,21 @@ export function mountConnections(parent,story){
    try{const r=await fetch('/api/models/health',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:inputKey,profileId:stored?draftId:undefined,keyless:keyless.checked,force:force===true})});const v=await r.json();if(ticket!==healthTicket||scope!==catalogScope(endpoint.value,discovery.value)||inputKey!==key.value||!picker.isConnected)return;health=r.ok?v:{status:'unavailable',rows:[],local:[]};paint()}catch{if(ticket===healthTicket&&picker.isConnected){health={status:'unavailable',rows:[],local:[]};paint()}}finally{if(ticket===healthTicket)pulse.disabled=false}
   }
   const entry=()=>catalogs[catalogScope(endpoint.value,discovery.value)]??{models:[],pins:[],errors:[]};
-  function showSelection(){updateReasoning();badge.textContent=selection?'Выбрано: '+selection.name+' · '+selection.label+' · '+selection.protocol+' · '+selection.base:'Ручной ID · адрес используется без автоматического маршрута'}
+  function routeProtocol(m){return m?.protocol==='gemini'?'Native Gemini':m?.protocol==='anthropic'?'Native Anthropic':'OpenAI-compatible'}
+   function showSelection(){
+    updateReasoning();
+    const protocol=selection?.protocol??'openai';
+    let url='';
+    try{
+     const u=new URL(selection?.base??endpoint.value.trim()),p=u.pathname.replace(/\/+$/,'');
+     u.username='';u.password='';u.search='';u.hash='';
+     u.pathname=protocol==='gemini'?p+'/models/'+encodeURIComponent(model.value)+':'+(stream.checked?'streamGenerateContent':'generateContent'):protocol==='anthropic'?p+'/messages':p.endsWith('/chat/completions')?p:p+'/chat/completions';
+     if(protocol==='gemini'&&stream.checked)u.searchParams.set('alt','sse');
+     url=u.href;
+    }catch{}
+    badge.textContent=(selection?'Выбрано: '+selection.name+' · '+selection.label:'Ручной ID')+' · '+routeProtocol(selection)+(url?' · '+url:'');
+   }
+   stream.addEventListener('change',showSelection);
   function invalidate(){health=null;healthTicket++;pulse.disabled=false;selection=null;group='all';limit=60;showSelection();paint()}
   endpoint.addEventListener('input',()=>{invalidate();checkKey()});discovery.onchange=invalidate;
   search.oninput=()=>{limit=60;list.scrollTop=0;paint()};key.addEventListener('input',()=>{health=null;healthTicket++;pulse.disabled=false;paint()});
@@ -207,12 +221,12 @@ export function mountConnections(parent,story){
    count.textContent=String(models.length);filters.replaceChildren();
    const groups=[['all','Все'],['pinned','★ Избранные'],['healthy','Доступные'],...Array.from(routes,([r,label])=>[r||'direct',label])];
    for(const [id,label] of groups){const b=button(label,()=>{group=id;limit=60;list.scrollTop=0;paint()});b.setAttribute('aria-pressed',String(group===id));filters.append(b)}
-   const q=search.value.trim().toLowerCase(),visible=models.filter(m=>(group==='all'||group==='pinned'&&pinSet.has(m.key)||group==='healthy'&&healthFor(m,index).state==='good'||group===(m.route||'direct'))&&(!q||[m.name,m.id,m.label].some(s=>s.toLowerCase().includes(q)))).sort((a,b)=>Number(pinSet.has(b.key))-Number(pinSet.has(a.key))||a.name.localeCompare(b.name));
+   const q=search.value.trim().toLowerCase(),visible=models.filter(m=>(group==='all'||group==='pinned'&&pinSet.has(m.key)||group==='healthy'&&healthFor(m,index).state==='good'||group===(m.route||'direct'))&&(!q||[m.name,m.id,m.label,routeProtocol(m)].some(s=>s.toLowerCase().includes(q)))).sort((a,b)=>Number(pinSet.has(b.key))-Number(pinSet.has(a.key))||a.name.localeCompare(b.name));
    const scrollTop=list.scrollTop;list.replaceChildren();let marked=false;
    for(const m of visible.slice(0,limit)){
     if(pinSet.has(m.key)&&!marked){list.append(el('div','model-section-label','★ ИЗБРАННЫЕ'));marked=true}
     const row=el('div','model-row'),choose=button('',()=>{selection=m;model.value=m.id;showSelection();paint();changed(true)}),pin=button(pinSet.has(m.key)?'★':'☆',()=>{const scope=catalogScope(endpoint.value,discovery.value);if(!scope)return;const d=entry(),next=new Set(d.pins??[]);if(next.has(m.key))next.delete(m.key);else next.add(m.key);catalogs[scope]={...d,pins:[...next].slice(0,500)};saveCatalogs();paint()});
-    choose.className='model-choice';choose.setAttribute('aria-pressed',String(selection?.key===m.key));choose.append(el('span','model-name',(selection?.key===m.key?'✓  ':'')+m.name));if(m.id!==m.name)choose.append(el('small','model-id',m.id));choose.append(el('span','model-route',m.label+(m.stale?' · старый каталог':'')));choose.setAttribute('aria-label','Выбрать '+m.name+' · '+m.label);pin.className='model-pin';pin.setAttribute('aria-label',(pinSet.has(m.key)?'Открепить ':'Закрепить ')+m.name+' · '+m.label);pin.setAttribute('aria-pressed',String(pinSet.has(m.key)));const h=healthFor(m,index),meta=el('span','model-health-meta'),routeBadge=choose.querySelector('.model-route');routeBadge.replaceWith(meta);meta.append(routeBadge);
+    choose.className='model-choice';choose.setAttribute('aria-pressed',String(selection?.key===m.key));choose.append(el('span','model-name',(selection?.key===m.key?'✓  ':'')+m.name));if(m.id!==m.name)choose.append(el('small','model-id',m.id));choose.append(el('span','model-route',m.label+' · '+routeProtocol(m)+(m.stale?' · старый каталог':'')));choose.setAttribute('aria-label','Выбрать '+m.name+' · '+m.label+' · '+routeProtocol(m));pin.className='model-pin';pin.setAttribute('aria-label',(pinSet.has(m.key)?'Открепить ':'Закрепить ')+m.name+' · '+m.label);pin.setAttribute('aria-pressed',String(pinSet.has(m.key)));const h=healthFor(m,index),meta=el('span','model-health-meta'),routeBadge=choose.querySelector('.model-route');routeBadge.replaceWith(meta);meta.append(routeBadge);
     const code=Number.isInteger(h.remote?.lastStatus)?h.remote.lastStatus:null,localCode=Number.isInteger(h.local?.httpStatus)?h.local.httpStatus:null;
     const addCode=(value,source)=>{const t=el('small','model-health-code '+(value>=400?'error':value>=200&&value<300?'ok':''),source+' '+value);t.title=source==='HTTP'?'Последний HTTP-код по данным прокси':'HTTP-код последнего запроса Starlight';meta.append(t)};
     if(code!==null)addCode(code,'HTTP');if(localCode!==null)addCode(localCode,'Local');if(code===null&&localCode===null){if(Number.isInteger(h.remote?.cooldownSeconds)&&h.remote.state==='warn'){const seconds=h.remote.cooldownSeconds;meta.append(el('small','model-health-code cooldown','Cooldown · '+Math.floor(seconds/60)+'м '+seconds%60+'с'))}else{const t=el('small','model-health-code','HTTP —');t.title='Прокси не сообщил HTTP-код модели';meta.append(t)}}
