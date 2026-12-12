@@ -728,3 +728,19 @@ test('Nexus Resonance III buffered SSE keeps wire protocol and commits complete 
  const v=await g({story:story.id,revision:0,connection:{...config,bufferedStream:true},draft:'Hi'},signal(),e=>{if(e.type==='delta')deltas.push(e.text)});
  assert.deepEqual(deltas,['Привет мир']);assert.equal((await history(n,v)).at(-1).mes,'Привет мир');
 });
+
+test('Nexus separate parts is opt-in on the actual Gemini request and never inherited by memory jobs',async()=>{
+ const base={...config,endpoint:'https://example.invalid/v1beta',model:'gemini-4-neon',selection:{id:'gemini-4-neon',base:'https://example.invalid/v1beta',protocol:'gemini'},stream:false,promptPostProcessing:'semi'};
+ const messages=[{role:'system',content:'Rules'},{role:'user',content:'A'},{role:'user',content:'B'}];
+ const bodies=[];
+ for(const mode of [undefined,'separate','joined']){
+  await requestCompletion(connection({...base,geminiPartsMode:mode}),messages,64,signal(),()=>{},async(url,o)=>{bodies.push(JSON.parse(o.body));return Response.json({candidates:[{content:{parts:[{text:'OK'}]},finishReason:'STOP'}]})});
+ }
+ assert.deepEqual(bodies[0],bodies[2]);
+ assert.deepEqual(bodies[0].contents[0].parts,[{text:'A\n\nB'}]);
+ assert.deepEqual(bodies[1].contents[0].parts,[{text:'A'},{text:'B'}]);
+ assert.deepEqual(bodies[0].systemInstruction,bodies[1].systemInstruction);
+ assert.deepEqual(bodies[0].generationConfig,bodies[1].generationConfig);
+ assert.equal(auxiliaryConnection({...base,geminiPartsMode:'separate'}).geminiPartsMode,'joined');
+ assert.equal(connection({...config,geminiPartsMode:'separate'}).geminiPartsMode,'joined');
+});
