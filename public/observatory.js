@@ -197,6 +197,7 @@ function cacheInspector(host,row){
   line(card,'UsageMetadata · событий',fmt(a.events));
   line(card,'Событий с cachedContentTokenCount',fmt(a.cacheEvents));
   line(card,'Первое / последнее значение кеша',fmt(a.first)+' / '+fmt(a.last));
+  line(card,'Максимальное наблюдавшееся значение',fmt(a.max));
   line(card,'Изменений значения в потоке',fmt(a.changes));
   line(card,'Последний usage содержит кеш',a.lastEventHasCache?'Да':'Нет');
   if(row.protocol==='openai'){
