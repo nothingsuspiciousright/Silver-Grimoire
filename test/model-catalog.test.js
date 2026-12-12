@@ -35,3 +35,21 @@ test('native Anthropic uses messages endpoint and mapped usage',async()=>{
  const c=connection({endpoint:base,model:'claude-test',key:'fixture',stream:false,discoveryMode:'proxy',selection:{id:'claude-test',base:base+'/proxy/anthropic/v1',protocol:'anthropic'}});
  const v=await requestCompletion(c,[{role:'system',content:'System'},{role:'user',content:'User'}],50,new AbortController().signal,()=>{},async(url,o)=>{assert.equal(url.href,base+'/proxy/anthropic/v1/messages');assert.equal(o.headers['anthropic-version'],'2023-06-01');return Response.json({content:[{type:'text',text:'Hi'}],stop_reason:'end_turn',usage:{input_tokens:10,output_tokens:2}})});assert.equal(v.text,'Hi');assert.equal(v.usage.prompt_tokens,10);
 });
+
+test('Google AI exposes both protocol routes for the same model without switching the saved choice',async()=>{
+ const model='gemini-test',calls=[];
+ const result=await discoverModels({...body,endpoint:base+'/proxy/google-ai'},new AbortController().signal,async(url,options)=>{
+  calls.push(String(url));assert.equal(options.method,'GET');
+  if(String(url)===base+'/proxy/google-ai/v1/models')return Response.json({data:[{id:model}]});
+  if(String(url)===base+'/proxy/google-ai/v1beta/models')return Response.json({models:[{name:'models/'+model,supportedGenerationMethods:['generateContent']}]});
+  return new Response('',{status:404});
+ });
+ const choices=result.models.filter(m=>m.id===model);
+ assert.equal(choices.length,2);assert.equal(new Set(choices.map(m=>m.key)).size,2);
+ for(const choice of choices){
+  const config=connection({endpoint:base+'/proxy/google-ai',discoveryMode:'proxy',model,key:'fixture',selection:choice,stream:false});
+  assert.equal(config.protocol,choice.protocol);
+  assert.equal(config.url.href,choice.protocol==='gemini'?base+'/proxy/google-ai/v1beta/models/'+model+':generateContent':base+'/proxy/google-ai/v1/chat/completions');
+ }
+ assert(calls.includes(base+'/proxy/google-ai/v1beta/models'));
+});
