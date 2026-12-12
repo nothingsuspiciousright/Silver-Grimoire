@@ -158,22 +158,24 @@ function proxyIntelligence(host,row,story){
   });card.append(probe,result);
    const syntheticResult=el('pre','panel-note','Два платных запроса с искусственным текстом; история не используется.');
    let report=null;
-   const synthetic=button('✧ Synthetic Cache Probe · 2 запроса',async()=>{
+   const runSynthetic=async scenario=>{
     const connection=selectedConnection(story.id);
     if(connection?.selection?.protocol!=='gemini'){syntheticResult.textContent='Сначала выбери Native Gemini в подключениях.';return}
     if(!confirm('Отправить два платных запроса на '+connection.model+'? Ориентировочно 6–10 тыс. входных токенов на запрос; точная стоимость зависит от провайдера. Выход ограничен 64 токенами на запрос. История не отправляется.'))return;
-    synthetic.disabled=true;download.disabled=true;report=null;
+    synthetic.disabled=multi.disabled=true;download.disabled=true;report=null;
     syntheticResult.textContent='Выполняются два запроса…';
     try{
-     const r=await fetch('/api/observatory/synthetic-cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...connection,confirmSyntheticCache:true})});
+     const r=await fetch('/api/observatory/synthetic-cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...connection,confirmSyntheticCache:true,syntheticScenario:scenario})});
      const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
      report=v;syntheticResult.textContent=JSON.stringify(v,null,2);download.disabled=false;
-    }catch(e){syntheticResult.textContent=e.message+' · Без автоматического повтора'}finally{synthetic.disabled=false}
-   });
+    }catch(e){syntheticResult.textContent=e.message+' · Без автоматического повтора'}finally{synthetic.disabled=multi.disabled=false}
+   };
+   const synthetic=button('✧ Synthetic Cache Probe · 2 запроса',()=>runSynthetic('single'));
+   const multi=button('✧ Multi-turn Cache Probe · 2 запроса',()=>runSynthetic('multi-turn'));
    const download=button('Скачать Synthetic Cache Report',()=>{
     if(!report)return;
-    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-synthetic-cache.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   });download.disabled=true;card.append(synthetic,download,syntheticResult);
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download=report.scenario==='multi-turn'?'starlight-multiturn-cache.txt':'starlight-synthetic-cache.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   });download.disabled=true;card.append(synthetic,multi,download,syntheticResult);
 
  }
  host.append(card);
