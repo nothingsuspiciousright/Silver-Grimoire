@@ -156,6 +156,25 @@ function proxyIntelligence(host,row,story){
     result.textContent='HTTP '+v.status+(v.listAccepted?' · список доступен; создание и стоимость не проверены.':' · список недоступен; поддержка создания не установлена.')+(v.reason?' · Причина: '+v.reason:'');
    }catch(e){result.textContent=e.message}finally{probe.disabled=false}
   });card.append(probe,result);
+   const syntheticResult=el('pre','panel-note','Два платных запроса с искусственным текстом; история не используется.');
+   let report=null;
+   const synthetic=button('✧ Synthetic Cache Probe · 2 запроса',async()=>{
+    const connection=selectedConnection(story.id);
+    if(connection?.selection?.protocol!=='gemini'){syntheticResult.textContent='Сначала выбери Native Gemini в подключениях.';return}
+    if(!confirm('Отправить два платных запроса на '+connection.model+'? Ориентировочно 6–10 тыс. входных токенов на запрос; точная стоимость зависит от провайдера. Выход ограничен 64 токенами на запрос. История не отправляется.'))return;
+    synthetic.disabled=true;download.disabled=true;report=null;
+    syntheticResult.textContent='Выполняются два запроса…';
+    try{
+     const r=await fetch('/api/observatory/synthetic-cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...connection,confirmSyntheticCache:true})});
+     const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
+     report=v;syntheticResult.textContent=JSON.stringify(v,null,2);download.disabled=false;
+    }catch(e){syntheticResult.textContent=e.message+' · Без автоматического повтора'}finally{synthetic.disabled=false}
+   });
+   const download=button('Скачать Synthetic Cache Report',()=>{
+    if(!report)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-synthetic-cache.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   });download.disabled=true;card.append(synthetic,download,syntheticResult);
+
  }
  host.append(card);
 }
