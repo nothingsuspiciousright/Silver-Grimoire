@@ -470,3 +470,34 @@ export function openPromptView(story,row,getStory){
   if(!row.auditId){paint(null);return}
   fetch('/api/observatory/record?audit='+encodeURIComponent(row.auditId),{headers:{'X-Starlight-Import':'1'}}).then(async r=>r.ok?await r.json():null).then(v=>paint(v?.id===row.auditId&&v.status==='saved'?v:null)).catch(()=>paint(null));
  }
+
+ // The constellation is a local reader for immutable per-variant memory text.
+ export function openMemoryDelivery(story,row,message){
+  if(!story||!message)return;
+  document.getElementById('memory-delivery')?.close();
+  const dialog=el('dialog','memory-delivery-dialog');dialog.id='memory-delivery';dialog.setAttribute('aria-labelledby','memory-delivery-title');
+  const top=el('div','panel-top'),title=el('h2','','✧ Memory Constellation');title.id='memory-delivery-title';
+  const close=button('×',()=>dialog.close());close.className='quick-prompt-close';close.setAttribute('aria-label','Закрыть');top.append(title,close);
+  const body=el('div','message-itemization-body'),meta=el('p','panel-note','Сообщение #'+(row.id+1)+' · вариант '+(Math.max(0,(row.valid??[]).indexOf(row.chosen))+1)+' · '+(row.model||'Модель не записана'));
+  const note=el('p','panel-note','Чтение исторических воспоминаний…'),content=el('div','message-itemization-content');
+  body.append(meta,note,content);dialog.append(top,body);document.body.append(dialog);
+  const controller=new AbortController();dialog.addEventListener('close',()=>{controller.abort();dialog.remove()},{once:true});dialog.showModal();
+  const label=s=>s==='memory:verified'?'Genesis / Anima · подтверждённая память':s==='memory:world-pulse'?'World Pulse':s.startsWith('memory:summary')?'Summary':s.startsWith('memory:recall:')?'Deep Archive · найденное воспоминание':'Chronicle · архивный блок';
+  function paint(delivery){
+   if(!dialog.open||!dialog.isConnected)return;
+   if(!delivery){note.textContent='Исторический снимок не сохранён или недоступен. Текущая Хроника не подставляется вместо него.';return}
+   note.textContent=(delivery.generationMode==='continue'?'Снимок запроса Continue, создавшего этот вариант. ':'')+'Это память, выбранная для данного запроса, а не доказательство её влияния на ответ. '+(delivery.wireObserved?'Точное присутствие проверено по отправленному HTTP-тексту.':'Фактическое HTTP-тело недоступно; показан результат компилятора.');
+   const entries=Array.isArray(delivery.entries)?delivery.entries:[];
+   if(!entries.length){content.append(el('p','panel-note','Для этого запроса не было отдельных блоков памяти.'));return}
+   const totals=el('section','panel-card');line(totals,'Режим памяти',delivery.mode??'—');line(totals,'Блоков выбрано',fmt(entries.length));line(totals,'Точный текст найден в запросе',fmt(entries.filter(e=>e.confirmed).length));content.append(totals);
+   for(const entry of entries){
+    const block=el('details','panel-card memory-delivery-block');block.append(el('summary','',label(entry.source)));
+    block.open=entry.source.startsWith('memory:recall:')||entry.source==='memory:verified';
+    line(block,'Статус',entry.confirmed?'Найдено в отправленном запросе':'Выбрано компилятором · точное присутствие не подтверждено');
+    if(Number.isFinite(entry.tokens))line(block,'Токены (оценка)',fmt(entry.tokens));
+    block.append(el('p','panel-note',entry.source),el('pre','memory-delivery-text',entry.text));content.append(block);
+   }
+  }
+  const q=new URLSearchParams({story:story.id,revision:String(story.revision),message,variant:String(row.chosen??0)});
+  fetch('/api/memory-delivery?'+q,{headers:{'X-Starlight-Import':'1'},signal:controller.signal}).then(async r=>r.ok?await r.json():null).then(v=>paint(v?.delivery??null)).catch(()=>paint(null));
+ }
