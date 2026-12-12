@@ -93,3 +93,18 @@ test('Astral Cache identifies partial system prefix without retaining private co
  const disk=await Promise.all((await readdir(join(root,'observatory'))).map(n=>readFile(join(root,'observatory',n),'utf8')));
  assert(!disk.join('').includes('PRIVATE_SECOND'));assert(!disk.join('').includes('chunks'));
 });
+
+test('Origin Trace identifies changed history inside merged wire user block without storing text',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-origin-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const o=createObservatory(root),config={url:new URL('https://proxy.invalid/v1/chat/completions'),model:'fixture',key:'fixture'};
+ const stable='PRIVATE stable compiler instruction',before='PRIVATE history with old statblock',after='PRIVATE history without old statblock';
+ const send=(content,changed,depth)=>o.begin({config,story:'a'.repeat(32),revision:1,mode:'send',mediaCount:0,preview:{budget:{estimated:20},messages:[{role:'system',content:stable},{role:'user',content}],trace:[{role:'system',source:'preset:main'},{role:'user',source:'history:7',depth,regexChanged:changed,recapChanged:false}]}},JSON.stringify({messages:[{role:'user',content:stable+'\n\n'+content}]}));
+ await send(before,false,3);
+ const b=await send(after,true,4);
+ assert.equal(b.cacheDetail.origin.coverage,'partial-verified-text');
+ assert.deepEqual(b.cacheDetail.origin.changed,[{sources:['history:7'],depth:4,regexChanged:true,recapChanged:false}]);
+ assert.deepEqual(b.cacheDetail.origin.removed,[{sources:['history:7'],depth:3,regexChanged:false,recapChanged:false}]);
+ assert.equal(b.cacheDetail.origin.current.length,2);
+ const disk=await Promise.all((await readdir(join(root,'observatory'))).map(n=>readFile(join(root,'observatory',n),'utf8')));
+ assert(!disk.join('').includes('PRIVATE'));assert(!disk.join('').includes('preset:main'));
+});
