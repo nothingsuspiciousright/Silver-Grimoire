@@ -151,3 +151,18 @@ test('Cache Stability: failed request cannot replace successful baseline; extra 
  assert.equal(c.successComparison.otherChangedCount,1);
  assert(!JSON.stringify(c).includes('PRIVATE_EXTRA'));
 });
+
+test('Nexus Resonance usage aliases preserve zero, missing and native precedence',async()=>{
+ const {usageOf,geminiUsageOf,recordCacheCount}=await import('../lib/gateway/transport.js');
+ assert.deepEqual(usageOf({prompt_tokens:20,prompt_cache_hit_tokens:12}),{prompt_tokens:20,cached_tokens:12});
+ assert.deepEqual(usageOf({prompt_tokens_details:{cached_tokens:0},cached_tokens:12}),{cached_tokens:0});
+ assert.equal(usageOf({cached_tokens:null}),null);
+ assert.deepEqual(geminiUsageOf({usage_metadata:{prompt_token_count:30,cached_content_token_count:19}}),{prompt_tokens:30,cached_tokens:19});
+ assert.deepEqual(geminiUsageOf({usageMetadata:{promptTokenCount:30},usage:{cached_tokens:8}}),{prompt_tokens:30,cached_tokens:8});
+ assert.deepEqual(geminiUsageOf({usageMetadata:{cachedContentTokenCount:0},usage:{cached_tokens:8}}),{cached_tokens:0});
+ assert.equal(geminiUsageOf({usageMetadata:{}}),null);
+ const a={first:null,last:null,max:null,cacheEvents:0,changes:0};
+ for(const n of [120,200,undefined,90])recordCacheCount(a,n);
+ assert.equal(a.first,120);assert.equal(a.last,90);assert.equal(a.max,200);assert.equal(a.cacheEvents,3);assert.equal(a.changes,2);
+ recordCacheCount(a,undefined);assert.equal(a.lastEventHasCache,false);assert.equal(a.last,90);
+});
