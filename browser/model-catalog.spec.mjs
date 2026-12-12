@@ -94,3 +94,18 @@ test('Nexus Resonance stream modes persist and map to provider and display flags
  }
  await page.reload();await open();await expect(mode).toHaveValue('buffered');
 });
+
+test('Nexus Gemini parts is opt-in and survives profile reload',async({page})=>{
+ const open=()=>page.locator('.header-actions > [data-panel="providers"]').click();
+ await page.goto('/');await open();
+ const models=[{id:'neon-test',name:'Neon Test',route:'google-ai',label:'Google AI',protocol:'gemini',base:'https://proxy.example/proxy/google-ai/v1beta',key:'native-neon'}];
+ await page.route('**/api/models/sync',r=>r.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
+ await page.getByLabel('API Base URL').fill('https://proxy.example');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
+ await page.getByRole('button',{name:'Выбрать Neon Test · Google AI · Native Gemini',exact:true}).click();
+ const mode=page.getByLabel('Gemini Parts · Lunar Cache',{exact:true});
+ await expect(mode).toHaveValue('joined');
+ await page.getByText('Gemini · Generation Parameters',{exact:true}).click();
+ await mode.selectOption('separate');
+ await expect.poll(()=>page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('starlight-connections-v1')||'{}');return s.profiles?.find(x=>x.id===s.selected)?.geminiPartsMode})).toBe('separate');
+ await page.reload();await open();await expect(mode).toHaveValue('separate');
+});
