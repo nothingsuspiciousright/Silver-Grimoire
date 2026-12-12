@@ -700,3 +700,31 @@ test('open recap Continue requests only a suffix and rejects a restarted structu
  const after=await history(n,updated);assert.equal(after[2].mes,initial+'opened.</details></en>');
  assert.deepEqual(after.slice(3),original.slice(3));assert.equal(calls,2);
 });
+
+test('Nexus Resonance IV detects HTTP 200 proxy error envelopes without saving or retrying',async t=>{
+ const {id,n,s,story}=await setup(t);
+ let calls=0;const deltas=[];
+ const g=createGeneration(n,s,id,async()=>{calls++;return Response.json({choices:[{message:{content:'### **Proxy error (HTTP 429 Too Many Requests)**\n<!-- oai-proxy-error -->'},finish_reason:'stop'}]})});
+ await assert.rejects(g({story:story.id,revision:0,connection:{...config,stream:false},draft:'Hi'},signal(),e=>{if(e.type==='delta')deltas.push(e)}),e=>e.proxyError&&e.upstreamStatus===429);
+ assert.equal(calls,1);assert.equal(deltas.length,0);assert.equal((await n.snapshot(story.id)).revision,0);
+});
+test('Nexus Resonance IV handles proxy headers and native finish reason in JSON and SSE',async()=>{
+ const messages=[{role:'user',content:'Hi'}];
+ for(const protocol of ['openai','gemini','anthropic']){
+  const c={...connection(config),protocol,stream:false};
+  await assert.rejects(requestCompletion(c,messages,100,signal(),()=>{},async()=>new Response('private detail',{headers:{'x-oai-proxy-error-status':'429'}})),e=>e.upstreamStatus===429&&!e.message.includes('private detail'));
+ }
+ for(const stream of [true,false]){
+  const c={...connection(config),protocol:'gemini',stream};
+  const body={candidates:[{content:{parts:[{text:'Proxy error (HTTP 429 Too Many Requests)'}]},finishReason:'Proxy error (HTTP 429 Too Many Requests)'}]};
+  await assert.rejects(requestCompletion(c,messages,100,signal(),()=>assert.fail('unexpected delta'),async()=>stream?streamResponse([event(body)]):Response.json(body)),e=>e.upstreamStatus===429);
+ }
+ const ok=await requestCompletion({...connection(config),stream:false},messages,100,signal(),()=>{},async()=>Response.json({choices:[{message:{content:'The engineer saw HTTP 429 in the log.'},finish_reason:'stop'}]}));
+ assert.equal(ok.text,'The engineer saw HTTP 429 in the log.');
+});
+test('Nexus Resonance III buffered SSE keeps wire protocol and commits complete text',async t=>{
+ const {id,n,s,story}=await setup(t);const deltas=[];
+ const g=createGeneration(n,s,id,async(url,o)=>{assert.equal(JSON.parse(o.body).stream,true);return success()});
+ const v=await g({story:story.id,revision:0,connection:{...config,bufferedStream:true},draft:'Hi'},signal(),e=>{if(e.type==='delta')deltas.push(e.text)});
+ assert.deepEqual(deltas,['Привет мир']);assert.equal((await history(n,v)).at(-1).mes,'Привет мир');
+});
