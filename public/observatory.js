@@ -370,6 +370,23 @@ export function mountObservatory(parent,story){
     status.textContent='Структура экспортирована · '+(source==='sent-http'?'отправленный HTTP':'локальный свайп, без отправки');
    }catch(e){status.textContent=e.message}
  }));
+ if(story)bar.append(button('✧ Сверка Gemini Parts · TXT',async()=>{
+  try{
+   const {currentStory,macroRuntime}=await import('./narrative.js'),active=currentStory();
+   if(!active||active.id!==story.id)throw Error('Чат изменился');
+   const connection=selectedConnection(story.id);
+   if(connection?.selection?.protocol!=='gemini')throw Error('Выбери Native Gemini');
+   const {magic}=previewSwipeMagic(active);
+   const r=await fetch('/api/observatory/preview-swipe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:active.id,revision:active.revision,connection,magic,macroRuntime:macroRuntime()})});
+   if(!r.ok)throw Error('Локальная сборка недоступна · HTTP '+r.status);
+   const v=await r.json();
+   if(currentStory()?.id!==active.id||currentStory()?.revision!==active.revision)throw Error('Чат изменился');
+   if(!v.geminiPartsComparison)throw Error('Сравнение недоступно');
+   const report={format:'Starlight Gemini Parts Comparison v1',providerSent:false,post:v.post,...v.geminiPartsComparison};
+   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-gemini-parts.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   status.textContent='Сверка экспортирована · без отправки';
+  }catch(e){status.textContent=e.message}
+ }));
  if(story)bar.append(button('Рассчитать контекст',async()=>{try{const response=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:selectedConnection(story.id)?.model??null,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});const v=await response.json();if(!response.ok)throw Error(v.error||'Ошибка компиляции');observePreview(v);refresh()}catch(e){status.textContent=e.message}}));
  return refresh();
 }
