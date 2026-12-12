@@ -226,11 +226,12 @@ const server=createServer(async(req,res)=>{
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Dictionary installation unavailable'});else if(!res.destroyed&&!res.writableEnded){res.write(JSON.stringify({phase:'error',detail:controller.signal.aborted?'Download cancelled or timed out':String(e.message).slice(0,240)})+'\n');res.end()}}
      finally{clearTimeout(timer)}return;
     }
-    if(url.pathname==='/api/observatory'||url.pathname==='/api/observatory/payload'){
+    if(url.pathname==='/api/observatory'||url.pathname==='/api/observatory/payload'||url.pathname==='/api/observatory/record'){
      try{
       if(req.method!=='GET'||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
       const story=url.searchParams.get('story')||'';if(story&&!/^[a-f0-9]{32}$/.test(story))throw new LibraryError('Invalid story ID');
-      if(url.pathname.endsWith('/payload')){const value=observatory.payload(story);if(!value)throw new LibraryError('Payload unavailable in this session',404);json(res,200,value)}
+      if(url.pathname.endsWith('/record')){const value=await observatory.record(url.searchParams.get('audit'));if(!value)throw new LibraryError('Historical request unavailable',404);json(res,200,value)}
+      else if(url.pathname.endsWith('/payload')){const value=observatory.payload(story);if(!value)throw new LibraryError('Payload unavailable in this session',404);json(res,200,value)}
       else json(res,200,await observatory.list(story));
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Observatory unavailable'})}return;
     }
