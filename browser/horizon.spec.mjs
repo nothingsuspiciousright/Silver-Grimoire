@@ -97,9 +97,10 @@ test('shared Astral Toggles preserve native checkbox state in appearance and con
  await expect(avatar).toHaveCSS('background-size','29px 17px');
  const was=await avatar.isChecked();await avatar.setChecked(!was);await expect(avatar).toHaveCSS('height','28px');await avatar.setChecked(was);
  await close(page);await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Модели',exact:true}).click();
- for(const label of ['Сервер без API-ключа','Потоковая генерация','Запрашивать usage в SSE','Разрешить inline media']){
+ for(const label of ['Сервер без API-ключа','Запрашивать usage в SSE','Разрешить inline media']){
   const t=page.getByRole('checkbox',{name:label,exact:true});await expect(t).toHaveCSS('background-image',/data:image\/svg\+xml/);await expect(t).toHaveCSS('height','28px');
  }
+ const stream=page.getByRole('combobox',{name:'Потоковая генерация',exact:true});await expect(stream).toBeVisible();await expect(stream.locator('option')).toHaveText(['On · SSE','Off · SSE','Off · No SSE']);
 });
 
 test('close chat, chat list, new chat and defs are adjacent final header controls, including mobile',async({page})=>{await page.setViewportSize({width:320,height:680});await page.goto('/');await expect(page.locator('.header-actions > #cancel')).toBeHidden();await expect(page.locator('.header-actions > #character-defs')).toBeHidden();await expect(page.locator('#orbit-menu #cancel')).toHaveCount(0);await expect(page.locator('#orbit-menu #character-defs')).toHaveCount(0);expect(await page.locator('.header-actions').evaluate(e=>[...e.children].filter(x=>x.tagName==='BUTTON').slice(-4).map(x=>x.id))).toEqual(['cancel','character-chats','character-new-chat','character-defs']);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true)});
