@@ -147,6 +147,14 @@ function cacheInspector(host,row){
  line(card,'Совпавшие блоки',fmt(row.prefix?.matched)+' / '+fmt(row.prefix?.currentUnits));
  line(card,'Первое изменение',d.change==='changed'?'Блок №'+d.firstChangedUnit+' · '+d.previousRole+' → '+d.currentRole:d.change==='appended'?'Добавлен новый хвост':d.change==='removed'?'Удалён хвост':'Блоки совпадают');
  line(card,'Совпадение внутри изменённого блока',fmt(d.partialUnitBytesLowerBound)+' B');
+ if(d.origin){
+  const describe=items=>items?.length?items.map(x=>x.sources.map(s=>s.startsWith('history:')?'История · индекс '+s.slice(8):s).join(' + ')+(x.depth==null?'':' · глубина '+x.depth)+(x.regexChanged?' · Prompt Regex изменил текст':'')+(x.recapChanged?' · рекап заменил текст':'')).join('; '):'—';
+  line(card,'Источники раньше',describe(d.origin.previous));
+  line(card,'Источники сейчас',describe(d.origin.current));
+  line(card,'Изменённые / новые',describe(d.origin.changed));
+  line(card,'Прежние / исчезнувшие',describe(d.origin.removed));
+  card.append(el('p','panel-note',d.origin.coverage==='unmapped'?'Источник не подтверждён по фактическому тексту.':'Частичная привязка по уникальному совпадению текста в блоке; индексы истории — индексы компилятора с нуля. Флаги преобразования не доказывают причину изменения между запросами.'));
+ }
  card.append(el('p','panel-note','Локальная нижняя граница по сериализованным блокам, не токены и не гарантия кеша. Причина изменения и маршрутизация прокси пока неизвестны.'));
  host.append(card);
 }
