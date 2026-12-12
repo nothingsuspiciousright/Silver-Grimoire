@@ -153,7 +153,7 @@ function proxyIntelligence(host,row,story){
    try{
     const r=await fetch('/api/observatory/cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(connection)});
     const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
-    result.textContent='HTTP '+v.status+(v.listAccepted?' · список доступен; создание и стоимость не проверены.':' · список недоступен; поддержка создания не установлена.');
+    result.textContent='HTTP '+v.status+(v.listAccepted?' · список доступен; создание и стоимость не проверены.':' · список недоступен; поддержка создания не установлена.')+(v.reason?' · Причина: '+v.reason:'');
    }catch(e){result.textContent=e.message}finally{probe.disabled=false}
   });card.append(probe,result);
  }
