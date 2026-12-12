@@ -13,7 +13,7 @@ const fields={prompt_tokens:'Вход',completion_tokens:'Выход (по API)'
 async function get(path,story){const r=await fetch('/api/observatory'+path+'?story='+encodeURIComponent(story??''),{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Observatory · HTTP '+r.status);return r.json()}
 function line(host,key,value){const row=el('div','obs-line');row.append(el('span','',key),el('span','',value));host.append(row)}
 function download(data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='starlight-observatory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-let current=null,epoch=0,local=null,last=null,orbitRequest=0,orbitState='';
+let current=null,epoch=0,local=null,last=null,lastConfirmed=null,orbitRequest=0,orbitState='';
 function paintCounter(){
  const snapshot=local??last,b=snapshot?.budget,caption=$('context-counter'),rail=$('obs-rail-value'),meter=$('obs-rail-meter'),desc=$('obs-rail-detail');
  if(!caption)return;caption.hidden=!current;
@@ -25,6 +25,10 @@ function paintCounter(){
   const track=el('span','orbit-context-track'),fill=el('span','orbit-context-fill');fill.style.width=Math.max(0,Math.min(100,ratio))+'%';track.append(fill);
   const savings=el('span','orbit-context-line');savings.append(el('span','','Экономия'),el('span','orbit-context-saved',saved===null?'—':saved<0?'−'+fmt(-saved)+' t':'≈ '+fmt(saved)+' t'));
   const tok=local?.tokenization,extra=[];
+  const n=last?.usage?.cached_tokens,known=Number.isSafeInteger(n)&&n>=0;
+  const cacheRow=el('span','orbit-context-line');cacheRow.append(el('span','','Кеш · прошлый запрос'),el('span','orbit-context-saved',known?fmt(n)+' t':'Нет данных'));extra.push(cacheRow);
+  if(!known&&lastConfirmed){const old=el('span','orbit-context-line');old.append(el('span','','Последний подтверждённый кеш'),el('span','orbit-context-value',fmt(lastConfirmed.usage.cached_tokens)+' t · '+new Date(lastConfirmed.startedAt).toLocaleTimeString()));extra.push(old)}
+
   if(tok?.status==='local-text'){
    heading.firstChild.textContent='Контекст';
    for(const [name,n] of [['Пресет / лор',tok.layers.instructions],['История',tok.layers.history],['Память',tok.layers.memory],['Черновик',tok.layers.draft]]){
@@ -39,7 +43,8 @@ function paintCounter(){
   }
   if(b?.memoryPressure){const p=b.memoryPressure,row=el('span','orbit-context-line');row.append(el('span','','Память · доступно'),el('span','orbit-context-value',fmt(p.target)+' / '+fmt(p.configured)+' t'));extra.push(row);if(p.overflow)extra.push(el('span','orbit-context-state','Защищённая память не помещается · '+fmt(p.overflow)+' t'))}
   const state=el('span','orbit-context-state',orbitState||(b?.tokenizerStatus==='fallback'?'Запасной UTF-8 расчёт':label));
-  caption.replaceChildren(heading,track,savings,...extra,state);
+  const count=el('span','orbit-context-line');count.append(el('span','','Сообщений'),el('span','orbit-context-value',Number.isSafeInteger(current.messages)&&current.messages>=0?fmt(current.messages):'—'));count.title='Все сохранённые сообщения текущей ветки, включая архивированные; альтернативные свайпы не считаются отдельными сообщениями';
+  caption.replaceChildren(count,heading,track,savings,...extra,state);
   caption.title=label+' · вход без резерва ответа · экономия рекапов, prompt regex и подтверждённого архива; не provider cache. Нажми для деталей.';
  }
  if(!current||!b){rail.textContent='— / —';meter.style.width='0%';desc.textContent=current?'Нет снимка · нажми ◉':'История не открыта';return}
@@ -47,9 +52,9 @@ function paintCounter(){
 }
 export async function observeStory(story,force=false){
  const same=current?.id===story?.id&&current?.revision===story?.revision;
- if(same&&!force)return;current=story;local=null;last=null;orbitState='';orbitRequest++;const n=++epoch;paintCounter();
+ if(same&&!force)return;current=story;local=null;last=null;lastConfirmed=null;orbitState='';orbitRequest++;const n=++epoch;paintCounter();
  if(!story)return;
- try{const data=await get('',story.id);if(n!==epoch)return;last=data.rows?.find(r=>['send','regenerate','continue','opening'].includes(r.mode))??null;paintCounter()}catch{}
+ try{const data=await get('',story.id);if(n!==epoch)return;last=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode))??null;lastConfirmed=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)&&Number.isSafeInteger(r.usage?.cached_tokens)&&r.usage.cached_tokens>=0)??null;paintCounter()}catch{}
 }
 export function observePreview(v){
  if(!current||v.versions?.story!==current.id||v.versions?.revision!==current.revision)return;
@@ -126,10 +131,90 @@ function rowCard(row,host){
  if(row.protocol==='gemini'&&Number.isSafeInteger(row.usage?.completion_tokens))line(d,'Видимый ответ (candidates)',fmt(row.usage.completion_tokens));
  if(row.protocol==='openai'&&Number.isSafeInteger(row.usage?.reasoning_tokens)&&row.usage.completion_tokens>=row.usage.reasoning_tokens)line(d,'Выход без reasoning (расчёт)',fmt(row.usage.completion_tokens-row.usage.reasoning_tokens));
  const warning=reasoningBudgetNote(row.model,row.shape?.parameters?.reasoning_effort??row.shape?.parameters?.thinkingLevel,row.budget?.output);if(warning)d.append(el('p','panel-note',warning));
+ line(d,'Серия кеша',row.cacheFamily??'Старый журнал · без разделения');
  line(d,'Совпавший префикс',row.prefix?.matched==null?'Нет предыдущего сравнения':fmt(row.prefix.matched)+' / '+fmt(row.prefix.currentUnits)+' блоков');
  line(d,'Байты префикса',fmt(row.prefix?.bytes));
  d.append(el('p','panel-note','Префикс — совпадение сериализованных блоков, не доказательство кеширования. HIT/MISS только по явному usage.'));
  host.append(d);
+}
+function proxyIntelligence(host,row,story){
+ const card=el('section','panel-card');card.append(el('h3','','✧ Astral Cache · Proxy Intelligence'));
+ const p=row?.proxyCache??{};
+ line(card,'Прочитано из кеша · HTTP',fmt(p.readTokens));
+ line(card,'Записано в кеш · HTTP',fmt(p.writeTokens));
+ line(card,'Стоимость · HTTP',typeof p.costUsd==='number'?'USD '+String(p.costUsd):'—');
+ card.append(el('p','panel-note','Только фактические числовые заголовки ответа. Прочерк — данные не получены.'));
+ if(story){
+  const result=el('p','panel-note','Проверка списка кешей: только GET, без создания кеша и генерации.');
+  const probe=button('Проверить Explicit Cache',async()=>{
+   const connection=selectedConnection(story.id);
+   if(!connection){result.textContent='Нет активного подключения';return}
+   probe.disabled=true;
+   try{
+    const r=await fetch('/api/observatory/cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(connection)});
+    const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
+    result.textContent='HTTP '+v.status+(v.listAccepted?' · список доступен; создание и стоимость не проверены.':' · список недоступен; поддержка создания не установлена.')+(v.reason?' · Причина: '+v.reason:'');
+   }catch(e){result.textContent=e.message}finally{probe.disabled=false}
+  });card.append(probe,result);
+ }
+ host.append(card);
+}
+function cacheInspector(host,row){
+ const card=el('section','panel-card');card.append(el('h3','','✧ Astral Cache · Inspector'));
+ const u=row.usage??{},d=row.cacheDetail;
+ const valid=n=>Number.isSafeInteger(n)&&n>=0;
+ const total=row.protocol==='anthropic'?[u.prompt_tokens,u.cached_tokens,u.cache_creation_tokens].every(valid)?u.prompt_tokens+u.cached_tokens+u.cache_creation_tokens:null:u.prompt_tokens;
+ line(card,'Кеш провайдера',valid(u.cached_tokens)?fmt(u.cached_tokens)+' t':'—');
+ line(card,'Доля кеша прошлого запроса',valid(total)&&total>0&&valid(u.cached_tokens)?fmt(Math.round(1000*u.cached_tokens/total)/10)+'%':'—');
+ line(card,'Запрос · время / ID',new Date(row.startedAt).toLocaleString()+' · '+row.id);
+ if(row.protocol==='gemini')line(card,'Явный cachedContent',row.explicitCache==null?'—':row.explicitCache?'Присутствует':'Отсутствует в запросе Starlight');
+ const a=row.cacheUsageAudit;
+ if(a){
+  line(card,'UsageMetadata · событий',fmt(a.events));
+  line(card,'Событий с cachedContentTokenCount',fmt(a.cacheEvents));
+  line(card,'Первое / последнее значение кеша',fmt(a.first)+' / '+fmt(a.last));
+  line(card,'Изменений значения в потоке',fmt(a.changes));
+  line(card,'Последний usage содержит кеш',a.lastEventHasCache?'Да':'Нет');
+  if(row.protocol==='openai'){
+   line(card,'prompt_tokens_details.cached_tokens',fmt(a.nested));
+   line(card,'usage.cached_tokens',fmt(a.flat));
+   line(card,'usageMetadata.cachedContentTokenCount',fmt(a.gemini));
+   line(card,'Расхождения двух OpenAI полей',fmt(a.conflicts));
+  }
+ }
+ const p=row.cachePrecision;
+ if(p?.status==='local-text'){
+  line(card,'Совпавшие целые блоки · текст','≈ '+fmt(p.tokens)+' t');
+  line(card,'Токенизатор',p.engine??'Локальный');
+  if(valid(p.systemTokens))line(card,'Системные блоки · текст','≈ '+fmt(p.systemTokens)+' t');
+  if(valid(u.cached_tokens))line(card,'Разница оценки и кеша',fmt(p.tokens-u.cached_tokens)+' t');
+  card.append(el('p','panel-note','Только текст совпавших целых блоков; без частичного блока, служебной упаковки и серверной токенизации. Разница не доказывает потерю кеша.'));
+ }else if(d)line(card,'Токенизация префикса','Недоступна / нет завершённого расчёта');
+ if(!d){card.append(el('p','panel-note','Нужны два запроса одной серии в текущей сессии сервера.'));host.append(card);return}
+ line(card,'Совпавший префикс · минимум',fmt(d.matchedBytePercent)+'% байтов');
+ line(card,'Совпавшие блоки',fmt(row.prefix?.matched)+' / '+fmt(row.prefix?.currentUnits));
+ line(card,'Первое изменение',d.change==='changed'?'Блок №'+d.firstChangedUnit+' · '+d.previousRole+' → '+d.currentRole:d.change==='appended'?'Добавлен новый хвост':d.change==='removed'?'Удалён хвост':'Блоки совпадают');
+ line(card,'Совпадение внутри изменённого блока',fmt(d.partialUnitBytesLowerBound)+' B');
+ if(d.origin){
+  const describe=items=>items?.length?items.map(x=>x.sources.map(s=>s.startsWith('history:')?'История · индекс '+s.slice(8):s).join(' + ')+(x.depth==null?'':' · глубина '+x.depth)+(x.regexChanged?' · Prompt Regex изменил текст':'')+(x.recapChanged?' · рекап заменил текст':'')).join('; '):'—';
+  line(card,'Источники раньше',describe(d.origin.previous));
+  line(card,'Источники сейчас',describe(d.origin.current));
+  line(card,'Изменённые / новые',describe(d.origin.changed));
+  line(card,'Прежние / исчезнувшие',describe(d.origin.removed));
+  card.append(el('p','panel-note',d.origin.coverage==='unmapped'?'Источник не подтверждён по фактическому тексту.':'Частичная привязка по уникальному совпадению текста в блоке; индексы истории — индексы компилятора с нуля. Флаги преобразования не доказывают причину изменения между запросами.'));
+ }
+ card.append(el('p','panel-note','Локальная нижняя граница по сериализованным блокам, не токены и не гарантия кеша. Причина изменения и маршрутизация прокси пока неизвестны.'));
+ host.append(card);
+}
+function cacheTimeline(host,rows){
+ const card=el('details','panel-card');card.append(el('summary','','✧ Astral Cache · Timeline'));
+ const rp=rows.filter(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
+ for(const r of rp.slice(0,30)){
+  const n=r.usage?.cached_tokens,known=Number.isSafeInteger(n)&&n>=0;
+  line(card,new Date(r.startedAt).toLocaleTimeString()+' · '+r.model,known?fmt(n)+' t':'Нет данных');
+ }
+ card.append(el('p','panel-note','Последние 30 повествовательных запросов; разные модели и маршруты не образуют одну серию кеша.'));
+ host.append(card);
 }
 function compareValues(a,b,host){
  host.replaceChildren();let differences=0;
@@ -178,11 +263,12 @@ export function mountObservatory(parent,story){
  const data=await get('',all?null:story?.id);if(!root.isConnected||n!==seq)return;
  const finish=panelPaint(body);status.textContent='Последние '+data.retained+' записей · максимум 500 на сервере';body.replaceChildren();
  const latest=data.latest;
- const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));if(latestNarrative)completionCard(body,latestNarrative);
+ const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));if(latestNarrative){completionCard(body,latestNarrative);cacheInspector(body,latestNarrative);cacheTimeline(body,data.rows);}
+ proxyIntelligence(body,latestNarrative,all?null:story);
  const latestAudit=data.rows.find(r=>r.mode==='memory-auditor');if(latestAudit)completionCard(body,latestAudit,'✧ Astral Auditor · последний запрос');
  if(!all&&local&&current?.id===story?.id){budgetCard(body,local.budget,local.savings,'Текущий локальный снимок');tokenizerAudit(body,local.tokenization,data.rows.find(r=>['send','regenerate','continue','opening'].includes(r.mode)))}
  budgetCard(body,latest?.budget,latest?.savings,'Последний отправленный запрос');
- if(latest){const card=el('section','panel-card');card.append(el('h3','','✧ Cache · '+latest.cache));line(card,'Модель',latest.model);line(card,'Кешированные токены',fmt(latest.usage?.cached_tokens));line(card,latest.protocol==='anthropic'?'Некешированный вход от провайдера':'Вход от провайдера',fmt(latest.usage?.prompt_tokens));line(card,'Всего от провайдера',fmt(latest.usage?.total_tokens));card.append(el('p','panel-note','Отсутствующее usage не означает ноль. Нет автоматического прогрева, повторов или платного explicit cache.'));body.append(card)}
+ if(latest){const card=el('section','panel-card');card.append(el('h3','','✧ Lunar Cache'));const aux=data.rows.find(r=>!['send','reply','regenerate','continue','opening'].includes(r.mode));for(const [label,r] of [['Повествование',latestNarrative],['Вспомогательные запросы',aux]]){if(!r)continue;card.append(el('h4','',label+' · '+r.cache));line(card,'Модель / режим',r.model+' / '+r.mode);line(card,'Кешированные токены',fmt(r.usage?.cached_tokens));line(card,r.protocol==='anthropic'?'Некешированный вход от провайдера':'Вход от провайдера',fmt(r.usage?.prompt_tokens));line(card,'Совпавший префикс',r.prefix?.matched==null?'—':fmt(r.prefix.matched)+' / '+fmt(r.prefix.currentUnits)+' блоков');line(card,'Байты префикса',fmt(r.prefix?.bytes))}card.append(el('p','panel-note','Сравнение отдельно по повествованию и каждому вспомогательному режиму. Отсутствующее usage не означает ноль. Нет автоматического прогрева, повторов или платного explicit cache.'));body.append(card)}
  const totals=el('section','panel-card');totals.append(el('h3','','Token Audit · сохранённый журнал'));
  for(const [schema,t] of Object.entries(data.totals)){totals.append(el('h4','',schema+' · '+t.requests+' запросов'));line(totals,'Сохранено / вспом. / ошибки / прочие',t.saved+' / '+(t.completed??0)+' / '+t.errors+' / '+t.unfinished);for(const [k,v] of Object.entries(fields)){const a=t.fields[k];line(totals,v,a.known?fmt(a.sum)+' ('+a.known+'/'+t.requests+')':'—')}}body.append(totals);
  const rpRows=story&&!all?data.rows.filter(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)):[];
@@ -213,6 +299,19 @@ export function mountObservatory(parent,story){
  body.append(button('Экспорт числового журнала',()=>download(data)));const comparison=mountComparison(body,story);body.append(el('h3','','История запросов'));for(const row of data.rows)rowCard(row,body);await comparison;if(!root.isConnected||n!==seq)return;finish();
  }catch(e){if(n===seq)status.textContent=e.message}};
  bar.append(button('↻ Обновить',refresh),button('Все запросы / эта история',()=>{all=!all;refresh()}));
+ bar.append(button('✧ Экспорт диагностики кеша · TXT',async()=>{
+  try{
+   const data=await get('',story?.id);
+   const rows=data.rows.filter(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)).slice(0,30).map(r=>({
+    id:r.id,startedAt:r.startedAt,mode:r.mode,status:r.status,model:r.model,protocol:r.protocol,route:r.route,httpStatus:r.httpStatus,
+    usage:r.usage,cache:r.cache,cacheDetail:r.cacheDetail,cachePrecision:r.cachePrecision,cacheUsageAudit:r.cacheUsageAudit,
+    prefix:r.prefix,successComparison:r.successComparison,proxyCache:r.proxyCache,explicitCache:r.explicitCache,shape:r.shape,transport:r.transport
+   }));
+   const report={format:'Starlight Cache Diagnostics v1',exportedAt:new Date().toISOString(),notes:['No provider requests made by export','No payload or story text included','Successful baseline is process-local and requires observed HTTP 2xx and saved/completed status','Missing fields are unknown, not zero'],rows};
+   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-cache-diagnostics.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   status.textContent='Диагностика кеша экспортирована · '+rows.length+' записей';
+  }catch(e){status.textContent=e.message}
+ }));
  if(story)bar.append(button('Рассчитать контекст',async()=>{try{const response=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:selectedConnection(story.id)?.model??null,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});const v=await response.json();if(!response.ok)throw Error(v.error||'Ошибка компиляции');observePreview(v);refresh()}catch(e){status.textContent=e.message}}));
  return refresh();
 }

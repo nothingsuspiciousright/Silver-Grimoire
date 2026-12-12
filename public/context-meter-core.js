@@ -19,3 +19,10 @@ export function contextLayerTotals(layers){
  if(optional.some(k=>layers[k]!==undefined&&!Number.isFinite(layers[k])))return null;
  return {instructions:layers.other,history:layers.history+(layers.fallback??0),memory:layers.archive+layers.verified+layers.summary+layers.recall+(layers.worldPulse??0),draft:layers.draft??0};
 }
+
+// Only the latest narrative request, not an auxiliary job or an earlier hit.
+export function latestNarrativeCache(rows){
+ const row=rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
+ const n=row?.usage?.cached_tokens;
+ return Number.isSafeInteger(n)&&n>0?{tokens:n,model:row.model,startedAt:row.startedAt}:null;
+}
