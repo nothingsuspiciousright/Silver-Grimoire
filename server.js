@@ -226,6 +226,14 @@ const server=createServer(async(req,res)=>{
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Dictionary installation unavailable'});else if(!res.destroyed&&!res.writableEnded){res.write(JSON.stringify({phase:'error',detail:controller.signal.aborted?'Download cancelled or timed out':String(e.message).slice(0,240)})+'\n');res.end()}}
      finally{clearTimeout(timer)}return;
     }
+    if(url.pathname==='/api/memory-delivery'){
+     try{
+      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      const story=url.searchParams.get('story'),message=url.searchParams.get('message'),rev=url.searchParams.get('revision'),variant=url.searchParams.get('variant');
+      if(!/^[a-f0-9]{32}$/.test(story??'')||!/^[a-f0-9]{32}$/.test(message??'')||!/^\d+$/.test(rev??'')||!/^\d+$/.test(variant??'')||!Number.isSafeInteger(Number(rev))||!Number.isSafeInteger(Number(variant)))throw new LibraryError('Invalid historical message');
+      json(res,200,{delivery:await narrative.readMemoryDelivery(story,message,Number(rev),Number(variant))});
+     }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Historical memory unavailable'})}return;
+    }
     if(url.pathname==='/api/observatory'||url.pathname==='/api/observatory/payload'||url.pathname==='/api/observatory/record'){
      try{
       if(req.method!=='GET'||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
