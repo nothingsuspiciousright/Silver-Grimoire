@@ -161,23 +161,24 @@ function proxyIntelligence(host,row,story){
    const runSynthetic=async scenario=>{
     const connection=selectedConnection(story.id);
     if(connection?.selection?.protocol!=='gemini'){syntheticResult.textContent='Сначала выбери Native Gemini в подключениях.';return}
-    const estimate=scenario==='long-context'?'Ориентировочно 75–90 тыс. входных токенов на запрос, суммарно 150–180 тыс. до скидки за кеш.':'Ориентировочно 6–10 тыс. входных токенов на запрос.';
-    if(!confirm('Отправить два платных запроса на '+connection.model+'? '+estimate+' Точная стоимость зависит от провайдера. Выход ограничен 64 токенами на запрос. История не отправляется.'))return;
-    synthetic.disabled=multi.disabled=longProbe.disabled=true;download.disabled=true;report=null;
+    const estimate=scenario==='long-context'?'Ориентировочно 75–90 тыс. входных токенов на запрос, суммарно 150–180 тыс. до скидки за кеш.':scenario==='medium-context'?'Ориентировочно 30–40 тыс. входных токенов на запрос, суммарно 60–80 тыс. до скидки за кеш.':'Ориентировочно 6–10 тыс. входных токенов на запрос.';
+    if(!confirm('Отправить до двух платных запросов на '+connection.model+'? '+estimate+' Точная стоимость зависит от провайдера. Выход ограничен 64 токенами на запрос. История не отправляется.'))return;
+    synthetic.disabled=multi.disabled=mediumProbe.disabled=longProbe.disabled=true;download.disabled=true;report=null;
     syntheticResult.textContent='Выполняются два запроса…';
     try{
      const r=await fetch('/api/observatory/synthetic-cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...connection,confirmSyntheticCache:true,syntheticScenario:scenario})});
      const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
      report=v;syntheticResult.textContent=JSON.stringify(v,null,2);download.disabled=false;
-    }catch(e){syntheticResult.textContent=e.message+' · Без автоматического повтора'}finally{synthetic.disabled=multi.disabled=longProbe.disabled=false}
+    }catch(e){syntheticResult.textContent=e.message+' · Без автоматического повтора'}finally{synthetic.disabled=multi.disabled=mediumProbe.disabled=longProbe.disabled=false}
    };
    const synthetic=button('✧ Synthetic Cache Probe · 2 запроса',()=>runSynthetic('single'));
    const multi=button('✧ Multi-turn Cache Probe · 2 запроса',()=>runSynthetic('multi-turn'));
+   const mediumProbe=button('✧ Medium Context Cache Probe · до 2 запросов',()=>runSynthetic('medium-context'));
    const longProbe=button('✧ Long Context Cache Probe · 2 запроса',()=>runSynthetic('long-context'));
    const download=button('Скачать Synthetic Cache Report',()=>{
     if(!report)return;
-    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download=report.scenario==='long-context'?'starlight-long-context-cache.txt':report.scenario==='multi-turn'?'starlight-multiturn-cache.txt':'starlight-synthetic-cache.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   });download.disabled=true;card.append(synthetic,multi,longProbe,download,syntheticResult);
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download=report.scenario==='long-context'?'starlight-long-context-cache.txt':report.scenario==='medium-context'?'starlight-medium-context-cache.txt':report.scenario==='multi-turn'?'starlight-multiturn-cache.txt':'starlight-synthetic-cache.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   });download.disabled=true;card.append(synthetic,multi,mediumProbe,longProbe,download,syntheticResult);
 
  }
  host.append(card);
