@@ -275,7 +275,15 @@ function updatePortrait(el,row){if(!el)return;const portrait=working?.portraits?
   }
  }
  old?.remove();el.classList.remove('has-portrait');const meta=el.querySelector('.post-meta');meta?.querySelector('.cartographer-meta')?.remove();if(portrait&&/^[a-f0-9]{64}$/.test(portrait)){
- const rail=textEl('div','tarot-rail',''),card=textEl('button','tarot-card',''),image=document.createElement('img');image.className='message-portrait';image.alt='';image.src='/api/identity/asset/'+portrait;image.loading='lazy';image.decoding='async';card.type='button';card.setAttribute('aria-label','Открыть портрет '+row.name);card.title='Открыть оригинал портрета';card.onclick=()=>openPortrait(portrait,row.name);card.append(image);const stick=textEl('div','tarot-stick','');stick.append(card,cartographerMeta(row));if(row.role==='assistant')stick.append(textEl('div','tarot-constellation celestial-thread',''));rail.append(stick);rail.dataset.hash=portrait;el.prepend(rail);el.classList.add('has-portrait');
+ const rail=textEl('div','tarot-rail',''),card=textEl('button','tarot-card',''),image=document.createElement('img');image.className='message-portrait';image.alt='';image.src='/api/identity/asset/'+portrait;image.loading='lazy';image.decoding='async';card.type='button';card.setAttribute('aria-label','Открыть портрет '+row.name);card.title='Открыть оригинал портрета';card.onclick=()=>openPortrait(portrait,row.name);card.append(image);const stick=textEl('div','tarot-stick','');stick.append(card,cartographerMeta(row));if(row.role==='assistant'){
+  const constellation=textEl('div','tarot-constellation celestial-thread','');
+  if(working&&!row.temporary&&!row.error&&!row.assistantWelcome){
+   constellation.classList.add('memory-delivery-trigger');constellation.setAttribute('role','button');constellation.tabIndex=0;constellation.setAttribute('aria-label','Воспоминания этого сообщения');
+   const open=()=>working?.action('memory-delivery',cache.get(row.id)??row);
+   constellation.onclick=open;constellation.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}};
+  }
+  stick.append(constellation);
+ }rail.append(stick);rail.dataset.hash=portrait;el.prepend(rail);el.classList.add('has-portrait');
  }else if(meta)meta.prepend(cartographerMeta(row));
 
 }
@@ -403,7 +411,7 @@ export function discardLive(restorePosition=true){
 // Track the native touch sequence, not the pointer sequence: Android may
 // cancel pointer events while a finger is still down. Preserve native pan-y.
 let swipeGesture=null,swipeClick=null;
-const swipeExcluded='button,a,input,textarea,select,label,summary,[contenteditable],.post-menu,.inline-editor,.margin-anchor';
+const swipeExcluded='button,[role=button],a,input,textarea,select,label,summary,[contenteditable],.post-menu,.inline-editor,.margin-anchor';
 const hasSelection=()=>{const s=document.getSelection();return !!s&&!s.isCollapsed};
 function clearSwipe(){if(swipeGesture)swipeGesture.node.removeAttribute('data-swipe-intent');swipeGesture=null}
 function swipeNode(g){
