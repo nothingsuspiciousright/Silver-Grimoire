@@ -432,3 +432,41 @@ export function openPromptView(story,row,getStory){
  }
  dialog.showModal();if(row?.auditId)void showSaved();else void showPreview();
 }
+
+ // Historical itemization uses only the selected variant's saved audit ID.
+ export function openMessageItemization(row){
+  document.getElementById('message-itemization')?.close();
+  const dialog=el('dialog','message-itemization');dialog.id='message-itemization';dialog.setAttribute('aria-labelledby','message-itemization-title');
+  const top=el('div','panel-top'),title=el('h2','','✧ Prompt Itemization');title.id='message-itemization-title';
+  const close=button('×',()=>dialog.close());close.className='quick-prompt-close';close.setAttribute('aria-label','Закрыть');top.append(title,close);
+  const body=el('div','message-itemization-body'),identity=el('section','panel-card'),content=el('div','message-itemization-content'),note=el('p','panel-note','Чтение сохранённого запроса…');
+  identity.append(el('h3','','Сообщение #'+(row.id+1)+' · вариант '+(Math.max(0,(row.valid??[]).indexOf(row.chosen))+1)));
+  line(identity,'Модель',row.model||'Не записана');line(identity,'Дата сообщения',row.date?new Date(row.date).toLocaleString():'—');
+  if(row.generationPreset)line(identity,'Пресет',row.generationPreset.name);
+  if(row.generationIdentity?.persona)line(identity,'Персона',row.generationIdentity.persona+(row.generationIdentity.facet?' · '+row.generationIdentity.facet:''));
+  if(Number.isFinite(row.generationMs))line(identity,'Время генерации',(row.generationMs/1000).toFixed(1)+' с');
+  body.append(identity,note,content);dialog.append(top,body);document.body.append(dialog);
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+  function paint(record){
+   if(!dialog.open||!dialog.isConnected)return;
+   content.replaceChildren();
+   note.textContent=record?'Исторический снимок выбранного запроса. Локальные оценки и usage провайдера показаны раздельно.': 'Полный исторический снимок недоступен. Показаны только сохранённые метаданные этого сообщения; текущий промпт не подставляется.';
+   const usage=record?.usage??row.usage??{},card=el('section','panel-card');card.append(el('h3','','✧ API · фактический расход'));
+   if(record?.protocol)line(card,'Протокол',record.protocol);
+   if(record?.geminiPartsMode)line(card,'Gemini Parts',record.geminiPartsMode);
+   for(const [k,label] of Object.entries(fields))line(card,record?.protocol==='anthropic'&&k==='prompt_tokens'?'Вход без кеша (API)':label,fmt(usage[k]));
+   line(card,'Finish Reason',record?.finish??row.finishReason??'—');content.append(card);
+   if(!record?.budget)return;
+   const b=record.budget,layers=b.layers??{},parts=Object.entries({archive:'Chronicle',verified:'Genesis / Anima',summary:'Summary',worldPulse:'World Pulse',recall:'Deep Archive',history:'История чата',fallback:'Восстановленные оригиналы',draft:'Ввод',other:'Пресет, лор и прочее'}).filter(([k])=>Number.isFinite(layers[k])&&layers[k]>=0);
+   const palette=['#a99bc7','#88b9c9','#cf9fab','#bea97b','#8695bc','#89ba9d','#b5a19a','#9db6cc','#d0a090'];
+   const chart=el('section','panel-card itemization-chart');chart.append(el('h3','','✧ Состав контекста · оценка'));
+   const total=parts.reduce((s,[k])=>s+layers[k],0);
+   if(total>0){const bar=el('div','itemization-bar');bar.setAttribute('aria-hidden','true');
+    parts.forEach(([k,label],i)=>{const color=palette[i%palette.length];if(layers[k]>0){const seg=el('span','');seg.style.flex=String(layers[k]);seg.style.background=color;bar.append(seg)}const legend=el('div','obs-line itemization-legend'),name=el('span','',label),dot=el('i','');dot.style.background=color;name.prepend(dot);legend.append(name,el('span','','≈ '+fmt(layers[k])));chart.append(legend)});chart.insertBefore(bar,chart.children[1]??null);
+   }
+   line(chart,'Всего в промпте (оценка)','≈ '+fmt(b.estimated));line(chart,'Максимальный вход',fmt(b.available));line(chart,'Контекст модели',fmt(b.context));line(chart,'Резерв ответа',fmt(b.output));line(chart,'История · вошло / исключено',fmt(b.kept)+' / '+fmt(b.dropped));line(chart,'Токенизатор',b.tokenizer??b.method??'—');content.append(chart);
+   if(record.savings)budgetCard(content,b,record.savings,'✧ Память и экономия');
+  }
+  if(!row.auditId){paint(null);return}
+  fetch('/api/observatory/record?audit='+encodeURIComponent(row.auditId),{headers:{'X-Starlight-Import':'1'}}).then(async r=>r.ok?await r.json():null).then(v=>paint(v?.id===row.auditId&&v.status==='saved'?v:null)).catch(()=>paint(null));
+ }
