@@ -299,6 +299,19 @@ export function mountObservatory(parent,story){
  body.append(button('Экспорт числового журнала',()=>download(data)));const comparison=mountComparison(body,story);body.append(el('h3','','История запросов'));for(const row of data.rows)rowCard(row,body);await comparison;if(!root.isConnected||n!==seq)return;finish();
  }catch(e){if(n===seq)status.textContent=e.message}};
  bar.append(button('↻ Обновить',refresh),button('Все запросы / эта история',()=>{all=!all;refresh()}));
+ bar.append(button('✧ Экспорт диагностики кеша · TXT',async()=>{
+  try{
+   const data=await get('',story?.id);
+   const rows=data.rows.filter(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)).slice(0,30).map(r=>({
+    id:r.id,startedAt:r.startedAt,mode:r.mode,status:r.status,model:r.model,protocol:r.protocol,route:r.route,httpStatus:r.httpStatus,
+    usage:r.usage,cache:r.cache,cacheDetail:r.cacheDetail,cachePrecision:r.cachePrecision,cacheUsageAudit:r.cacheUsageAudit,
+    prefix:r.prefix,successComparison:r.successComparison,proxyCache:r.proxyCache,explicitCache:r.explicitCache,shape:r.shape,transport:r.transport
+   }));
+   const report={format:'Starlight Cache Diagnostics v1',exportedAt:new Date().toISOString(),notes:['No provider requests made by export','No payload or story text included','Successful baseline is process-local and requires observed HTTP 2xx and saved/completed status','Missing fields are unknown, not zero'],rows};
+   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-cache-diagnostics.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   status.textContent='Диагностика кеша экспортирована · '+rows.length+' записей';
+  }catch(e){status.textContent=e.message}
+ }));
  if(story)bar.append(button('Рассчитать контекст',async()=>{try{const response=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:selectedConnection(story.id)?.model??null,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});const v=await response.json();if(!response.ok)throw Error(v.error||'Ошибка компиляции');observePreview(v);refresh()}catch(e){status.textContent=e.message}}));
  return refresh();
 }
