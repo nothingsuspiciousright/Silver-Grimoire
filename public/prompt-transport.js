@@ -73,7 +73,7 @@ export function squashSystemMessages(messages, boundaries) {
  return result;
 }
 
-export function postProcessMessages(messages, value, names = {}, squashBoundaries = null, Failure=Error) {
+export function postProcessMessages(messages, value, names = {}, squashBoundaries = null, Failure=Error, preserveParts=false) {
  const mode = normalizePromptMode(value, undefined, Failure);
  if (squashBoundaries) messages = squashSystemMessages(messages, squashBoundaries);
  if (mode === 'none') return messages;
@@ -100,5 +100,5 @@ export function postProcessMessages(messages, value, names = {}, squashBoundarie
   if (mode === 'strict' && merged[firstTurn]?.role !== 'user') merged.splice(firstTurn, 0, {role:'user', parts:[placeholder]});
   merged = mergeRuns(merged, true);
  }
- return merged.map(({role, parts}) => ({role, content:renderContent(parts)}));
+ return merged.map(({role, parts}) => ({role, content:preserveParts&&role!=='system'?parts.map(p=>typeof p==='string'?{type:'text',text:p}:p):renderContent(parts)}));
 }
