@@ -153,11 +153,18 @@ function cacheInspector(host,row){
   line(card,'Первое / последнее значение кеша',fmt(a.first)+' / '+fmt(a.last));
   line(card,'Изменений значения в потоке',fmt(a.changes));
   line(card,'Последний usage содержит кеш',a.lastEventHasCache?'Да':'Нет');
+  if(row.protocol==='openai'){
+   line(card,'prompt_tokens_details.cached_tokens',fmt(a.nested));
+   line(card,'usage.cached_tokens',fmt(a.flat));
+   line(card,'usageMetadata.cachedContentTokenCount',fmt(a.gemini));
+   line(card,'Расхождения двух OpenAI полей',fmt(a.conflicts));
+  }
  }
  const p=row.cachePrecision;
  if(p?.status==='local-text'){
   line(card,'Совпавшие целые блоки · текст','≈ '+fmt(p.tokens)+' t');
   line(card,'Токенизатор',p.engine??'Локальный');
+  if(valid(p.systemTokens))line(card,'Системные блоки · текст','≈ '+fmt(p.systemTokens)+' t');
   if(valid(u.cached_tokens))line(card,'Разница оценки и кеша',fmt(p.tokens-u.cached_tokens)+' t');
   card.append(el('p','panel-note','Только текст совпавших целых блоков; без частичного блока, служебной упаковки и серверной токенизации. Разница не доказывает потерю кеша.'));
  }else if(d)line(card,'Токенизация префикса','Недоступна / нет завершённого расчёта');
@@ -175,6 +182,16 @@ function cacheInspector(host,row){
   card.append(el('p','panel-note',d.origin.coverage==='unmapped'?'Источник не подтверждён по фактическому тексту.':'Частичная привязка по уникальному совпадению текста в блоке; индексы истории — индексы компилятора с нуля. Флаги преобразования не доказывают причину изменения между запросами.'));
  }
  card.append(el('p','panel-note','Локальная нижняя граница по сериализованным блокам, не токены и не гарантия кеша. Причина изменения и маршрутизация прокси пока неизвестны.'));
+ host.append(card);
+}
+function cacheTimeline(host,rows){
+ const card=el('details','panel-card');card.append(el('summary','','✧ Astral Cache · Timeline'));
+ const rp=rows.filter(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
+ for(const r of rp.slice(0,30)){
+  const n=r.usage?.cached_tokens,known=Number.isSafeInteger(n)&&n>=0;
+  line(card,new Date(r.startedAt).toLocaleTimeString()+' · '+r.model,known?fmt(n)+' t':'Нет данных');
+ }
+ card.append(el('p','panel-note','Последние 30 повествовательных запросов; разные модели и маршруты не образуют одну серию кеша.'));
  host.append(card);
 }
 function compareValues(a,b,host){
@@ -224,7 +241,7 @@ export function mountObservatory(parent,story){
  const data=await get('',all?null:story?.id);if(!root.isConnected||n!==seq)return;
  const finish=panelPaint(body);status.textContent='Последние '+data.retained+' записей · максимум 500 на сервере';body.replaceChildren();
  const latest=data.latest;
- const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));if(latestNarrative){completionCard(body,latestNarrative);cacheInspector(body,latestNarrative);}
+ const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));if(latestNarrative){completionCard(body,latestNarrative);cacheInspector(body,latestNarrative);cacheTimeline(body,data.rows);}
  const latestAudit=data.rows.find(r=>r.mode==='memory-auditor');if(latestAudit)completionCard(body,latestAudit,'✧ Astral Auditor · последний запрос');
  if(!all&&local&&current?.id===story?.id){budgetCard(body,local.budget,local.savings,'Текущий локальный снимок');tokenizerAudit(body,local.tokenization,data.rows.find(r=>['send','regenerate','continue','opening'].includes(r.mode)))}
  budgetCard(body,latest?.budget,latest?.savings,'Последний отправленный запрос');
