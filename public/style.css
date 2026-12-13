@@ -1884,3 +1884,12 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
 #panel .silver-grimoire .prompt-amount{flex:0 0 43px;max-width:43px;font-size:10px;white-space:nowrap;text-align:right}
 #panel .silver-grimoire .prompt-order-tools .prompt-remove{margin-inline-start:auto}
 @media(max-width:380px){#panel .silver-grimoire{padding:4px}#panel .silver-grimoire .prompt-row-title{font-size:12px}#panel .silver-grimoire .prompt-amount{flex-basis:38px;max-width:38px;font-size:9px}#panel .grimoire-toolbar>.icon-button{flex-basis:29px;width:29px;min-width:29px}}
+
+/* Shared menu identity: use the same icon at every entry point. */
+.menu-section-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:1em;height:1em;line-height:1;vertical-align:middle;pointer-events:none}
+.menu-section-icon>svg{width:100%;height:100%;display:block}
+.horizon-nav .menu-section-icon,.header-actions>.icon-button>.menu-section-icon,#preset-shortcut>.menu-section-icon{width:19px;height:19px}
+#orbit-menu .arcana-action>.menu-section-icon{width:20px;height:20px;flex:0 0 20px}
+.nav-item>.menu-section-icon{width:19px;height:19px}
+.panel-grid .atlas-section-label>.menu-section-icon{width:16px;height:16px;flex:0 0 16px;margin:0}
+.panel-grid .atlas-section-label>span:last-child{min-width:0;overflow-wrap:anywhere}

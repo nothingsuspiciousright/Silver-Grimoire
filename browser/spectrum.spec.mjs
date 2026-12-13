@@ -204,3 +204,11 @@ test('preset keeps transport options without exposing redundant toggles',async({
  await generation.getByLabel('Temperature',{exact:true}).fill('0.8');
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue();await expect.poll(async()=>{const v=await (await page.request.get('/api/spectrum/'+id)).json();return v.preset.extensions[key]}).toMatchObject({stream:false,usage:true,media:true,reasoning:'high',temperature:0.8});
 });
+
+
+test('same section icon across shortcuts, Astral Orbit, desktop and Control Atlas',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('[data-section-key="prompt"] .menu-section-icon')).toBeVisible();
+ const result=await page.evaluate(()=>{const keys=['prompt','providers','atmosphere','character','persona','gallery','memory','observatory','appearance','arcana','luminance','backup','search'];return keys.map(key=>{const icons=[...document.querySelectorAll('[data-menu-icon="'+key+'"]')];return {key,count:icons.length,unique:new Set(icons.map(n=>n.innerHTML)).size}})});
+ for(const row of result){expect(row.count,row.key).toBeGreaterThanOrEqual(2);expect(row.unique,row.key).toBe(1)}
+ await expect(page.locator('#preset-shortcut [data-menu-icon="prompt"] svg')).toHaveCount(1);await expect(page.locator('.header-actions [data-panel="providers"] [data-menu-icon="providers"] svg')).toHaveCount(1);
+});
