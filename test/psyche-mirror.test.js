@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {psycheCitation,mirrorIssue} from '../lib/psyche-mirror.js';
+import {emptyMemory,memoryAction} from '../lib/memory-core.js';
+import {auditFingerprint} from '../lib/astral-auditor.js';
+import {buildAuditInput} from '../lib/evidence-service.js';
+const belief='HIDDEN [BELIEF | owner: Ada | known: Ada]: Suspected Bea had lied.';
+const unknown='UNRESOLVED [subject: Ada | thread: letter]: Sender unknown.';
+const original='Ada privately decided that she would no longer trust Bea, and maintained that decision for months.';
+const rows=[{mes:'<ru>Ordinary story.</ru><en>'+belief+'\n'+unknown+'</en>',_memoryRef:{id:'r1',hash:'h1'}},{mes:'<ru>'+original+'</ru><en>Ada reconsidered.</en>',_memoryRef:{id:'r2',hash:'h2'}}];
+const refs=rows.map(r=>r._memoryRef),read=async r=>rows.find(x=>x._memoryRef.id===r.id);
+const item=(message,quote,extra={})=>({kind:'genesis',category:'event',scope:'current',message,quote,text:quote,...extra});
+const verdict=(c,extra={})=>({id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Reviewed',...extra});
+async function prepare(items){return memoryAction({...emptyMemory(),mode:'chronicle'},{type:'evidence-batch',origin:'model',from:1,to:2,items},refs,read)}
+test('Mirror detects recap psychology without mistaking ordinary original text or user quotes for annotations',()=>{
+ assert.deepEqual(psycheCitation(rows[0],'Suspected Bea had lied.').kinds,['belief']);
+ assert.deepEqual(psycheCitation(rows[0],unknown).kinds,['unresolved']);
+ assert.equal(psycheCitation(rows[0],'Ordinary story.'),null);
+ assert.equal(psycheCitation({...rows[0],is_user:true},belief),null);
+ assert.equal(mirrorIssue({kind:'genesis',quote:belief},rows[0]).startsWith('Mirror:'),true);
+});
+test('auditor cannot promote a psychological annotation to an objective fact, even with approve',async()=>{
+ let s=await prepare([item(1,'Suspected Bea had lied.',{text:'Bea lied.'}),item(1,unknown,{text:'The sender was Bea.'})]);
+ s=await memoryAction(s,{type:'evidence-audit',items:s.candidates.map(c=>verdict(c))},refs,read);
+ assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,2);assert.ok(s.evidenceQuarantine.every(x=>x.audit.reason.startsWith('Mirror:')));
+});
+test('manual approval cannot bypass Mirror; editing to an original citation remains possible',async()=>{
+ let s=await prepare([item(1,belief)]);
+ const c=s.candidates[0];s=await memoryAction(s,{type:'evidence-review',items:[{id:c.id,decision:'approve'}]},refs,read);
+ assert.equal(s.facts.length,0);assert.equal(s.candidates.length,1);assert.equal(s.evidenceReport.results[0].status,'error');
+});
+test('psychological Anima requires original evidence, restricted scope and explicit slot',async()=>{
+ const base={kind:'anima',category:'condition',slot:'condition:psyche:ada:trust-bea',hidden:true,knows:[]};
+ let s=await prepare([item(1,belief,base),item(2,original,{...base,hidden:false}),item(2,original,base)]);
+ s=await memoryAction(s,{type:'evidence-audit',items:s.candidates.map(c=>verdict(c,{confirmedKnows:[],permissionProof:[]}))},refs,read);
+ assert.equal(s.facts.length,1);assert.equal(s.facts[0].hidden,true);assert.equal(s.facts[0].quote,original);
+ assert.equal(s.evidenceQuarantine.length,2);
+});
+test('existing Astral audit packet conditionally marks psychological citations and includes original prose',async()=>{
+ const s=await prepare([item(1,belief)]);
+ const packet=await buildAuditInput({async *contextRows(){yield* rows}},{story:'s',context:32000,maxOutput:1000},{measure:async m=>m.reduce((n,x)=>n+x.content.length,0)},{revision:1,messages:2,memory:s});
+ const body=JSON.parse(packet.messages[1].content);
+ assert.deepEqual(body.candidates[0].psycheCitation.kinds,['belief']);assert.match(packet.messages[0].content,/Mirror: candidates/);
+ assert.ok(body.evidence[0].original||body.records[0].original);
+});
