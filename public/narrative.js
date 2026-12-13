@@ -315,7 +315,7 @@ async function action(op,row,variant){
  const message=a.rowIds[row.id];if(!message)return;
  if(op==='continue'){if(!swipeState(row).canContinue)return;await generate('continue',false,false,row.id===a.messages-1?null:row);return}
  const base={op,message};
- if(op==='itemization'){openMessageItemization(row);return}
+ if(op==='itemization'){openMessageItemization(row,currentStory());return}
  if(op==='prompt-view'){openPromptView(currentStory(),row,currentStory);return}
  if(op==='luminance'){
   const kind=variant?.kind,t=editTicket(row);let text=variant?.text??'';
