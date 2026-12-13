@@ -68,3 +68,18 @@ test('technical recovery retains stale sources and does not restore semantic rej
  await evidenceAction(s,{type:'evidence-requeue-verdict-repair'},[{...refs[0],hash:'changed'},...refs.slice(1)],read);
  assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,3);assert.equal(s.evidenceReport.results[0].status,'retained');
 });
+
+
+test('archive recovery rechecks both deferred and rejected candidates once and preserves verified support',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(a),audit(b,'reject'),audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.candidates.length,3);
+ assert(s.candidates.every(x=>x.recoveryPending&&x.recoveryReason));
+ const recovered=s.candidates.find(x=>x.id===c.id);
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(recovered,'approve'),privacy:'public',supportProof:[{message:1,quote:'The key was found.'}]}]},refs,read);
+ assert.equal(s.facts.length,1);assert.equal(s.facts[0].support[0].source.id,'one');assert.equal(s.facts[0].recoveryPending,undefined);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(x=>audit(x,'reject'))},refs,read);
+ assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,2);
+ assert(s.evidenceQuarantine.every(x=>!x.recoveryPending));
+});

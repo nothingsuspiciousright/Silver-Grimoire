@@ -543,3 +543,17 @@ test('old archived citations and recovery citations retain complete canonical or
  assert.equal(split.candidates.length,1);assert.equal(split.remaining,1);
  assert(seen.every(x=>x?.complete===true&&x.text===old));
 });
+
+
+test('archive recovery retrieves earlier original beyond recent timeline and supplies exact proof',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=Array.from({length:260},(_,i)=>({mes:'Unrelated passage '+(i+1),_memoryRef:{id:'r'+(i+1),hash:'h'+(i+1)}}));
+ rows[4].mes='<ru>Original sapphire lantern agreement.</ru><en>Sapphire lantern agreement.</en>';
+ rows[249].mes='<ru>She recalled the sapphire lantern agreement.</ru><en>The sapphire lantern agreement was mentioned.</en>';
+ const c={id:'r',kind:'genesis',origin:'model',message:250,source:rows[249]._memoryRef,quote:'She recalled the sapphire lantern agreement.',text:'Sapphire lantern agreement',category:'event',scope:'current',slot:'',due:'',hidden:false,knows:[],recoveryPending:true,recoveryReason:'Missing prior source'};
+ const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async()=>1000},{revision:1,messages:260,memory:{candidates:[c],facts:[],entities:[]}});
+ const packet=JSON.parse(p.messages[1].content);
+ assert(packet.candidates[0].recoverySources.includes(5));
+ assert.equal(packet.evidence.find(e=>e.message===5).original.text,'Original sapphire lantern agreement.');
+ assert.equal(p.proofOriginals.get(5),'Original sapphire lantern agreement.');
+});

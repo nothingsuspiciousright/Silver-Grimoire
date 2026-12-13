@@ -533,6 +533,35 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    note(ledger,'Вердиктов в журнале: '+auditCount+' · Карантин: '+(s.evidenceQuarantine??[]).length);
    button(ledger,'Экспорт журнала и доказательств',run(async()=>{const full=await fullExport(data),m=full.memory;if(same())download({story:full.story,revision:full.revision,kind:'astral-ledger',facts:m.facts,candidates:m.candidates,quarantine:m.evidenceQuarantine,log:m.evidenceAuditLog,report:m.evidenceReport,checks:m.evidenceChecks})}));
    const quarantined=sortQuarantineNewest(s.evidenceQuarantine??[]);
+   const recoveryPending=pendingAudit.filter(c=>c.recoveryPending===true),recoverable=quarantined.filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima'].includes(c.kind)||c.kind==='entity'&&c.nominaProof));
+   if(shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
+    const recover=run(async()=>{
+     const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Choose Chronicle API profile');
+     if(!confirm('Astral Recovery: проверить '+(recoveryPending.length||recoverable.length)+' записей по архиву? Отправляется максимально большой пакет. Разрешить следующие платные пакеты только при успешном уменьшении числа оставшихся записей? Ошибка или отсутствие прогресса остановит проверку.'))return;
+     if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
+     let remaining=recoveryPending.length;
+     if(!remaining){
+      story=await saveMemory(story,{type:'evidence-requeue-recovery'});if(!same())return;
+      const fresh=await load();remaining=fresh?.memory?.candidates?.filter(c=>c.recoveryPending===true).length??0;
+      if(!remaining){releaseAuditConsent(localStorage,story.id);status.textContent='✧ Recovery · нет доступных источников; карантин сохранён';return}
+     }
+     const controller=new AbortController();setStream(controller);const total=remaining;let batches=0,problem='';
+     try{
+      while(remaining>0&&!controller.signal.aborted&&same()){
+       const previous=remaining,expected={...story};status.textContent='✧ Astral Recovery · осталось '+remaining+' из '+total+' · пакет '+(batches+1);
+       const v=await evidenceRequest({story:expected.id,revision:expected.revision,auditOnly:true,recoveryOnly:true,context:Number(shared.context.value),maxOutput:Number(shared.maxOutput.value),memoryReasoning:shared.memoryReasoning(),connection});
+       if(!same()||currentStory()?.revision!==expected.revision)return;
+       story=await adoptMemoryRevision(expected,v.revision);batches++;
+       const fresh=await load();remaining=fresh?.memory?.candidates?.filter(c=>c.recoveryPending===true).length??previous;
+       if(!remaining){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;break}
+       if(v.auditStatus!=='partial'||v.auditProgress!==true||remaining>=previous||v.auditInvalidVerdicts?.length||v.auditError){problem=v.auditError||'нет полного корректного прогресса';break}
+      }
+      status.textContent='✧ Astral Recovery · обработано '+(total-remaining)+' из '+total+' · запросов '+batches+' · осталось '+remaining+(problem?' · остановлено: '+problem:'')+(controller.signal.aborted?' · остановлено пользователем':'');
+     }finally{setStream(null)}
+    },{singleAudit:true});
+    button(auditorPanel,'✦ '+(recoveryPending.length?'Продолжить Astral Recovery · '+recoveryPending.length:'Astral Recovery · проверить весь карантин · '+recoverable.length),recover);
+    if(dashboardActions){const b=button(dashboardActions,'✦ '+(recoveryPending.length?'Продолжить восстановление · '+recoveryPending.length:'Восстановить карантин · '+recoverable.length),recover);b.dataset.memoryCheckpoint='true';}
+   }
    if(quarantined.length){
     const q=details(auditorPanel,'✧ Карантин · '+quarantined.length,'quarantine');const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
     if(ready)quarantineReview=q;
