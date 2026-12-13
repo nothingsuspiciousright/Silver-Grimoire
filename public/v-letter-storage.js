@@ -22,11 +22,18 @@ export function rememberLetter(id){
 
  // Gentle Fortune is separate from the collected archive and correspondence.
 const FORTUNE='starlight-v-fortune-v1';
-export function letterFortune(){const raw=read(FORTUNE,{}),misses=Number.isSafeInteger(raw?.misses)?Math.max(0,Math.min(9,raw.misses)):0;return {misses,pending:letters.some(l=>l.id===raw?.pending)?raw.pending:null}}
+export function letterFortune(){
+ const raw=read(FORTUNE,{}),ids=collected(),details=entries(),time=t=>Number.isSafeInteger(t)&&t>0?t:0;
+ const legacy=ids.reduce((max,id)=>{const at=Date.parse(details[id]?.received??'');return Number.isFinite(at)?Math.max(max,at):max},0);
+ const modern=Number.isSafeInteger(raw?.lastAttempt)||Number.isSafeInteger(raw?.lastReceived);
+ // Migrate old visit-based pity counts without inheriting their rapid-fire odds.
+ const misses=modern&&Number.isSafeInteger(raw?.misses)?Math.max(0,Math.min(19,raw.misses)):0;
+ return {misses,pending:letters.some(l=>l.id===raw?.pending)?raw.pending:null,lastReceived:Math.max(time(raw?.lastReceived),legacy),lastAttempt:time(raw?.lastAttempt)};
+}
 export function saveLetterFortune(value){return write(FORTUNE,value)}
 export function acknowledgeLetter(id){
  // Commit receipt first: on storage failure the envelope remains pending.
  if(!rememberLetter(id))return false;
- const s=letterFortune();if(s.pending===id)saveLetterFortune({misses:0,pending:null});
+ const s=letterFortune();if(s.pending===id)saveLetterFortune({misses:0,pending:null,lastReceived:Date.now(),lastAttempt:s.lastAttempt});
  return true;
 }

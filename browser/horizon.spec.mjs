@@ -143,7 +143,7 @@ test('Gentle Wonders letter opens locally, collection persists, title is nonbloc
  await page.evaluate(async()=>{
   const {mountWinterLetter}=await import('/gentle-wonders.js');
   const host=document.createElement('div');host.id='wonder-test';host.innerHTML='<div class="demo-text"><p>Original greeting</p><div class="demo-winter-header">Snow</div></div>';document.body.append(host);
-  mountWinterLetter(host,{random:()=>0});
+  localStorage.removeItem('starlight-v-fortune-v1');mountWinterLetter(host,{random:()=>0});
  });
  const scene=page.locator('#wonder-test .wonder-letter-scene');await expect(scene).toBeVisible();await expect(page.locator('#wonder-test .demo-winter-header')).toHaveText('Snow');
  await scene.getByRole('button',{name:'Открыть письмо от Ви'}).click();await expect(scene.locator('.wonder-paper')).toBeVisible();await expect(scene.locator('.wonder-letter-hint').last()).toContainText('Сохранено');
