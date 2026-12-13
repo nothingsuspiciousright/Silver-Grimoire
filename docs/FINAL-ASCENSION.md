@@ -13,8 +13,14 @@
 - The remaining failures are confined to Console Trace tests: the Observatory locator matched both the context counter and the navigation button, and the mobile test attempted to click a hidden Horizon shortcut. Target the visible Astral Orbit action explicitly. No application behavior is changed by these fixes; fresh CI must confirm them.
 - FA02 automated acceptance evidence: pinned router install/verification, module graph audit, tokenizer-pack installation, original macro suite, protocol-specific wire fixtures, saved revision recovery, and both original Custom Ascension scenarios passed in the above run. Live provider parity is not established by fixtures.
 
+## Green baseline and Eternal Memory Acceptance
+- Commit e967726, run 49153419974: all three jobs green; browser 398/398, separate original Custom Ascension 2/2. FA01 closed.
+- Memory coverage in the same successful run: frozen Chronicle interruption/restart/backup, complete checkpoint recovery without a new provider request, source-change rejection, actual selected-swipe recap audit, evidence partial-batch consent, shared configuration persistence, adaptive budget, protected sources, branch isolation and end-to-end living-memory lifecycle (generation, stale swipe, undo/redo, restored backup).
+- The local acceptance patch locks editable Chronicle fields immediately after taking the validated settings snapshot, before waiting for the serialized write. This closes the edit-during-save window before a local operation can repaint the panel. New browser regression delays the settings write, checks the lock and reopens the panel to verify the saved budget; no provider calls required. This new test is pending CI.
+- Real ongoing RP and provider behavior are not proven by synthetic fixtures. Keep FA03 open until the new regression passes and any reproducible owner-reported memory defects are resolved.
+
 ## Closure queue
-- [ ] FA01 Browser: reconcile changed UI contracts, restore the three daily Chronicle toggles, include all recently added regression files; rerun full suite and inspect any remaining failures.
+- [x] FA01 Browser: run 49153419974, all 398 browser checks and 2 Ascension scenarios passed; three daily switches and the relocated controls verified.
 - [x] FA02 Runtime (automated acceptance, run 49152159034): pinned transport, macros, tokenizer gates, wire fixtures and saved revision recovery passed. Reconfirm on the release candidate; live provider parity remains separate.
 - [ ] FA03 Memory: validate autosave, interrupted/resumed generation, swipe replacements and archive/evidence lifecycle on normal RP usage. Preserve source and hidden knowledge; no new architecture.
 - [ ] FA04 Literary: local compilation passed; real model benchmark only with explicit owner-approved budget/provider and synthetic nonprivate fixtures. No paid tests in this acceptance patch.

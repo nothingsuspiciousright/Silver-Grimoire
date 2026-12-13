@@ -295,3 +295,24 @@ test('Observatory always shows payload above context and reveals actual capture 
  await expect(group.locator('button:first-child + .obs-payload-result')).toBeVisible();
  await group.getByRole('button',{name:'Скрыть последний payload',exact:true}).click();await expect(group.locator('.obs-payload-result')).toBeHidden();
 });
+
+
+test('Chronicle locks settings while a local operation waits for autosave and retains the saved budget',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Chronicle autosave acceptance');
+ await page.locator('#narrative-text').fill('The observatory is quiet.');
+ await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('The observatory is quiet.');
+ const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="memory"]').click();const drawer=page.locator('.chronicle-native details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();await drawer.locator(':scope > summary').click();await drawer.getByText('✧ Memory Foundation',{exact:true}).click()};
+ await open();const budget=page.getByLabel('Memory budget · базовый (estimated)',{exact:true});await expect(budget).toBeVisible();const prior=await budget.inputValue(),next=prior==='20000'?'21000':'20000';
+ let release;const gate=new Promise(resolve=>{release=resolve});let held=false;
+ await page.route('**/api/chronicle/settings',async route=>{if(route.request().method()==='POST'&&!held){held=true;await gate}await route.continue()});
+ const read=()=>page.evaluate(async()=>{const r=await fetch('/api/chronicle/settings',{headers:{'X-Starlight-Import':'1'}});return (await r.json()).settings?.budget});
+ try{
+  await budget.fill(next);await page.getByRole('button',{name:'Проверить бюджет и источники',exact:true}).click();
+  await expect.poll(()=>held).toBe(true);await expect(budget).toBeDisabled();
+ }finally{release()}
+ await expect.poll(read).toBe(Number(next));await expect(budget).toBeEnabled();
+ await page.locator('#panel-close').click();await expect(page.locator('#panel')).toBeHidden();await open();await expect(budget).toHaveValue(next);
+ await budget.fill(prior);await expect.poll(read).toBe(Number(prior));await page.locator('#panel-close').click();
+});
