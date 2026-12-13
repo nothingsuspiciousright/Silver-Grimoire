@@ -270,3 +270,11 @@ test('literary and console diagnostics stay collapsed in connection profiles',as
  await drawer.locator(':scope > summary').click();await expect(drawer.getByRole('button',{name:/Literary Benchmark/})).toBeVisible();
  await expect(drawer.getByRole('checkbox',{name:/Console Trace/})).toBeVisible();
 });
+
+
+test('Observatory keeps technical exports and older requests collapsed',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
+ const obs=page.locator('.obs-view');await expect(obs.locator('.obs-history')).toBeVisible();await expect(obs.locator('.obs-history')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-advanced')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-exports')).not.toHaveAttribute('open','');
+ await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeHidden();
+ await obs.locator('.obs-exports > summary').click();await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeVisible();
+});

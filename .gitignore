@@ -26,3 +26,6 @@ dump_st.json
 dump_sl.json
 dump_st.wire.json
 dump_sl.wire.json
+
+# Private literary benchmark outputs; never track story or request reports.
+/literary-reports/
