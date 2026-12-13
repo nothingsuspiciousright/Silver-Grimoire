@@ -1,7 +1,7 @@
 import {previewSwipeMagic} from './narrative-magic.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
-import {selectedConnection,narrativeConnection} from './connections.js';
+import {selectedConnection,narrativeConnection,consoleTraceEnabled,setConsoleTrace} from './connections.js';
 import {contextSavings,contextLayerTotals,appliedArchiveLabel} from './context-meter-core.js';
 // Local diagnostics, no background polling or inference.
 const $=id=>document.getElementById(id);
@@ -223,6 +223,8 @@ async function mountComparison(host,story){
 }
 export function mountObservatory(parent,story){
  const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'));root.append(bar,status,body,exports);parent.append(root);
+ const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Enable Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Enable Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики.'),traceStatus);root.insertBefore(trace,body);
+ toggle.onchange=()=>{try{setConsoleTrace(toggle.checked);traceStatus.textContent=toggle.checked?'✧ Console Trace включён для подключений':'Console Trace выключен'}catch(error){toggle.checked=consoleTraceEnabled();traceStatus.textContent=error.message}};
  let all=false,seq=0;
  const refresh=async()=>{const n=++seq;status.textContent='Чтение локального журнала…';try{
  const data=await get('',all?null:story?.id);if(!root.isConnected||n!==seq)return;
