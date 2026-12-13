@@ -264,3 +264,27 @@ test('large stale state histories reconcile once per slot without changing the l
  assert.deepEqual(reconcileHistoricalSupport([...all,{...current,id:'tie'}],[current],map),[]);
  assert.deepEqual(reconcileHistoricalSupport(all,[current],map,[{from:facts[0].id,to:current.id,evidence:current.id}]),[]);
 });
+
+
+test('Astral Relevance leaves unrelated optional history on disk even with ample room',()=>{
+ const rows=Array.from({length:10},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const fact=(i,text,extra={})=>({id:'f'+i,kind:'genesis',category:'event',scope:'current',text,quote:'Source '+i,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
+ const facts=[fact(0,'Kogawa inspected a copper-wired ash broom.'),fact(1,'A distant orchard grew apricots.'),fact(2,'A sealed secret remains restricted.',{category:'secret',hidden:true,knows:['Anne']}),fact(3,'The silver-rue pot remains on its shelf.',{kind:'anima',category:'object',slot:'object:silver_rue'}),fact(4,'An outstanding promise remains.',{kind:'anima',category:'obligation',slot:'obligation:promise'})];
+ const s={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
+ const before=structuredClone(s),p=projectMemory(s,rows,'','Kogawa ash broom',null,t=>String(t).length);
+ const text=p.blocks.map(b=>b.content).join('\n');
+ assert.match(text,/Kogawa inspected/);assert.doesNotMatch(text,/distant orchard/);
+ assert.match(text,/sealed secret/);assert.match(text,/silver-rue pot/);assert.match(text,/outstanding promise/);
+ assert(p.evidence.relevance.filteredIds.includes('f1'));assert(p.evidence.composer.deferredIds.includes('f1'));
+ assert.deepEqual(s,before);
+});
+test('scene relevance limits name-only matches and keeps direct cues',async()=>{
+ const {sceneRankHistory}=await import('../lib/astral-relevance.js');
+ const rs=Array.from({length:8},(_,i)=>({id:'r'+i,index:i,f:{text:i===0?'Anne chose a copper broom.':'Anne attended a different lesson '+i}}));
+ const hits=new Map(rs.map((r,i)=>[r.id,{score:i===0?10:5,direct:i===0?['anne','copper','broom']:['anne'],concept:[],entities:['anne']} ]));
+ const p=sceneRankHistory(rs,hits,new Map(),[{id:'anne',en:'Anne Alwater',ru:'Энн Альватер'}],{query:'Anne copper broom',latestIndex:9});
+ assert.equal(p.diagnostics.direct,1);assert.equal(p.diagnostics.eligible,3);assert.equal(p.diagnostics.filtered,5);
+ assert(p.records.find(r=>r.id==='r0').sceneEligible);
+ assert(p.records.find(r=>r.id==='r0').score>p.records.find(r=>r.id==='r7').score);
+ const fallback=sceneRankHistory(rs,new Map(),new Map(),[],{query:''});assert.equal(fallback.diagnostics.eligible,8);
+});

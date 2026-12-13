@@ -33,7 +33,10 @@ test('compact audit retains exact quote and timeline without uploading irrelevan
  const c={...candidate(1,'A blue lantern was found.','A blue lantern was found.'),id:'c',origin:'model',source:{id:'one',hash:'a'},knows:[]};
  const record={revision:1,messages:2,memory:{candidates:[c],facts:[],entities:[]}};
  const n={async *contextRows(){yield* rows}},counter={method:'fixture',measure:async messages=>messages.reduce((n,m)=>n+m.content.length,0)};
- const p=await buildAuditInput(n,{story:'s',context:10000,maxOutput:1000},counter,record);
+ // The fixture counts characters as tokens, including the expanded privacy
+ // instructions. Keep a realistic margin for that fixed instruction while
+ // still enforcing the independent 2,000-character evidence packet limit.
+ const p=await buildAuditInput(n,{story:'s',context:14000,maxOutput:1000},counter,record);
  const data=JSON.parse(p.messages[1].content);
  assert.equal(p.candidates.length,1);assert.equal(data.evidence[0].excerpts[0].text.includes(c.quote),true);
  assert(data.records.some(r=>r.text==='The lantern was given away.'));
