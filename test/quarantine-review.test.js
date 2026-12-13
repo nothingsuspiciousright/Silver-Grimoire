@@ -83,3 +83,50 @@ test('archive recovery rechecks both deferred and rejected candidates once and p
  assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,2);
  assert(s.evidenceQuarantine.every(x=>!x.recoveryPending));
 });
+
+
+test('recovery consolidates explicitly reviewed public same-source Anima paraphrases without rewriting existing facts',async()=>{
+ const s={...emptyMemory(),mode:'chronicle'};
+ const create=text=>({kind:'anima',message:2,quote:'The lantern was lit.',text,category:'object',scope:'current',slot:'object:lantern'});
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[create('The lantern is lit')]},refs,read);
+ const old=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[{...audit(old,'approve'),privacy:'public'}]},refs,read);
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[create('The lantern had been lit')]},refs,read);
+ const c=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ const reviewed=s.candidates[0],before=structuredClone(s.facts);
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(reviewed,'approve'),privacy:'public',historyOnly:true,replacement:reviewed.text,lifecycle:'unknown',uncertainty:'Later state unknown',consolidateWith:old.id,consolidateFingerprint:auditFingerprint(s.facts[0])}]},refs,read);
+ assert.deepEqual(s.facts,before);assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.evidenceReport.results[0].status,'consolidated');assert.equal(s.evidenceReport.results[0].duplicateOf,old.id);
+});
+
+test('historical unknown state accepts exact earlier attached original without advancing primary; recounted scope repair is explicit',async()=>{
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[
+ {kind:'anima',message:2,quote:'The lantern was lit.',text:'The key is found',category:'object',scope:'current',slot:'object:key',support:[{message:1,quote:'The key was found.'}]},
+ {kind:'genesis',message:3,quote:'The door opened.',text:'The door opened earlier',category:'event',scope:'flashback',sourceMode:'recounted'}
+ ]},refs,read);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(c=>audit(c))},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ const a=s.candidates.find(c=>c.kind==='anima'),g=s.candidates.find(c=>c.kind==='genesis');
+ await evidenceAction(s,{type:'evidence-audit',items:[
+ {...audit(a,'approve'),privacy:'public',historyOnly:true,lifecycle:'unknown',uncertainty:'Later fate unknown',replacement:'The key had been found.',stateProof:{message:1,quote:'The key was found.'}},
+ {...audit(g,'approve'),privacy:'public',scopeCorrection:'current',replacement:'The door was reported to have opened earlier.',scopeProof:{message:3,quote:'The door opened.'}}
+ ]},refs,read);
+ assert.equal(s.facts.length,2);assert.equal(s.facts.find(c=>c.kind==='anima').source.id,'two');assert.equal(s.facts.find(c=>c.kind==='genesis').scope,'current');assert.equal(s.facts.find(c=>c.kind==='genesis').auditRevision.originalScope,'flashback');
+});
+
+test('recovery privacy repair binds original quote and retains earlier evidence when anchoring a disclosure',async()=>{
+ const localRead=async ref=>({mes:({one:'<ru>Ada told the secret.</ru><en>Ada has a secret.</en>',two:'Ben answered Ada about the secret.',three:'<ru>A private letter arrived.</ru><en>Letter arrived.</en>'})[ref.id]});
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[
+ {kind:'genesis',message:1,quote:'Ada has a secret.',text:'Ada told Ben the secret',category:'secret',scope:'current',hidden:true,knows:['Ada','Ben']},
+ {kind:'genesis',message:3,quote:'Letter arrived.',text:'A private letter arrived',category:'event',scope:'current'}
+ ]},refs,localRead);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(c=>audit(c))},refs,localRead);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,localRead);
+ const a=s.candidates.find(c=>c.hidden),b=s.candidates.find(c=>!c.hidden);
+ await evidenceAction(s,{type:'evidence-audit',items:[
+ {...audit(a,'approve'),privacy:'restricted',disclosureProof:{message:2,quote:'Ben answered Ada about the secret.'},confirmedKnows:['Ada','Ben'],permissionProof:[{name:'Ada',message:1,quote:'Ada told the secret.'},{name:'Ben',message:2,quote:'Ben answered Ada about the secret.'}]},
+ {...audit(b,'approve'),privacy:'restricted',originalProof:{message:3,quote:'A private letter arrived.'},confirmedKnows:[],permissionProof:[]}
+ ]},refs,localRead);
+ assert.equal(s.facts.length,2);const secret=s.facts.find(c=>c.id===a.id);assert.equal(secret.source.id,'two');assert.equal(secret.support[0].source.id,'one');assert.equal(secret.knows.length,2);assert.equal(s.facts.find(c=>c.id===b.id).hidden,true);
+});
