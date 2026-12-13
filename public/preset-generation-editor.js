@@ -13,16 +13,15 @@ export function mountGenerationEditor(host,preset,profile,changed,{stored=null,s
  const levels=profile?[...(reasoningOffMode(model,protocol,endpoint)?['off']:[]),...reasoningLevels(model,protocol)]:['low','medium','high','xhigh'];
  const reasoning=field(root,'reasoning','Reasoning effort','select',[['','Auto · Provider Default'],...levels.map(v=>[v,v==='off'?'Off':v.toUpperCase()])]);
  const hint=el('p');hint.className='panel-note';root.append(hint);const hintText=()=>{hint.textContent=reasoningBudgetNote(model,reasoning.value)||''};hintText();reasoning.addEventListener('change',hintText);
- field(root,'stream','Потоковая генерация','checkbox');
  const advanced=el('details');advanced.className='panel-card';advanced.append(el('summary','Дополнительные параметры генерации'));root.append(advanced);
  field(advanced,'inheritPresetSettings','Наследовать незаполненные параметры SillyTavern (OpenAI)','checkbox');
  num(advanced,'top_k','Top K',1,2147483647,1);num(advanced,'seed','Seed',0,2147483647,1);num(advanced,'frequency_penalty','Frequency penalty',-2,2,.05);num(advanced,'presence_penalty','Presence penalty',-2,2,.05);
  field(advanced,'stopSequences','Stop Sequences · по одной на строку','textarea').rows=3;
- field(advanced,'usage','Запрашивать usage в SSE','checkbox');field(advanced,'requestTokenProbabilities','Запрашивать logprobs · топ-5 токенов (OpenAI API)','checkbox');field(advanced,'media','Разрешить inline media','checkbox');
+ field(advanced,'requestTokenProbabilities','Запрашивать logprobs · топ-5 токенов (OpenAI API)','checkbox');
  field(advanced,'imageQuality','Inline Image Quality','select',[['','Auto'],...['low','medium','high'].map(v=>[v,v])]);field(advanced,'requestReasoning','Request Gemini Thought Summary','checkbox');field(advanced,'saveReasoning','Save reasoning · сохранять в истории','checkbox');field(advanced,'verbosity','Verbosity','select',[['','Auto'],...['low','medium','high'].map(v=>[v,v])]);field(advanced,'webSearch','Web Search · Auto','checkbox');
  const info=el('p','Top K и Stop Sequences используются на поддерживаемых native Gemini-маршрутах; остальные дополнительные поля — только при поддержке модели. Web Search может создавать дополнительные расходы и передавать поисковые фразы внешнему сервису.');info.className='panel-note';advanced.append(info);
  const displayLabel=el('label','Oracle’s Reverie · показывать во всех чатах'),display=el('input');displayLabel.className='setting-toggle';display.type='checkbox';display.checked=showReasoning;display.setAttribute('aria-label','Oracle’s Reverie · показывать во всех чатах');displayLabel.append(display);advanced.append(displayLabel);display.onchange=()=>onDisplay(display.checked);
- let touched=false;const snapshot=()=>normalizeGenerationOptions(Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.type==='checkbox'?n.checked:k==='stopSequences'?n.value.split(/\r?\n/).filter(Boolean):n.type==='number'?(n.value===''?null:Number(n.value)):n.value])));
+ let touched=false;const snapshot=()=>normalizeGenerationOptions({...current,...Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.type==='checkbox'?n.checked:k==='stopSequences'?n.value.split(/\r?\n/).filter(Boolean):n.type==='number'?(n.value===''?null:Number(n.value)):n.value]))});
  for(const n of Object.values(fields)){const event=n.type==='checkbox'||n.tagName==='SELECT'?'change':'input';n.addEventListener(event,()=>{touched=true;changed()})}
  return {snapshot,get touched(){return touched},stored:!!stored||!!preset?.extensions?.[generationKey]};
 }

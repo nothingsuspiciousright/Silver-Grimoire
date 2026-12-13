@@ -192,3 +192,14 @@ test('prompt library supports reversible removal, restore, rename and confirmed 
  await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),v=await (await page.request.get('/api/spectrum/'+id)).json();expect(v.preset.prompts.map(p=>p.identifier)).toEqual(['main','extra']);expect(v.name).toMatch(/^Restorable-/);
 });
+
+
+test('preset keeps transport options without exposing redundant toggles',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
+ const key='starlight_generation_options',preset={prompts:[{identifier:'main',name:'Main',role:'system',content:'Main'}],extensions:{[key]:{stream:false,usage:true,media:true,reasoning:'high'}}};
+ await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Transport-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
+ const generation=page.locator('.preset-generation-settings');await expect(generation.getByLabel('Reasoning effort',{exact:true})).toHaveValue('high');
+ for(const label of ['Потоковая генерация','Запрашивать usage в SSE','Разрешить inline media'])await expect(generation.getByLabel(label,{exact:true})).toHaveCount(0);
+ await generation.getByLabel('Temperature',{exact:true}).fill('0.8');
+ const id=await page.getByLabel('Пресет',{exact:true}).inputValue();await expect.poll(async()=>{const v=await (await page.request.get('/api/spectrum/'+id)).json();return v.preset.extensions[key]}).toMatchObject({stream:false,usage:true,media:true,reasoning:'high',temperature:0.8});
+});
