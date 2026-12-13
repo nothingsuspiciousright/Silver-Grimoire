@@ -16,3 +16,10 @@ test('weather module initializes without browser errors',async({page})=>{
  await page.locator('#orbit-toggle').click();await expect(page.locator('#orbit-menu')).toBeVisible();
  expect(errors).toEqual([]);
 });
+
+test('Momiji drifts slowly with limited rotation while Sakura keeps its own animation',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="atmosphere"]').click();
+ const select=page.getByLabel('Эффект предпросмотра',{exact:true});await select.selectOption('leaves');const leaves=page.locator('.atmosphere-weather-sample .leaf');await expect(leaves.first()).toBeVisible();
+ const profiles=await leaves.evaluateAll(nodes=>nodes.map(n=>({duration:parseFloat(n.style.animationDuration),sway:parseFloat(n.style.getPropertyValue('--leaf-sway')),name:getComputedStyle(n).animationName})));expect(profiles.every(p=>p.duration>=9&&Math.abs(p.sway)<=22&&p.name==='st-momiji-drift')).toBeTruthy();
+ await select.selectOption('petals');await expect(page.locator('.atmosphere-weather-sample .petal').first()).toHaveCSS('animation-name','st-weather-fall');
+});

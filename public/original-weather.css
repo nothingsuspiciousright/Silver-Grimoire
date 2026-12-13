@@ -307,3 +307,15 @@ body[data-theme="light"] .legacy-rain-layer::before,body[data-theme="light"] .le
 .weather-preview-studio .library-field{margin:0}.weather-preview-studio select{width:100%;min-width:0}.weather-preview-studio .panel-note{margin:0}
 body[data-weather-effects="off"]:not([data-motion="off"]) .atmosphere-weather-sample>.original-weather-layer,body[data-reading="book"]:not([data-motion="off"]) .atmosphere-weather-sample>.original-weather-layer{display:block!important}
 @media(prefers-reduced-motion:reduce){.atmosphere-weather-sample>.original-weather-layer{display:none!important}}
+
+/* Momiji: slow drifting maple leaves, not spinning petals. */
+.original-weather-layer .leaf{top:-28px;animation-name:st-momiji-drift;animation-timing-function:linear;transform-origin:50% 56%}
+@keyframes st-momiji-drift{
+ 0%{transform:translate3d(0,0,0) rotate(var(--leaf-tilt,0deg));opacity:0}
+ 10%{opacity:.9}
+ 25%{transform:translate3d(calc(var(--leaf-drift,20px)*.5),calc(var(--weather-travel)*.25),0) rotate(calc(var(--leaf-tilt,0deg) + var(--leaf-sway,15deg)))}
+ 50%{transform:translate3d(calc(var(--leaf-drift,20px)*.15),calc(var(--weather-travel)*.5),0) rotate(calc(var(--leaf-tilt,0deg) - var(--leaf-sway,15deg)*.45))}
+ 75%{transform:translate3d(var(--leaf-drift,20px),calc(var(--weather-travel)*.75),0) rotate(calc(var(--leaf-tilt,0deg) + var(--leaf-sway,15deg)*.65))}
+ 90%{opacity:.9}
+ 100%{transform:translate3d(calc(var(--leaf-drift,20px)*.7),var(--weather-travel),0) rotate(var(--leaf-tilt,0deg));opacity:0}
+}

@@ -221,6 +221,10 @@ export function legacyWeatherTuning(k,w,h,viewportWidth=globalThis.innerWidth||w
 }
 function fallProfile(k,w,h,random,tune=legacyWeatherTuning(k,w,h)){
  const duration=(10+random()*20)*tune.travelScale;
+ if(k==='leaves'){
+  const direction=random()<.5?-1:1;
+  return {x:random()*100,duration:(20+random()*14)*Math.max(.45,tune.travelScale),phase:random(),tilt:(random()*2-1)*35,sway:direction*(10+random()*12),drift:direction*(12+random()*20)};
+ }
  if(k==='snow'){
   return {x:random()*100,drift:(random()*2-1)*tune.referenceWidth*tune.travelScale,size:Math.max(.15,5*random()),alpha:random(),duration:Math.max(.65,duration),phase:random()};
  }
@@ -274,6 +278,7 @@ function particles(layer,k,w,h){const fragment=document.createDocumentFragment()
  p.className=k==='petals'?'petal':k==='leaves'?'leaf':k==='rain'?'rain__drop':'snowflake';
  p.style.left=f.x+'%';p.style.animationDuration=f.duration+'s';p.style.animationDelay=(-f.phase*f.duration)+'s';
  if(k==='snow'){p.style.setProperty('--snow-drift',f.drift+'px');p.style.setProperty('--snow-size',f.size+'px');p.style.opacity=f.alpha}
+ if(k==='leaves'){p.style.setProperty('--leaf-tilt',f.tilt+'deg');p.style.setProperty('--leaf-sway',f.sway+'deg');p.style.setProperty('--leaf-drift',f.drift+'px')}
  if(k==='rain'){p.style.setProperty('--rain-alpha',f.alpha);p.style.opacity=f.alpha}
  fragment.append(p)
  }}layer.append(fragment)}
