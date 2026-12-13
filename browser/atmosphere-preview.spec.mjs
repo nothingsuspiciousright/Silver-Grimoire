@@ -9,3 +9,10 @@ test('Celestial Preview shares all weather kinds and persists independent effect
  await page.locator('#panel-close').click();await expect(sample.locator('.original-weather-layer')).toHaveCount(0);
  await page.reload();await expect(page.locator('body')).toHaveAttribute('data-disabled-weather-effects','snow');await expect(page.locator('body')).toHaveAttribute('data-glitch-effects','on');
 });
+
+test('weather module initializes without browser errors',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');
+ await page.evaluate(async()=>{const m=await import('/original-weather.js');m.syncOriginalWeather(null)});
+ await page.locator('#orbit-toggle').click();await expect(page.locator('#orbit-menu')).toBeVisible();
+ expect(errors).toEqual([]);
+});

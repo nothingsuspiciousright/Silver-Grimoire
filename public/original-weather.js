@@ -197,8 +197,16 @@ function atmosphereParticles(layer,k){
  }
  layer.append(fragment);
 }
-const mq=matchMedia('(prefers-reduced-motion: reduce)');mq.addEventListener('change',attach);document.addEventListener('visibilitychange',()=>{attach();if(document.hidden)syncStillWeather([],null)});
-new MutationObserver(attach).observe(document.body,{attributes:true,attributeFilter:['data-weather-effects','data-motion','data-reading','data-theme']});
+// Rebuild only the story weather mount when display preferences change.
+function refreshWeatherMount(){
+ const next=host;
+ activeMount?.dispose();activeMount=null;kind='';
+ syncOriginalWeather(next);
+}
+const mq=matchMedia('(prefers-reduced-motion: reduce)');
+mq.addEventListener('change',refreshWeatherMount);
+document.addEventListener('visibilitychange',()=>{refreshWeatherMount();if(document.hidden)syncStillWeather([],null)});
+new MutationObserver(refreshWeatherMount).observe(document.body,{attributes:true,attributeFilter:['data-weather-effects','data-disabled-weather-effects','data-motion','data-reading','data-theme']});
 
 // Original ST Weather particle distributions, adapted to a clipped scene header.
 // Reference counts come from the original mobile/desktop effect. Square-root
