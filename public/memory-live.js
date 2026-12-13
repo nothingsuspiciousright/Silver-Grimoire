@@ -170,14 +170,17 @@ export function whenMemoryOpen(host,render){
  const open=()=>{if(!host.open)return;host.removeEventListener('toggle',open);render()};
  host.addEventListener('toggle',open);open();
 }
+const localMemoryPages=new WeakMap();
 export function mountMemoryPages(host,records,render,{pageSize=40}={}){
  const doc=host.ownerDocument,body=doc.createElement('div'),more=doc.createElement('button'),status=doc.createElement('p');
  body.className='memory-page';more.type='button';status.className='panel-note';
  status.setAttribute('aria-live','polite');host.append(body,status,more);
  let offset=0;
  const update=()=>{status.textContent='Показано '+offset+' из '+records.length;more.hidden=offset>=records.length;more.textContent='Показать ещё '+Math.min(pageSize,records.length-offset)};
- const next=()=>{const end=Math.min(records.length,offset+pageSize);while(offset<end){render(records[offset],body);offset++}update()};
- more.onclick=next;update();whenMemoryOpen(host,next);
+ const ensure=count=>{const end=Math.min(records.length,Math.max(offset,count));while(offset<end){render(records[offset],body);offset++}update()};
+ const next=()=>ensure(offset+pageSize);
+ localMemoryPages.set(host,{count:()=>offset,ensure});
+ more.onclick=next;update();whenMemoryOpen(host,()=>{if(!offset)next()});
 }
 
 // Accept pages only for the immutable snapshot that opened the list.
@@ -217,4 +220,68 @@ export function sortQuarantineNewest(records){
  const message=c=>Number.isSafeInteger(c?.message)&&c.message>0?c.message:0;
  const timestamp=c=>Date.parse(c?.createdAt)||Date.parse(c?.audit?.at)||0;
  return [...records].sort((a,b)=>message(b)-message(a)||timestamp(b)-timestamp(a));
+}
+
+
+// Preserve the local review surface across a saved-revision repaint. Stable
+// record IDs are scoped to their list; changing a label/count is not navigation.
+function memoryViewPath(host,d){
+ const parts=[];
+ for(let node=d;node&&host.contains(node);node=node.parentElement?.closest('details')){
+  const summary=node.querySelector(':scope > summary');
+  parts.unshift(node.dataset.memoryViewKey||summary?.textContent||'');
+ }
+ return JSON.stringify(parts);
+}
+const memoryViewDetails=host=>[...host.querySelectorAll('details')].filter(d=>!d.closest('.memory-live'));
+function memoryScroller(host){return host.closest('#panel-content')??host.closest('.arcana-inner')??host.closest('dialog')}
+function visibleSummary(d){
+ const summary=d.querySelector(':scope > summary');if(!summary||!summary.getClientRects().length)return null;
+ for(let p=d.parentElement?.closest('details');p;p=p.parentElement?.closest('details'))if(!p.open)return null;
+ return summary;
+}
+export function captureMemoryView(host,scroller=memoryScroller(host)){
+ const details=memoryViewDetails(host),state=new Map();
+ for(const d of details){const key=memoryViewPath(host,d);state.set(key,{open:d.open,count:localMemoryPages.get(d)?.count()??0})}
+ const view={state,scroller,top:scroller?.scrollTop??0,anchor:null,fallback:[]};
+ if(!scroller||!details.length)return view;
+ const viewport=scroller.getBoundingClientRect(),visible=[];
+ for(const d of details){
+  const summary=visibleSummary(d);if(!summary)continue;
+  const rect=summary.getBoundingClientRect(),card=d.getBoundingClientRect();
+  if(card.bottom<=viewport.top||rect.top>=viewport.bottom)continue;
+  visible.push({d,key:memoryViewPath(host,d),offset:rect.top-viewport.top,record:d.dataset.memoryViewKey?.startsWith('record:')});
+ }
+ // Prefer the record intersecting the viewport top, then the nearest record.
+ const records=visible.filter(x=>x.record),choices=records.length?records:visible;
+ choices.sort((a,b)=>Math.abs(a.offset)-Math.abs(b.offset));
+ const anchor=choices[0];if(!anchor)return view;
+ view.anchor={key:anchor.key,offset:anchor.offset};
+ if(anchor.record){
+  const siblings=details.filter(d=>d.parentElement===anchor.d.parentElement&&d.dataset.memoryViewKey?.startsWith('record:'));
+  const index=siblings.indexOf(anchor.d);
+  view.fallback=[...siblings.slice(index+1),...siblings.slice(0,index).reverse()].map(d=>memoryViewPath(host,d));
+ }
+ return view;
+}
+export function restoreMemoryView(host,view){
+ if(!view?.state?.size)return;
+ const visited=new Set(),byKey=new Map();
+ // Reopen and materialize before restoring scroll. Lazy pages can create new
+ // nested details synchronously; keep visiting until the saved tree is rebuilt.
+ for(;;){
+  const batch=memoryViewDetails(host).filter(d=>!visited.has(d));if(!batch.length)break;
+  for(const d of batch){
+   visited.add(d);const key=memoryViewPath(host,d);byKey.set(key,d);const saved=view.state.get(key);if(!saved)continue;
+   d.open=saved.open;
+   if(saved.open)d.dispatchEvent(new Event('toggle'));
+   if(saved.count)localMemoryPages.get(d)?.ensure(saved.count);
+  }
+ }
+ const scroller=view.scroller;if(!scroller?.isConnected)return;
+ let summary=view.anchor&&visibleSummary(byKey.get(view.anchor.key)??{querySelector:()=>null});
+ let offset=view.anchor?.offset??0;
+ if(!summary&&view.anchor){for(const key of view.fallback){const d=byKey.get(key);if(d&&(summary=visibleSummary(d))){offset=Math.max(0,offset);break}}}
+ if(summary)scroller.scrollTop+=summary.getBoundingClientRect().top-scroller.getBoundingClientRect().top-offset;
+ else scroller.scrollTop=view.top;
 }
