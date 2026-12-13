@@ -536,7 +536,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(quarantined.length){
     const q=details(auditorPanel,'✧ Карантин · '+quarantined.length);const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
     if(ready)quarantineReview=q;
-    note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');
+    note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');note(q,'Сначала свежие события · от последних сообщений к первым.');
     if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
     const decide=(c,decision)=>run(async()=>{
      if(remoteStatus?.busy)return;
@@ -551,7 +551,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    }
    const auditLog=details(auditorPanel,'Audit history · '+auditCount),renderAudit=(x,page)=>note(page,x.status+' · '+x.reason);
    if(data.pagedCollections)mountRemoteMemoryPages(auditLog,{story:data.story,revision:data.revision,collection:'evidenceAuditLog',count:auditCount},async offset=>{const r=await fetch('/api/stories/'+data.story+'/memory-page?revision='+data.revision+'&collection=evidenceAuditLog&offset='+offset+'&limit=40',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()},renderAudit,{current:()=>same()&&auditLog.isConnected&&currentStory()?.revision===data.revision});else mountMemoryPages(auditLog,s.evidenceAuditLog??[],renderAudit);
-   const list=details(evidence,'Кандидаты · '+s.candidates.length),selected=[];
+   const list=details(evidence,'Кандидаты · '+s.candidates.length),selected=[];note(list,'Сначала свежие события · от последних сообщений к первым.');
    mountMemoryPages(list,s.candidates,(c,page)=>{
     const d=details(page,c.kind+' · '+c.text.slice(0,70));note(d,'Evidence: '+c.quote);if(c.hidden)note(d,'HIDDEN · '+(c.knows.join(', ')||'NONE CONFIRMED'));if(c.resonance)note(d,'✧ Search hints · '+Object.keys(c.resonance).join(', '));for(const warning of c.resonanceWarnings??[])note(d,'Search hint omitted: '+warning);
     const decision=select(d,'Пакетное решение',[['','Не выбрано'],['approve','Подтвердить'],['reject','Отклонить']],'');selected.push({id:c.id,decision});

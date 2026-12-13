@@ -31,3 +31,20 @@ test('changed sources cannot be directly approved and remain quarantined',async(
  await evidenceAction(s,{type:'evidence-quarantine-review',items:[{id:a.id,decision:'approve'}]},[{...refs[0],hash:'changed'},...refs.slice(1)],read);
  assert.equal(s.evidenceReport.results[0].status,'error');assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,3);
 });
+
+
+test('review lists newest story sources first without changing stored audit order',async()=>{
+ const {newestEvidenceForReview}=await import('../lib/evidence-core.js');
+ const s=await fixture(),[a,b,c]=s.candidates;
+ // Stored message numbers can be stale after insertion or deletion.
+ const records=[{...a,message:99},{...c,message:1},{...b,message:2},{id:'missing',source:{id:'deleted',hash:'x'},message:500}];
+ const memory={...s,candidates:records,evidenceQuarantine:[...records].reverse()};
+ const view=newestEvidenceForReview(memory,refs);
+ assert.deepEqual(view.candidates.map(x=>x.id),[c.id,b.id,a.id,'missing']);
+ assert.deepEqual(view.evidenceQuarantine.map(x=>x.id),[c.id,b.id,a.id,'missing']);
+ assert.deepEqual(memory.candidates.map(x=>x.id),[a.id,c.id,b.id,'missing']);
+ const shifted=newestEvidenceForReview(memory,[refs[2],refs[0],refs[1]]);
+ assert.deepEqual(shifted.candidates.map(x=>x.id),[b.id,a.id,c.id,'missing']);
+ const ambiguous=newestEvidenceForReview(memory,[...refs,refs[2]]);
+ assert.deepEqual(ambiguous.candidates.map(x=>x.id),[b.id,a.id,c.id,'missing']);
+});
