@@ -17,9 +17,11 @@ test('Eternal Deck cold card keeps exact topic, audience and source in a compact
  const x=fixture(),before=JSON.stringify(x.records[0].f),p=sealColdSecrets(x);
  assert.equal(p.sealed,1);assert(p.saved>0);assert(x.records[0].line.includes('KNOWS: Ada'));assert(x.records[0].line.includes(topic));assert.match(x.records[0].line,/SEAL S1-/);assert(!x.records[0].line.includes(text));assert(!x.blocks[0].content.includes(text));assert(x.accepted[0].v.text.includes(text));assert.equal(JSON.stringify(x.records[0].f),before);
 });
-test('Eternal Deck always restores full assertion for topic, holder or positive rank; no stored changes',()=>{
- for(const x of [fixture({query:'Ada arrived'}),fixture({query:'station inventory'}),fixture({rank:cards=>cards.map(c=>({volume:c.id,score:1}))})]){
-  const before=JSON.stringify(x.blocks);assert.equal(sealColdSecrets(x).sealed,0);assert.equal(JSON.stringify(x.blocks),before);assert(x.records[0].line.includes(text));
+test('Eternal Deck retains explicit topic, while holder and rank-only cues offer bounded restricted recall',()=>{
+ const direct=fixture({query:'station inventory'}),before=JSON.stringify(direct.blocks);
+ assert.equal(sealColdSecrets(direct).sealed,0);assert.equal(JSON.stringify(direct.blocks),before);assert(direct.records[0].line.includes(text));
+ for(const x of [fixture({query:'Ada arrived'}),fixture({rank:cards=>cards.map(c=>({volume:c.id,score:1}))})]){
+  x.optionalCards=[];const p=sealColdSecrets(x);assert.equal(p.weakCandidates,1);assert(x.optionalCards[0].block.content.includes(text));assert(x.optionalCards[0].block.content.includes('KNOWS: Ada'));assert(!x.records[0].line.includes(text));
  }
 });
 test('Eternal Deck rejects ambiguous and stale cards, current sources and references',()=>{
@@ -44,7 +46,7 @@ test('Obsidian uses bounded dormant seals and leaves no dangling references to i
  assert(x.blocks[0].content.includes('indexed locally'));assert(!x.blocks[0].content.includes(text));
  assert.equal(JSON.stringify(x.records[0].f),before);assert(x.accepted[0].v.text.includes(text));
  const relevant=fixture({query:'Ada arrived'});relevant.sealBudget=0;
- assert.equal(sealColdSecrets(relevant).indexedOnly,0);assert(relevant.records[0].line.includes(text));
+ relevant.optionalCards=[];assert.equal(sealColdSecrets(relevant).weakCandidates,1);assert(relevant.optionalCards[0].block.content.includes(text));
  const uncertain=fixture({extra:{permissionProof:undefined}});uncertain.sealBudget=0;
  assert.equal(sealColdSecrets(uncertain).indexedOnly,0);assert(uncertain.blocks[0].content.includes(text));
 });
@@ -75,7 +77,7 @@ test('Eternal Deck adapts old exact restricted lines with no invented topic, inc
  const x=fixture({change:s=>s.replace('Hidden Knowledge','Hidden⠀Knowledge').replace('HIDDEN CARD','HIDDEN').replace(' [TOPIC: "station inventory"]','')});
  x.sealBudget=0;const p=sealColdSecrets(x);assert.equal(p.indexedOnly,1);assert.equal(p.legacy,1);assert(!x.blocks[0].content.includes(text));
  const y=fixture({change:s=>s.replace('HIDDEN CARD','HIDDEN').replace(' [TOPIC: "station inventory"]',''),query:'Ada arrived'});y.sealBudget=0;
- assert.equal(sealColdSecrets(y).indexedOnly,0);assert(y.blocks[0].content.includes(text));
+ y.optionalCards=[];assert.equal(sealColdSecrets(y).weakCandidates,1);assert(y.optionalCards[0].block.content.includes(text));
 });
 
 test('unchanged reviewed restricted verdict can cool, but narrowed or altered audit cannot',()=>{
@@ -85,14 +87,14 @@ test('unchanged reviewed restricted verdict can cool, but narrowed or altered au
   const x=fixture({extra:{auditRevision}});x.sealBudget=0;assert.equal(sealColdSecrets(x).indexedOnly,0);
  }
 });
-test('scene holder and exact raw or synthesis copies prevent cooling even with unrelated query',()=>{
+test('scene holder offers restricted recall; exact raw or synthesis copies prevent cooling',()=>{
  for(const configure of [
   x=>{x.sceneText='Ada silently pours tea.'},
   x=>{x.sceneText='Ада налила чай.';x.entities=[{id:'a',en:'Ada',ru:'Ада'}]},
   x=>{x.rawContext=['Another perspective: '+text]},
   x=>{x.blocks[0].content+='\nOther synthesis: '+text}
  ]){
-  const x=fixture();x.sealBudget=0;configure(x);const p=sealColdSecrets(x);
-  assert.equal(p.indexedOnly,0);assert(p.sceneWarm+p.seamWarm>0);assert(x.records[0].line.includes(text));
+  const x=fixture();x.sealBudget=0;x.optionalCards=[];configure(x);const p=sealColdSecrets(x);
+  assert(p.sceneWarm+p.seamWarm>0);if(p.seamWarm){assert.equal(p.indexedOnly,0);assert(x.records[0].line.includes(text))}else{assert.equal(p.weakCandidates,1);assert(x.optionalCards[0].block.content.includes(text))}
  }
 });

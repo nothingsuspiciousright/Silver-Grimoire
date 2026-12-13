@@ -55,7 +55,10 @@ test('Canon guard refuses a changed durable psyche state without explicit transi
  assert.equal(s.facts.length,1);
  const rejected=await memoryAction(s,{type:'evidence-audit',items:[v(candidates[1])]},refs,read);
  assert.equal(rejected.facts.length,1);assert.match(rejected.evidenceQuarantine.at(-1).audit.reason,/Canon guard/);
- const accepted=await memoryAction(s,{type:'evidence-audit',items:[v(candidates[1],{replacement:next,stateProof:{message:2,quote:next}})]},refs,read);
+ const isolated=await memoryAction(s,{type:'evidence-audit',items:[v(candidates[1],{replacement:next,stateProof:{message:2,quote:next}})]},refs,read);
+ assert.equal(isolated.facts.length,1);assert.match(isolated.evidenceQuarantine.at(-1).audit.reason,/independent original development/);
+ const userRead=async ref=>({...await read(ref),is_user:ref.id===refs[1].id});
+ const accepted=await memoryAction(s,{type:'evidence-audit',items:[v(candidates[1],{replacement:next,stateProof:{message:2,quote:next}})]},refs,userRead);
  assert.equal(accepted.facts.length,2);
 });
 test('Canon guard quarantines an exact private proposition reintroduced as a public event',async()=>{
@@ -65,4 +68,15 @@ test('Canon guard quarantines an exact private proposition reintroduced as a pub
  const [a,b]=s.candidates;
  s=await memoryAction(s,{type:'evidence-audit',items:[verdict(a,{confirmedKnows:[],permissionProof:[]}),verdict(b,{privacy:'public'})]},refs,read);
  assert.equal(s.facts.length,1);assert.equal(s.facts[0].hidden,true);assert.match(s.evidenceQuarantine.at(-1).audit.reason,/Canon guard/);
+});
+
+test('Canon guard permits gradual multi-source psychological development without requiring author confirmation',async()=>{
+ const old='Ada privately distrusted Bea.',first='Ada let Bea guard the only key.',next='Ada privately began trusting Bea after her repeated loyalty.';
+ const rows=[old,first,next].map((mes,i)=>({mes:'<ru>'+mes+'</ru>',_memoryRef:{id:'grad'+i,hash:'h'+i}})),refs=rows.map(r=>r._memoryRef),read=async ref=>rows.find(r=>r._memoryRef.id===ref.id);
+ const make=(i,text,extra={})=>({kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:trust-bea',hidden:true,knows:['Ada'],text,quote:text,message:i+1,...extra});
+ let s=await memoryAction({...emptyMemory(),mode:'chronicle'},{type:'evidence-batch',origin:'model',from:1,to:3,items:[make(0,old),make(2,next,{support:[{message:2,quote:first}]})]},refs,read);
+ const [a,b]=s.candidates;
+ const v=(c,extra={})=>verdict(c,{confirmedKnows:['Ada'],permissionProof:[{name:'Ada',message:c.message,quote:c.quote}],...extra});
+ s=await memoryAction(s,{type:'evidence-audit',items:[v(a),v(b,{replacement:next,stateProof:{message:3,quote:next}})]},refs,read);
+ assert.equal(s.facts.length,2);assert.equal(s.facts.at(-1).text,next);
 });
