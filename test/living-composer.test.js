@@ -319,3 +319,21 @@ test('Anima priorities never move linked, ambiguous, restricted, or uncertain sl
  assert(p.diagnostics.grouped);assert.deepEqual(p.ordinary.map(r=>r.id),records.slice(2).map(r=>r.id));
  for(const r of pool)assert(p.lines.includes(r.line));assert.equal(p.diagnostics.omitted,0);
 });
+
+test('Temporal Anticipation promotes dated public commitments for scene participants without changing their status',async()=>{
+ const {storyDay}=await import('../lib/narrative-calendar.js');
+ const {animaPriorityPool,prioritizeAnima}=await import('../lib/astral-relevance.js');
+ const mk=(id,text,due,extra={})=>({id,index:1,line:'ANIMA · obligation · STATE KEY: obligation:'+id+' · '+text,f:{kind:'anima',scope:'current',category:'obligation',slot:'obligation:'+id,text,due,hidden:false,knows:[],...extra}});
+ const records=[mk('today','Raven promised to bring a letter.','Thursday, September 11, 1890 (lunch)'),mk('soon','Raven promised to visit the garden.','1890-09-13'),mk('past','Raven promised to repair the key.','1890-09-10'),mk('far','Raven promised to visit the coast.','1890-09-20'),mk('relative','Raven promised to attend a lesson.','Thursday after Herbology'),mk('other','Morgan promised to deliver a parcel.','1890-09-11'),mk('secret','Raven promised to keep a secret.','1890-09-11',{hidden:true,knows:['Raven']}),mk('closed','Raven fulfilled the promise.','1890-09-11',{historyOnly:true,lifecycle:'fulfilled'})];
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен'},{id:'m',en:'Morgan',ru:'Морган'}],pool=animaPriorityPool(records),before=structuredClone(records);
+ const p=prioritizeAnima(records,pool,new Map(),entities,{query:'Raven',calendar:{day:storyDay('1890-09-11'),anchor:'Raven waited.'}});
+ assert.deepEqual(p.diagnostics.temporal.dueTodayIds,['today']);assert.deepEqual(p.diagnostics.temporal.upcomingIds,['soon']);assert.deepEqual(p.diagnostics.temporal.pastDateIds,['past']);assert.deepEqual(p.diagnostics.temporal.unparsedIds,['relative']);
+ assert(p.lines.some(l=>l.startsWith('[ANIMA · DUE TODAY')));assert(p.lines.some(l=>l.startsWith('[ANIMA · UPCOMING')));
+ for(const r of records)assert.equal([...p.lines,...p.ordinary.map(x=>x.line)].filter(l=>l===r.line).length,1,r.id);
+ assert.deepEqual(p.ordinary.map(r=>r.id),['secret','closed']);assert.equal(p.diagnostics.omitted,0);assert.deepEqual(records,before);
+ const later=prioritizeAnima(records,pool,new Map(),entities,{query:'Raven',calendar:{day:storyDay('1890-09-12'),anchor:'Raven waited.'}});
+ assert.deepEqual(later.diagnostics.temporal.dueTodayIds,[]);assert.deepEqual(later.diagnostics.temporal.upcomingIds,['soon']);assert(later.diagnostics.temporal.pastDateIds.includes('today'));
+ const absent=prioritizeAnima(records,pool,new Map(),entities,{query:'Raven',calendar:{day:storyDay('1890-09-11'),anchor:'Morgan waited.'}});
+ assert.deepEqual(absent.diagnostics.temporal.dueTodayIds,['other']);
+ const no=prioritizeAnima(records,pool,new Map(),entities,{query:'Raven',calendar:{day:null,anchor:'Raven waited.'}});assert.equal(no.diagnostics.temporal.dueToday,0);assert(!no.diagnostics.grouped);
+});

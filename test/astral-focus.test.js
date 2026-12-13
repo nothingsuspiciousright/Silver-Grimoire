@@ -156,3 +156,14 @@ test('Living Continuity uses a decaying source-local window and stops at explici
  assert(!buildAstralFocus([older,newer,now,...later],'').continuity.some(c=>/pendant|crimson/.test(c.text)));
  assert(!buildAstralFocus([older,now],'').continuity.some(c=>/crimson/.test(c.text)));
 });
+
+test('narrative calendar parses explicit dates, not ambiguous or invalid deadlines',async()=>{
+ const {storyDay}=await import('../lib/narrative-calendar.js');
+ const day=storyDay('1890-09-11');assert(Number.isSafeInteger(day));
+ for(const date of ['Чт, 11 | Сен 1890','Thursday, September 11, 1890','Thursday morning, September 11, 1890','Thursday, September 11, 1890 (lunch)','11 сентября 1890','11 Sep 1890'])assert.equal(storyDay(date),day,date);
+ for(const date of ['Thursday after Herbology','tomorrow','Winter solstice (December 1890)','September 31, 1890','Wednesday, September 11, 1890','September 11','September 11, 1890 (or later)'])assert.equal(storyDay(date),null,date);
+ const rows=[row('now','<mobile_header location="Library" date="Чт, 11 | Сен 1890"/><ru>Raven waited.</ru>')];
+ assert.equal(buildAstralFocus(rows,'Raven.').calendar.day,day);
+ assert.equal(buildAstralFocus(rows,'[TIMESKIP - Tomorrow]').calendar.day,null);
+ assert.equal(buildAstralFocus([...rows,row('next','<ru>Raven waited.</ru>')],'').calendar.day,null);
+});
