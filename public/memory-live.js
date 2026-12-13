@@ -6,7 +6,7 @@ export function splitLiveVolume(raw){
  const tail=raw.slice(at+START.length),end=tail.indexOf(END);
  return {chronicle:raw.slice(0,at).trimEnd(),candidates:(end<0?tail:tail.slice(0,end)).trimStart()};
 }
-const labels={chronicle:'Том',candidates:'Кандидаты',audit:'Аудит'};
+const labels={chronicle:'Том',epoch:'Эпоха',candidates:'Кандидаты',audit:'Аудит'};
 export function memoryMetricsText(metric,elapsed=metric?.elapsedMs){
  const number=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('ru-RU'):'—';
  const duration=Number.isFinite(elapsed)&&elapsed>=0?(elapsed/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' с':'—';
@@ -58,7 +58,7 @@ export function createMemoryLive(){
  }
  function restore(job){
   if(!job||started)return;
-  const key='chronicle';begin(key,job.text??'',true);text(key,job.text??'');
+  const key=job.kind==='epoch'?'epoch':'chronicle';begin(key,job.text??'',true);text(key,job.text??'');
   if(job.metrics)metric(key,{...job.metrics,done:true});
   active=null;
   phase=(job.status==='interrupted'?'Прервано':'Сохранённый checkpoint')+' · '+(job.text?.length??0).toLocaleString('ru-RU')+' символов';render();
@@ -200,3 +200,14 @@ export function mountRemoteMemoryPages(host,scope,read,render,{current=()=>true}
 
 // Only an explicitly saved consent setting can authorize nonmodal paid requests.
 export function backgroundChronicleAllowed(settings){return settings?.askBeforeGeneration===false&&settings?.autoGenerate!==false&&settings?.autoPrepare===true}
+
+// A persisted checkpoint is manually actionable even after a zero-output
+// failure. Never replay paid work automatically or apply incomplete output.
+export function memoryCheckpointAction(job,{busy=false,blocked=false}={}){
+ if(!job||busy||blocked||job.orphan)return null;
+ const epoch=job.kind==='epoch',text=typeof job.text==='string'&&!!job.text.trim();
+ const complete=job.edited!==true&&job.status==='ready'&&text&&['stop','STOP','end_turn','stop_sequence','done'].includes(job.finish);
+ if(complete)return {control:'commit',label:epoch?'✦ Сохранить эпоху':'✦ Применить том'};
+ if(!['ready','interrupted'].includes(job.status))return null;
+ return {control:'resume',label:epoch?(text?'✦ Продолжить сжатие эпохи':'✦ Повторить генерацию эпохи'):(text?'✦ Продолжить сжатие тома':'✦ Повторить генерацию тома')};
+}

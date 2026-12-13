@@ -117,3 +117,14 @@ test('remote page rendering is atomic on partial failure and safe to retry',asyn
  await more.onclick();assert.equal(body.children.length,0);assert.match(status.textContent,/render failed/);
  fail=false;await more.onclick();assert.deepEqual(body.children.map(r=>r.id),['a','b','c']);assert.equal(status.textContent,'Показано 3 из 3');assert.deepEqual(offsets,[0,0]);assert.equal(more.hidden,true);
 });
+
+import {memoryCheckpointAction} from '../public/memory-live.js';
+test('interrupted epoch has a manual retry even without a single output symbol',()=>{
+ const job={kind:'epoch',status:'interrupted',text:''};
+ assert.deepEqual(memoryCheckpointAction(job),{control:'resume',label:'✦ Повторить генерацию эпохи'});
+ assert.deepEqual(memoryCheckpointAction({...job,text:'Partial output'}),{control:'resume',label:'✦ Продолжить сжатие эпохи'});
+ assert.equal(memoryCheckpointAction({...job,text:'Complete',status:'ready',finish:'STOP'}).control,'commit');
+ assert.equal(memoryCheckpointAction({...job,text:'Incomplete',status:'ready',finish:'MAX_TOKENS'}).control,'resume');
+ assert.equal(memoryCheckpointAction(job,{busy:true}),null);assert.equal(memoryCheckpointAction(job,{blocked:true}),null);assert.equal(memoryCheckpointAction({...job,orphan:true}),null);
+ assert.equal(memoryCheckpointAction({...job,kind:'chronicle'}).label,'✦ Повторить генерацию тома');
+});
