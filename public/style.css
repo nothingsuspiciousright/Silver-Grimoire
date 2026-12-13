@@ -1833,7 +1833,7 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
 body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-note .paper-title{text-shadow:none}
 
  /* Per-variant historical itemization. No composer shortcut. */
- .post-meta .post-itemization{display:inline-grid;place-items:center;align-self:center;width:24px;height:24px;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;box-shadow:none;font-size:16px;line-height:1;color:var(--muted);cursor:pointer}
+ .post-meta .post-itemization{display:inline;vertical-align:baseline;width:auto;height:auto;min-width:0;min-height:0;margin:0;padding:0;border:0;background:transparent;box-shadow:none;font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer}
  .post-meta .post-itemization:is(:hover,:focus-visible){color:var(--accent)}
  #message-itemization[open]{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 20px));max-width:calc(100vw - 20px);max-height:90dvh;display:flex;flex-direction:column;overflow:hidden;border:1px solid #ffffff42;border-radius:12px;background:var(--glass-tint);backdrop-filter:blur(var(--panel-blur));color:var(--ink);box-shadow:0 8px 26px #0005;padding:0}
  #message-itemization::backdrop{background:#0009}
