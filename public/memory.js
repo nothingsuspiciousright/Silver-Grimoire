@@ -254,7 +254,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    automation={includeEvidence:()=>evidenceAutomation(),ask:()=>askGen.checked,apply:kind=>kind==='epoch'?applyEpochGen.checked:applyGen.checked,generate:kind=>kind==='epoch'?autoEpochGen.checked&&epochEnabled.checked&&autoEpoch.checked:autoGen.checked&&auto.checked};
    const stable=field(eternal,'Enable Stable Memory & Deep Archive',global?.stableEnabled??(s.stableConfig?.enabled===true),'checkbox'),recallBudget=field(eternal,'Deep Archive recall budget',global?.recallBudget??s.stableConfig?.recallBudget??4000,'number'),maxRecall=field(eternal,'Maximum recalled volumes',global?.maxRecall??s.stableConfig?.maxRecall??3,'number');recallBudget.min=0;recallBudget.max=32000;maxRecall.min=0;maxRecall.max=12;
    const living=field(switches,'Умный контекст',global?.livingEnabled??(s.stableConfig?.living===true),'checkbox');
-   note(switches,'Подбирает актуальные воспоминания в пределах доступного бюджета.');
+   note(switches,'Подбирает актуальные воспоминания в пределах базового бюджета памяти (Memory Foundation), с учётом свободного места в контексте модели. Бюджет обязательной памяти при необходимости расширяется автоматически.');
    const psycheControls=details(settings,'✧ Psyche · психологическая память');
    const psycheEnabled=field(psycheControls,'✧ Psyche · психологическая память',(global?.psycheEnabled??s.psycheEnabled)!==false,'checkbox');
    note(psycheControls,'Возвращает значимые переживания, убеждения и открытые вопросы.');
