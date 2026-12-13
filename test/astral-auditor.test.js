@@ -557,3 +557,33 @@ test('archive recovery retrieves earlier original beyond recent timeline and sup
  assert.equal(packet.evidence.find(e=>e.message===5).original.text,'Original sapphire lantern agreement.');
  assert.equal(p.proofOriginals.get(5),'Original sapphire lantern agreement.');
 });
+
+
+test('recovery retry reuses exact prepared packet and subsequent revisions reuse archive search',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const {createAuditPreparationCache}=await import('../lib/audit-preparation-cache.js');
+ let scans=0,measures=0,signature='archive-v1';
+ const rows=Array.from({length:220},(_,i)=>({mes:'Unrelated passage '+(i+1),_memoryRef:{id:'r'+(i+1),hash:'h'+(i+1)}}));
+ rows[0].mes='Original sapphire lantern agreement.';
+ rows[209].mes='She recalled the sapphire lantern agreement.';
+ rows[211].mes='He carried the sapphire lantern.';
+ const mk=(id,message)=>({id,kind:'genesis',origin:'model',message,source:rows[message-1]._memoryRef,quote:rows[message-1].mes,text:'Sapphire lantern agreement',category:'event',scope:'current',slot:'',due:'',hidden:false,knows:[],recoveryPending:true,recoveryReason:'Missing source'});
+ const candidates=[mk('a',210),mk('b',212)];
+ const record={revision:1,messages:220,memory:{candidates,facts:[],entities:[]}};
+ const n={async auditArchiveSignature(){return signature},async *contextRows(){scans++;yield*rows}};
+ const counter={model:'fixture',method:'fixture',measure:async()=>{measures++;return 1000}};
+ const cache=createAuditPreparationCache(),body={story:'s',context:100000,maxOutput:1000};
+ const first=await buildAuditInput(n,body,counter,record,null,'none',null,cache);
+ const before=measures;
+ const retry=await buildAuditInput(n,body,counter,record,null,'none',null,cache);
+ assert.equal(retry.budget.preparationCache,'packet-hit');assert.deepEqual(retry.messages,first.messages);assert.equal(scans,1);assert.equal(measures,before);
+ const next={...record,revision:2,memory:{...record.memory,candidates:[candidates[1]]}};
+ const remaining=await buildAuditInput(n,body,counter,next,null,'none',null,cache);
+ assert.equal(remaining.budget.preparationCache,'archive-hit');assert.equal(scans,1);
+ assert.equal(remaining.candidates.length,1);
+ signature='archive-v2';
+ const changed=await buildAuditInput(n,body,counter,next,null,'none',null,cache);
+ assert.equal(changed.budget.preparationCache,'miss');assert.equal(scans,2);
+ const altered=await buildAuditInput(n,{...body,maxOutput:2000},counter,next,null,'none',null,cache);
+ assert.equal(altered.budget.preparationCache,'archive-hit');
+});
