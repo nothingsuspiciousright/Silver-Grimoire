@@ -1,5 +1,5 @@
 import {syncSoundscapeScene} from './soundscape.js';
-import {syncOriginalWeather,syncStillWeather} from './original-weather.js';
+import {syncOriginalWeather,syncStillWeather,enabledWeatherKinds} from './original-weather.js';
 import {HeightIndex,recentStart,rowAt,windowFor,trimCache,captureAnchor,anchorTop,measurementAnchor,measuredAnchorTop,scrollSegment,readerRow,eraseRange,swipeAxis,swipeDirection,diagnosticCopy} from './reader-core.js';
 import {fingerprint,anchorMatches,sourceSelection} from './margin-core.js';
 import {renderManuscript,reconcileStream} from './manuscript.js';
@@ -470,7 +470,7 @@ function syncHeaderWeather(){
  }
  const current=visible[0]?.h??null;if(activeHeader!==current){activeHeader?.removeAttribute('data-header-current');activeHeader=current;activeHeader?.setAttribute('data-header-current','true')}
  const weatherMode=document.body.dataset.weatherMode||'living',scrolling=view.dataset.scrolling==='true';
- const available=h=>h&&[...h.classList].some(c=>c.startsWith('header-weather-'));
+ const available=h=>enabledWeatherKinds(h).length>0;
  // In living mode never revive an old scene just because it scrolls into view.
  // A trailing user turn may leave the immediately preceding scene current.
  let tail=count-1;
@@ -482,7 +482,7 @@ function syncHeaderWeather(){
  syncOriginalWeather(next);
  syncStillWeather(visible.map(v=>v.h),next,{scrolling});
 }
-new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['data-weather-mode','data-weather-effects','data-motion','data-reading','data-theme']});
+new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['data-weather-mode','data-weather-effects','data-disabled-weather-effects','data-motion','data-reading','data-theme']});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){activeWeather?.removeAttribute('data-weather-active');activeWeather=null;syncOriginalWeather(null);syncStillWeather([],null)}else schedule()});
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',schedule);
 
