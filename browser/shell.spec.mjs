@@ -242,7 +242,7 @@ test('Celestial Simplicity exposes only three daily memory switches and keeps ad
 test('Gentle Fortune keeps the same unopened envelope through reload and archives it on opening',async({page})=>{
  await page.addInitScript(()=>{
   if(!sessionStorage.getItem('fortune-fixture')){
-   localStorage.setItem('starlight-v-fortune-v1',JSON.stringify({misses:2,pending:null}));
+   localStorage.setItem('starlight-v-fortune-v1',JSON.stringify({misses:0,pending:1}));
    localStorage.setItem('starlight-v-letters-v1','[]');
    localStorage.setItem('starlight-gentle-wonders-v1',JSON.stringify({letters:true}));
    sessionStorage.setItem('fortune-fixture','1');
@@ -276,5 +276,6 @@ test('Observatory keeps technical exports and older requests collapsed',async({p
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
  const obs=page.locator('.obs-view');await expect(obs.locator('.obs-history')).toBeVisible();await expect(obs.locator('.obs-history')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-advanced')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-exports')).not.toHaveAttribute('open','');
  await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeHidden();
+ await expect(obs.getByText('Сверить с SillyTavern',{exact:true})).toHaveCount(0);await expect(obs.getByText('Проверки кеша · API',{exact:true})).toHaveCount(0);
  await obs.locator('.obs-exports > summary').click();await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeVisible();
 });

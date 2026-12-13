@@ -1,5 +1,4 @@
 import {previewSwipeMagic} from './narrative-magic.js';
-import {mountPayloadComparison} from './payload-comparison.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
 import {selectedConnection} from './connections.js';
@@ -135,48 +134,6 @@ function rowCard(row,host,{label=''}={}){
  const actions=el('div','obs-bar'),feedback=el('p','panel-note');feedback.setAttribute('role','status');actions.append(button('Копировать диагностику',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(diagnostic,null,2));feedback.textContent='Скопировано'}catch{feedback.textContent='Не удалось скопировать; используй экспорт'}}),button('JSON ↓',()=>download(diagnostic)));d.append(actions,feedback);
  };host.append(d);return d;
 }
-function proxyIntelligence(host,story){
- if(!story)return;
- const card=el('details','panel-card');card.append(el('summary','','Проверки кеша · API'));
- if(story){
-  const result=el('p','panel-note','Проверка списка кешей: только GET, без создания кеша и генерации.');
-  const probe=button('Проверить Explicit Cache',async()=>{
-   const connection=selectedConnection(story.id);
-   if(!connection){result.textContent='Нет активного подключения';return}
-   probe.disabled=true;
-   try{
-    const r=await fetch('/api/observatory/cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(connection)});
-    const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
-    result.textContent='HTTP '+v.status+(v.listAccepted?' · список доступен; создание и стоимость не проверены.':' · список недоступен; поддержка создания не установлена.')+(v.reason?' · Причина: '+v.reason:'');
-   }catch(e){result.textContent=e.message}finally{probe.disabled=false}
-  });card.append(probe,result);
-   const syntheticResult=el('pre','panel-note','Два платных запроса с искусственным текстом; история не используется.');
-   let report=null;
-   const runSynthetic=async scenario=>{
-    const connection=selectedConnection(story.id);
-    if(connection?.selection?.protocol!=='gemini'){syntheticResult.textContent='Сначала выбери Native Gemini в подключениях.';return}
-    const estimate=scenario==='long-context'?'Ориентировочно 75–90 тыс. входных токенов на запрос, суммарно 150–180 тыс. до скидки за кеш.':scenario==='medium-context'?'Ориентировочно 30–40 тыс. входных токенов на запрос, суммарно 60–80 тыс. до скидки за кеш.':'Ориентировочно 6–10 тыс. входных токенов на запрос.';
-    if(!confirm('Отправить до двух платных запросов на '+connection.model+'? '+estimate+' Точная стоимость зависит от провайдера. Выход ограничен 64 токенами на запрос. История не отправляется.'))return;
-    synthetic.disabled=multi.disabled=mediumProbe.disabled=longProbe.disabled=true;download.disabled=true;report=null;
-    syntheticResult.textContent='Выполняются два запроса…';
-    try{
-     const r=await fetch('/api/observatory/synthetic-cache-probe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...connection,confirmSyntheticCache:true,syntheticScenario:scenario})});
-     const v=await r.json();if(!r.ok)throw Error(v.error??'HTTP '+r.status);
-     report=v;syntheticResult.textContent=JSON.stringify(v,null,2);download.disabled=false;
-    }catch(e){syntheticResult.textContent=e.message+' · Без автоматического повтора'}finally{synthetic.disabled=multi.disabled=mediumProbe.disabled=longProbe.disabled=false}
-   };
-   const synthetic=button('✧ Synthetic Cache Probe · 2 запроса',()=>runSynthetic('single'));
-   const multi=button('✧ Multi-turn Cache Probe · 2 запроса',()=>runSynthetic('multi-turn'));
-   const mediumProbe=button('✧ Medium Context Cache Probe · до 2 запросов',()=>runSynthetic('medium-context'));
-   const longProbe=button('✧ Long Context Cache Probe · 2 запроса',()=>runSynthetic('long-context'));
-   const download=button('Скачать Synthetic Cache Report',()=>{
-    if(!report)return;
-    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download=report.scenario==='long-context'?'starlight-long-context-cache.txt':report.scenario==='medium-context'?'starlight-medium-context-cache.txt':report.scenario==='multi-turn'?'starlight-multiturn-cache.txt':'starlight-synthetic-cache.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   });download.disabled=true;card.append(synthetic,multi,mediumProbe,longProbe,download,syntheticResult);
-
- }
- host.append(card);
-}
 function cacheInspector(host,row){
  const card=el('section','obs-cache-detail');
  const u=row.usage??{},d=row.cacheDetail;
@@ -272,38 +229,14 @@ export function mountObservatory(parent,story){
  const finish=panelPaint(body);status.textContent='Последние '+data.retained+' записей · максимум 500 на сервере';body.replaceChildren();
  const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
  const latestAudit=data.rows.find(r=>r.mode==='memory-auditor');
- if(!all&&local&&current?.id===story?.id){budgetCard(body,local.budget,local.savings,'Текущий локальный контекст',{collapsed:true});if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));tokenizerAudit(t,local.tokenization,null);body.append(t)}}
+ if(!all&&local&&current?.id===story?.id){budgetCard(body,local.budget,local.savings,'Текущий локальный контекст');if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));tokenizerAudit(t,local.tokenization,null);body.append(t)}}else if(story&&!all)budgetCard(body,null,null,'Текущий локальный контекст');
  if(latestNarrative)rowCard(latestNarrative,body,{label:'Последний ответ'});
  if(latestAudit&&latestAudit.id!==latestNarrative?.id)rowCard(latestAudit,body,{label:'Последний аудит памяти'});
  const totals=el('details','panel-card');totals.append(el('summary','','Расход токенов · '+data.retained+' записей'));
  for(const [schema,t] of Object.entries(data.totals)){totals.append(el('h4','',schema+' · '+t.requests+' запросов'));line(totals,'Сохранено / вспом. / ошибки / прочие',t.saved+' / '+(t.completed??0)+' / '+t.errors+' / '+t.unfinished);for(const [k,v] of Object.entries(fields)){const a=t.fields[k];line(totals,v,a.known?fmt(a.sum)+' ('+a.known+'/'+t.requests+')':'—')}}body.append(totals);
- const rpRows=story&&!all?data.rows.filter(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)):[];
- const retainedRow=rpRows.find(row=>row.id===data.payloadId);
- const loadLatest=retainedRow&&data.payloadAvailable?async()=>{
-  const payload=await get('/payload',story.id);
-  if(payload.id!==data.payloadId)throw Error('Payload changed');
-  const row=retainedRow;
-  return JSON.stringify({...payload,status:row?.status,finish:row?.finish,httpStatus:row?.httpStatus,
-   providerOutcome:row?.providerOutcome,reportedModel:row?.reportedModel});
- }:null;
- const previewSwipe=story&&!all&&selectedConnection(story.id)?async()=>{
-  const {currentStory,macroRuntime}=await import('./narrative.js');
-  const active=currentStory();
-  if(!active||active.id!==story.id)throw Error('Swipe unavailable');
-  const connection=selectedConnection(story.id),{magic,random}=previewSwipeMagic(active);
-  const response=await fetch('/api/observatory/preview-swipe',{method:'POST',
-   headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},
-   body:JSON.stringify({story:active.id,revision:active.revision,connection,magic,macroRuntime:macroRuntime()})});
-  if(!response.ok)throw Error('Swipe preview unavailable');
-  const preview=await response.json();
-  const now=currentStory();
-  if(now?.id!==active.id||now.revision!==active.revision)throw Error('Chat changed');
-  return JSON.stringify({...preview,random});
- }:null;
  if(story&&!all&&data.payloadAvailable){const group=el('section','panel-card obs-payload-inline'),area=el('textarea',''),note=el('p','panel-note','Содержит историю и может содержать изображения. Не публикуй без проверки. Ключ в тело не записан.'),result=el('div','obs-payload-result');result.hidden=true;area.readOnly=true;area.rows=12;area.setAttribute('aria-label','Фактическое тело запроса');const show=button('Показать последний payload',async()=>{if(!result.hidden){result.hidden=true;show.textContent='Показать последний payload';return}show.disabled=true;try{const p=await get('/payload',story.id);if(!group.isConnected||n!==seq)return;area.value=p.body;result.hidden=false;show.textContent='Скрыть последний payload'}catch(e){status.textContent=e.message}finally{show.disabled=false}});result.append(note,area,button('Скачать payload JSON',()=>{const u=URL.createObjectURL(new Blob([area.value],{type:'application/json'})),a=el('a');a.href=u;a.download='starlight-payload.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}));group.append(show,result);body.append(group)}
- mountPayloadComparison(body,loadLatest,previewSwipe,rpRows);
  const history=el('details','panel-card obs-history'),seen=new Set([latestNarrative?.id,latestAudit?.id].filter(Boolean)),older=data.rows.filter(r=>!seen.has(r.id));history.append(el('summary','','Другие запросы · '+older.length));let historyMounted=false;history.ontoggle=()=>{if(!history.open||historyMounted)return;historyMounted=true;for(const row of older)rowCard(row,history)};body.append(history);
- const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));proxyIntelligence(tools,all?null:story);const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)));body.append(tools);finish();
+ const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)));body.append(tools);finish();
 
  }catch(e){if(n===seq)status.textContent=e.message}};
  bar.append(button('↻ Обновить',refresh),button('Все запросы / эта история',()=>{all=!all;refresh()}));
@@ -354,7 +287,7 @@ export function mountObservatory(parent,story){
    }catch(e){status.textContent=e.message}
  }));
  if(story)bar.append(button('Рассчитать контекст',async()=>{try{const response=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:selectedConnection(story.id)?.model??null,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});const v=await response.json();if(!response.ok)throw Error(v.error||'Ошибка компиляции');observePreview(v);refresh()}catch(e){status.textContent=e.message}}));
- return refresh();
+ return (async()=>{if(story&&current?.id===story.id&&!local)await refreshOrbitContext();if(root.isConnected)await refresh()})();
 }
 
 // Read-only, local inspection; never calls the provider or changes the story.

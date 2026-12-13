@@ -49,13 +49,20 @@ for(const label of ['first-swipe','swipe-22','send']){
    await page.reload();
    await page.evaluate(async id=>(await import('/narrative.js')).openStory(id),story.id);
    if(f.swipe){
-    await page.evaluate(async id=>{
-     const {mountObservatory}=await import('/observatory.js');
-     const {currentStory}=await import('/narrative.js');
+    await page.evaluate(async()=>{
+     const {mountPayloadComparison}=await import('/payload-comparison.js');
+     const {currentStory,macroRuntime}=await import('/narrative.js');
+     const {selectedConnection}=await import('/connections.js');
+     const {previewSwipeMagic}=await import('/narrative-magic.js');
      const host=document.createElement('dialog');host.id='wire-comparison';
      document.body.append(host);host.showModal();
-     await mountObservatory(host,currentStory());
-    },story.id);
+     mountPayloadComparison(host,null,async()=>{
+      const active=currentStory(),connection=selectedConnection(active.id),{magic,random}=previewSwipeMagic(active);
+      const response=await fetch('/api/observatory/preview-swipe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:active.id,revision:active.revision,connection,magic,macroRuntime:macroRuntime()})});
+      if(!response.ok)throw Error('Swipe preview unavailable');
+      return JSON.stringify({...await response.json(),random});
+     },[]);
+    });
     const host=page.locator('#wire-comparison');
     await host.getByText('Сверить с SillyTavern',{exact:true}).click();
     await host.getByRole('button',{name:'Собрать следующий свайп без отправки'}).click();
@@ -89,10 +96,13 @@ for(const label of ['first-swipe','swipe-22','send']){
     // After restart the same persisted row remains, while the RAM capture is gone.
     // Exercise the historical-record reader independently of the live payload.
     await page.evaluate(async()=>{
-     const {mountObservatory}=await import('/observatory.js');
+     const {mountPayloadComparison}=await import('/payload-comparison.js');
      const {currentStory}=await import('/narrative.js');
+     const story=currentStory(),response=await fetch('/api/observatory?story='+encodeURIComponent(story.id),{headers:{'X-Starlight-Import':'1'}});
+     if(!response.ok)throw Error('Journal unavailable');
+     const data=await response.json(),rows=data.rows.filter(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
      const host=document.createElement('dialog');host.id='history-comparison';
-     document.body.append(host);host.showModal();await mountObservatory(host,currentStory());
+     document.body.append(host);host.showModal();mountPayloadComparison(host,null,null,rows);
     });
     const host=page.locator('#history-comparison');
     await host.getByText('Сверить с SillyTavern',{exact:true}).click();
