@@ -1,5 +1,5 @@
 import {panelPaint} from './loading.js';
-import {epochProtection} from './epoch-protection.js';
+import {epochProtectionFor,epochProtectionVersion} from './epoch-protection.js';
 import {backgroundChronicleAllowed,createMemoryLive,memoryOperationStatus,memoryProgressText,memoryCheckpointAction,automaticAuditOffer,readyCheckpointRecovery,auditShortcutState,auditAwaitingConsent,holdAuditConsent,releaseAuditConsent,automaticAttemptSeen,claimAutomaticAttempt,nextAutomaticEvidence,readEvidenceResult,recoverMemorySnapshot,mountMemoryPages,whenMemoryOpen,mountRemoteMemoryPages} from './memory-live.js';
 import {currentStory,saveMemory,adoptMemoryRevision,refreshMemoryStory} from './narrative.js';
 import {mountLinguisticInstall} from './linguistic-install.js';
@@ -380,7 +380,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const group=details(epochs,e.title+' · '+e.volumes.length+' томов'+(e.distillation?' · reviewed synthesis':''));
     if(e.id===pending[0]?.id||e.distillationDraft||activeJob?.kind==='epoch'&&activeJob.draftId===e.id)group.open=true;
     const members=e.volumes.map(id=>s.volumes.find(v=>v.id===id)).filter(Boolean);
-    const partitions=members.map(v=>epochProtection(v.text)),eligible=members.length===e.volumes.length&&members.length>=2&&partitions.every(Boolean),protectedCount=eligible?partitions.reduce((n,p)=>n+p.pins.length,0):0;
+    const partitions=members.map(v=>epochProtectionFor(v.text,epochProtectionVersion(e))),eligible=members.length===e.volumes.length&&members.length>=2&&partitions.every(Boolean),protectedCount=eligible?partitions.reduce((n,p)=>n+p.pins.length,0):0;
     if(protectedCount){const protectedPanel=details(group,'✧ Защищённые оригиналы · '+protectedCount);note(protectedPanel,'Эти фрагменты сохраняются дословно с ограничениями знания и включаются в расчёт экономии. Защищённая эпоха требует явного утверждения; обычные завершённые эпохи применяются автоматически при включённой настройке.');for(let i=0;i<members.length;i++)for(const pin of partitions[i].pins){const part=details(protectedPanel,members[i].title+' · '+pin.kind);lazyNote(part,pin.text)}}
     if(!eligible)note(group,'Эпоху нельзя безопасно сжать: отсутствуют тома или разметка секретов неоднозначна. Полные тома сохранены.');
     const original=details(group,'✧ Original volumes · Deep Archive');for(const v of members){const part=details(original,v.title+' · #'+v.from+'–'+v.to);lazyNote(part,v.text)}

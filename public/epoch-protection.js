@@ -39,3 +39,34 @@ export function epochProtection(text){
  return {compressible:ordinary.join('').trim(),pins:pins.map(p=>({...p,text:text.slice(p.start,p.end)}))};
 }
 export const intersectsProtected=(offset,pins=[])=>Array.isArray(offset)&&pins.some(p=>offset[0]<p.end&&offset[1]>p.start);
+
+// Aegis v2 is opt-in by persisted epoch format, not by changing v1.
+// Split only self-contained, explicitly numbered historical event bullets.
+// Every suspicious line remains verbatim; nested/continued/ambiguous lists
+// and entire restricted sections retain the original conservative partition.
+const extraRestricted=/\b(?:private(?:ly)?|conceal(?:ed|s|ing)?|withheld|unspoken|unaware|ignorant|only|not\s+(?:told|aware|known|revealed)|knowledge|disclos\w*|confid\w*|secret\w*|believ\w*|suspect\w*|rumou?r\w*|uncertain|unknown|lie[ds]?|lied|deceiv\w*|unresolved|promise\w*|obligation\w*|vow\w*|relationship\w*|flashback|alternate|dream|vision|prophecy)\b|тайн|секрет|скры|личн|не\s+зна|не\s+сказ|довер|подозр|счита|обещан|обязательств|сомнен|неизвест|сон|видени|флешбэк/iu;
+const eventLine=/^[-*][ \t\u2800]+\*{2}(?:E\d+|Event[ \t\u2800]+\d+)(?=[ \t\u2800(:—–-])[^*\r\n]+\*{2}/iu;
+function splitMarkedEvents(pin){
+ const lines=[...pin.text.matchAll(/[^\r\n]+/g)];
+ const body=lines.filter(m=>m[0].trim());
+ // A date heading at the start is context; keep it in the ordinary input.
+ const first=body[0]?.[0]??'';
+ const events=/^#{2,6}[ \t\u2800]+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),[ \t\u2800]/i.test(first)?body.slice(1):body;
+ if(events.length<2||events.some(m=>!eventLine.test(m[0])||!/\[m\d+(?:[–-]m?\d+)?(?:,[ \t]*m\d+(?:[–-]m?\d+)?)*\]/i.test(m[0])))return null;
+ // A global audience or continuation could cover the entire paragraph.
+ // Only independent single-line events can be released. A marked event is
+ // still kept as a whole, even when its marker seems purely incidental.
+ const keep=events.filter(m=>marked(m[0])||extraRestricted.test(m[0].replaceAll('\u2800',' ')));
+ if(!keep.length||keep.length===events.length)return null;
+ return keep.map(m=>({start:pin.start+m.index,end:pin.start+m.index+m[0].length,kind:'marked event',text:m[0]}));
+}
+export function epochProtectionVersion(epoch){return epoch?.partitionVersion===2?2:1}
+export function epochProtectionFor(text,version=1){
+ const legacy=epochProtection(text);if(!legacy||version!==2)return legacy;
+ const pins=legacy.pins.flatMap(pin=>pin.kind==='marked passage'?(splitMarkedEvents(pin)??[pin]):[pin]);
+ if(pins.length===legacy.pins.length&&pins.every((p,i)=>p.start===legacy.pins[i].start&&p.end===legacy.pins[i].end))return legacy;
+ let at=0,ordinary='';
+ for(const pin of pins){ordinary+=text.slice(at,pin.start)+'\n\n[Original restricted passage retained separately.]\n\n';at=pin.end}
+ ordinary+=text.slice(at);
+ return {compressible:ordinary.trim(),pins};
+}
