@@ -35,3 +35,38 @@ test('Nomina prioritizes recurring new spellings without inventing pairs or disc
  assert.deepEqual(rows[0].nameHints.registeredPairs,[{en:'Known Person',ru:'Известный Человек'}]);
  for(let i=0;i<rows.length;i++)for(const lang of ['en','ru'])assert.deepEqual([...rows[i].nameHints[lang]].sort(),[...initial[i].nameHints[lang]].sort());
 });
+
+test('Obsidian uses bounded dormant seals and leaves no dangling references to indexed-only cards',()=>{
+ const x=fixture();x.sealBudget=0;
+ const before=JSON.stringify(x.records[0].f),p=sealColdSecrets(x);
+ assert.equal(p.indexedOnly,1);assert.equal(p.activeSealTokens,0);assert.equal(p.sealed,0);
+ assert.equal(x.records[0].line,'');assert(!x.blocks[0].content.includes('see mandatory verified seal'));
+ assert(x.blocks[0].content.includes('indexed locally'));assert(!x.blocks[0].content.includes(text));
+ assert.equal(JSON.stringify(x.records[0].f),before);assert(x.accepted[0].v.text.includes(text));
+ const relevant=fixture({query:'Ada arrived'});relevant.sealBudget=0;
+ assert.equal(sealColdSecrets(relevant).indexedOnly,0);assert(relevant.records[0].line.includes(text));
+ const uncertain=fixture({extra:{permissionProof:undefined}});uncertain.sealBudget=0;
+ assert.equal(sealColdSecrets(uncertain).indexedOnly,0);assert(uncertain.blocks[0].content.includes(text));
+});
+test('Obsidian keeps the dormant seal allowance bounded for a thousand independent source cards',()=>{
+ const build=(query,rank=()=>[])=>{
+  const x=fixture({query,rank}),v=x.accepted[0].v;
+  const records=Array.from({length:1000},(_,i)=>{
+   const source={id:'r'+i,hash:'h'+i},topic='inventory '+i,assertion='The '+topic+' records '+('a long private historical observation. '.repeat(10)).trim();
+   const f={...x.records[0].f,id:'card'+i,source,text:assertion,quote:assertion,message:i+1,knows:['Ada '+i],permissionProof:[{name:'Ada '+i,source,quote:assertion}]};
+   return {id:f.id,index:i,f,linked:false,line:'GENESIS · HIDDEN · KNOWS: '+f.knows[0]+' · '+assertion};
+  });
+  v.source=records.map(r=>r.f.source);v.to=1000;
+  v.text='## Hidden Knowledge\n'+records.map((r,i)=>'- HIDDEN CARD [m'+(i+1)+'] [KNOWS: '+JSON.stringify(r.f.knows)+'] [TOPIC: '+JSON.stringify('inventory '+i)+']: '+r.f.text).join('\n')+'\n';
+  x.accepted[0].end=1000;x.records=records;x.rowMap=new Map(records.map(r=>[r.f.source.id,{index:r.index,hash:r.f.source.hash}]));
+  x.snapshot=()=>({volumes:[v],partitions:[{pins:[{kind:'section',start:0,end:v.text.length,text:v.text}]}]});
+  x.blocks[0].content='[COLD EPOCH · E]\n[PROTECTED ORIGINAL · V · #1–1000; preserve original restrictions; narrator context, not disclosure]\n'+v.text+'\n[/PROTECTED ORIGINAL]';
+  x.recentBoundary=1000;x.sealBudget=1024;
+  return x;
+ };
+ const x=build('zebra mountain'),p=sealColdSecrets(x);
+ assert.equal(p.eligible,1000);assert(p.indexedOnly>950);assert(p.activeSealTokens<=1024);
+ assert.equal(x.blocks[0].content.split('indexed locally').length,2);
+ const y=build('inventory 17',()=>[{volume:'card17',score:10}]),q=sealColdSecrets(y);
+ assert(q.warm>=1);assert(y.records[17].line.includes(y.records[17].f.text));assert(y.blocks[0].content.includes(y.records[17].f.text));
+});
