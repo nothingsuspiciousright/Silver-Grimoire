@@ -35,3 +35,32 @@ test('bundled evidence certifies only layers enabled when a saved draft is appli
  s=await memoryAction(s,{type:'evidence-config',genesis:true,anima:true},refs,read);
  assert.equal(planEvidenceExtraction(s,refs).volume,id);
 });
+
+
+test('resetting candidates retains the selected volume and approved memory, reopens manual extraction only for that volume',async()=>{
+ const {planEvidenceExtractions}=await import('../lib/evidence-core.js');
+ const source=[...refs,{id:'three',hash:'c'}];
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:1},source,read);
+ const first=s.draft.id;
+ s=await memoryAction(s,{type:'volume-generated-apply',id:first,jobId:'fixture',finish:'stop',text:'First history',bundledEvidence:{kind:'both',items:[item,{...item,text:'Another observation.'}],questions:[{message:1,text:'Where is the lantern?'}]}},source,read);
+ const approved=s.candidates[0].id;
+ s=await memoryAction(s,{type:'approve',id:approved},source,read);
+ s=await memoryAction(s,{type:'volume-draft',from:2,to:2},source,read);
+ const second=s.draft.id;
+ s=await memoryAction(s,{type:'volume-generated-apply',id:second,jobId:'fixture',finish:'stop',text:'Second history',bundledEvidence:{kind:'both',items:[{...item,message:2}],questions:[]}},source,read);
+ s=await memoryAction(s,{type:'evidence-batch',origin:'manual',kind:'both',from:1,to:1,items:[{...item,text:'Independent observation.'}]},source,read);
+ const other=s.candidates.filter(c=>c.volumeId!==first).map(c=>c.id);
+ const secondVolume=structuredClone(s.volumes[1]),firstVolume=structuredClone(s.volumes[0]),pending=s.candidates.find(c=>c.volumeId===first);
+ s.evidenceQuarantine.push({...pending,id:'quarantined'});
+ s=await memoryAction(s,{type:'volume-evidence-reset',id:first},source,read);
+ assert.equal(s.volumes.length,2);assert.equal(s.volumes[0].text,firstVolume.text);assert.deepEqual(s.volumes[0].source,firstVolume.source);assert.deepEqual(s.volumes[1],secondVolume);
+ assert.deepEqual(s.candidates.map(c=>c.id),other);assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.questions.length,0);assert.equal(s.facts[0].id,approved);
+ assert.equal(s.evidenceChecks.some(c=>c.volumeId===first),false);
+ const plans=planEvidenceExtractions(s,source);
+ assert.deepEqual(plans.map(p=>[p.volume,p.from,p.to,p.manualOnly]),[[first,1,1,true]]);
+ s=await memoryAction(s,{type:'evidence-batch',origin:'model',volumeId:first,kind:'both',from:1,to:1,items:[{...item,text:'Another observation.'}],questions:[]},source,read);
+ assert.equal(s.candidates.filter(c=>c.volumeId===first).length,1);
+ assert.deepEqual(planEvidenceExtractions(s,source),[]);
+ await assert.rejects(()=>memoryAction(s,{type:'volume-evidence-reset',id:first},[{...source[0],hash:'changed'},...source.slice(1)],read),/Источник тома изменился/);
+});
