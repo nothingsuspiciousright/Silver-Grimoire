@@ -176,3 +176,18 @@ test('non-streamed saved answer fades once, with no temporary full-text flash',a
  await expect(row).not.toHaveClass(/saved-answer-reveal/);
  expect(await page.evaluate(()=>window.answerFades)).toBe(fades);
 });
+
+
+test('Prompt Itemization copies the complete selected branch even from an early message',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Copy story '+randomUUID());await page.locator('#narrative-text').fill('First original');await page.locator('#narrative-confirm').click();
+ const first=page.locator('.message[data-id="0"]');await expect(first.locator('.body')).toHaveText('First original');
+ await first.getByRole('button',{name:'Действия сообщения'}).click();
+ await first.getByRole('button',{name:'＋ Вариант',exact:true}).click();await page.locator('#narrative-text').fill('First selected');await page.locator('#narrative-confirm').click();await expect(first.locator('.body')).toHaveText('First selected');
+ await page.getByLabel('Черновик сообщения').fill('Last message');await page.getByRole('button',{name:'Добавить сообщение',exact:true}).click();await expect(page.locator('.message[data-id="1"] .body')).toHaveText('Last message');
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedStory=text}}}));
+ await first.getByRole('button',{name:'Статистика запроса',exact:true}).click();
+ const dialog=page.locator('#message-itemization');await dialog.getByRole('button',{name:'Копировать всю историю',exact:true}).click();
+ await expect(dialog).toContainText('Вся история скопирована');
+ const copied=await page.evaluate(()=>window.__copiedStory);expect(copied).toContain('First selected');expect(copied).toContain('Last message');expect(copied).not.toContain('First original');expect(copied.indexOf('First selected')).toBeLessThan(copied.indexOf('Last message'));
+});
