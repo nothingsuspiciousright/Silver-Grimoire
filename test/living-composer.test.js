@@ -288,3 +288,34 @@ test('scene relevance limits name-only matches and keeps direct cues',async()=>{
  assert(p.records.find(r=>r.id==='r0').score>p.records.find(r=>r.id==='r7').score);
  const fallback=sceneRankHistory(rs,new Map(),new Map(),[],{query:''});assert.equal(fallback.diagnostics.eligible,8);
 });
+
+test('Anima priorities keep all protected states and isolate foreground from background without changing storage',()=>{
+ const rows=Array.from({length:9},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const fact=(i,text,extra={})=>({id:'f'+i,kind:'anima',category:'object',scope:'current',slot:'object:item'+i,text,quote:'Source '+i,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
+ const facts=[fact(0,'The silver-rue pot rests on the greenhouse shelf.'),fact(1,'The copper ash broom remains in the flying shed.'),fact(2,'The sealed letter rests in the trunk.',{hidden:true,knows:['Anne']}),fact(3,'The old promise was fulfilled.',{category:'obligation',slot:'obligation:old',historyOnly:true,lifecycle:'fulfilled'}),fact(4,'The current promise remains open.',{category:'obligation',slot:'obligation:current'})];
+ const s={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
+ const before=structuredClone(s),measure=t=>String(t).length;
+ const a=projectMemory(s,rows,'','copper ash broom',null,measure),b=projectMemory(s,rows,'','silver-rue greenhouse',null,measure);
+ const content=p=>p.blocks.map(x=>x.content).join('\n');
+ for(const p of [a,b]){
+  const t=content(p);assert.match(t,/\[ANIMA · SCENE PRIORITIES/);assert.match(t,/\[ANIMA · BACKGROUND STATES/);
+  for(const f of facts)assert(t.includes(f.text));
+  assert.match(t,/HIDDEN · KNOWS: Anne/);assert.match(t,/ANIMA · FULFILLED/);
+  assert.equal(p.evidence.animaPriorities.omitted,0);
+  assert.equal(p.evidence.animaPriorities.grouped,true);
+  assert(!p.evidence.animaPriorities.foregroundIds.includes('f2'));assert(!p.evidence.animaPriorities.backgroundIds.includes('f2'));
+ }
+ assert(a.evidence.animaPriorities.foregroundIds.includes('f1'));assert(a.evidence.animaPriorities.backgroundIds.includes('f0'));
+ assert(b.evidence.animaPriorities.foregroundIds.includes('f0'));assert(b.evidence.animaPriorities.backgroundIds.includes('f1'));
+ assert.deepEqual(s,before);
+ const no=projectMemory(s,rows,'','',null,measure);assert.equal(no.evidence.animaPriorities.grouped,false);assert(!content(no).includes('[ANIMA · SCENE PRIORITIES'));
+});
+test('Anima priorities never move linked, ambiguous, restricted, or uncertain slots',async()=>{
+ const {animaPriorityPool,prioritizeAnima}=await import('../lib/astral-relevance.js');
+ const mk=(id,extra={},rec={})=>({id,index:1,line:'ANIMA · object · STATE KEY: object:'+id+' · The '+id+' remains.',f:{kind:'anima',scope:'current',category:'object',slot:'object:'+id,text:'The '+id+' remains.',hidden:false,knows:[],...extra},...rec});
+ const records=[mk('broom'),mk('pot'),mk('linked',{}, {linked:true}),mk('secret',{hidden:true,knows:['Anne']}),mk('uncertain',{uncertainty:'Later state unknown'}),mk('pinned'),mk('ambiguous'),mk('peer',{slot:'object:ambiguous'})];
+ const pool=animaPriorityPool(records,{pinnedSlots:new Set(['object:pinned'])});assert.deepEqual(pool.map(r=>r.id),['broom','pot']);
+ const p=prioritizeAnima(records,pool,new Map([['broom',{score:5,direct:['broom']}]]),[],{query:'broom',latestIndex:5});
+ assert(p.diagnostics.grouped);assert.deepEqual(p.ordinary.map(r=>r.id),records.slice(2).map(r=>r.id));
+ for(const r of pool)assert(p.lines.includes(r.line));assert.equal(p.diagnostics.omitted,0);
+});
