@@ -7,8 +7,8 @@ for(const n of INFINITY_SIZES)test('Infinity Benchmark '+n+' messages',{timeout:
  const r=runInfinityCase(n);
  t.diagnostic('INFINITY_RESULT '+JSON.stringify(r));
  for(const [key,ok] of Object.entries(r.safety))assert.equal(ok,true,key);
- // The practical 1k–10k range is a release criterion; 30k remains diagnostic.
- if(n<=10000)for(const [key,ok] of Object.entries(r.goals))assert.equal(ok,true,key);
+ // All supported sizes, including 30k, must meet the release criteria.
+ for(const [key,ok] of Object.entries(r.goals))assert.equal(ok,true,key);
  for(const p of r.results){
   assert.equal(p.projectionBlocked,false);
   assert.equal(p.skipped,0);
