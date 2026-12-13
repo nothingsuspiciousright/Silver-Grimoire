@@ -88,7 +88,10 @@ function preview(rows,state,draft,output,counter,mode='full'){
  return compile({rows:mode==='brief'?rows.slice(-14):rows,memory:mode==='brief'?{...emptyMemory(),mode:'off'}:state,preset:p,settings:{context:100000,output,regex:false},draft,seed:'literary-v1'},counter);
 }
 const json=x=>JSON.stringify(x,null,2)+'\n';
-export async function runLiterary({live=false,endpoint='',base='',protocol='gemini',model='gemini-4-neon',key='',output=48000,out,fetcher=fetch,mode='semi'}={}){
+export async function runLiterary({live=false,endpoint='',base='',protocol='gemini',model='gemini-4-neon',key='',output=48000,out,fetcher=fetch,mode='semi',profile=null,signal=null,onProgress=()=>{}}={}){
+ if(profile){model=profile.model;key=profile.key??'';}
+ const check=()=>signal?.throwIfAborted();
+ const callSignal=()=>signal?AbortSignal.any([signal,AbortSignal.timeout(600000)]):AbortSignal.timeout(600000);
  if(!Number.isSafeInteger(output)||output<8192||output>64000)throw Error('Output must be 8192–64000');
  const dir=out??join('literary-reports',new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8));
  await mkdir(dir,{recursive:true,mode:0o700});
@@ -98,13 +101,17 @@ export async function runLiterary({live=false,endpoint='',base='',protocol='gemi
  try{
   try{const t=await tokenizer.prepare(model);if(t)counter={name:t.name,estimate:s=>t.count(s)+6,method:t.name+' + 6 per block'}}catch{report.tokenizerFallback=true}
   if(live){
-   if(!endpoint||!key)throw Error('Live run requires endpoint and API key');
-   config=connection({endpoint,selection:{id:model,protocol,base:base||endpoint},discoveryMode:base&&base!==endpoint?'proxy':'direct',model,key,reasoning:'high',stream:true,promptPostProcessing:mode,saveReasoning:false,requestReasoning:false});
+   if(profile){
+    config=connection({...profile,reasoning:'high',stream:true,promptPostProcessing:profile.promptPostProcessing==='preset'?'semi':profile.promptPostProcessing,saveReasoning:false,requestReasoning:false,media:false,webSearch:false,requestTokenProbabilities:false});
+   }else{
+    if(!endpoint||!key)throw Error('Live run requires endpoint and API key');
+    config=connection({endpoint,selection:{id:model,protocol,base:base||endpoint},discoveryMode:base&&base!==endpoint?'proxy':'direct',model,key,reasoning:'high',stream:true,promptPostProcessing:mode,saveReasoning:false,requestReasoning:false});
+   }
   }
   const {rows,state}=await literaryFixture();
   const measured=counter?.estimate??estimate;
   const run=async(label,prompt,history=rows,memory=state,variant='full')=>{
-   const p=preview(history,memory,prompt,output,counter,variant);
+   check();const p=preview(history,memory,prompt,output,counter,variant);
    if(p.blocked)throw Error('Compiler blocked '+label+': '+p.warnings.join('; '));
    const entry={label,budget:p.budget,memory:p.memory,trace:p.trace,finish:null,usage:null};report.results.push(entry);
    await save(label+'-prompt.json',{messages:p.messages,trace:p.trace,budget:p.budget,memory:p.memory});
@@ -112,8 +119,8 @@ export async function runLiterary({live=false,endpoint='',base='',protocol='gemi
    if(report.attempted>=report.maximumRequests)throw Error('Request ceiling reached');
    const c={...config,promptNames:p.promptNames};
    await save(label+'-wire.json',providerBody(c,p.messages,output));
-   report.attempted++;await save('report.json',report);console.log('['+report.attempted+'/'+report.maximumRequests+'] '+label);
-   const result=await requestCompletion(c,p.messages,output,AbortSignal.timeout(600000),()=>{},fetcher);
+   report.attempted++;await save('report.json',report);console.log('['+report.attempted+'/'+report.maximumRequests+'] '+label);onProgress({attempted:report.attempted,total:report.maximumRequests,label});check();
+   const result=await requestCompletion(c,p.messages,output,callSignal(),()=>{},fetcher);
    entry.finish=result.finish;entry.usage=result.usage;entry.model=result.model;await save(label+'-answer.json',{text:result.text,finish:result.finish,usage:result.usage,model:result.model});
    await save('report.json',report);
    if(!['stop','STOP','done','end_turn','stop_sequence'].includes(result.finish))throw Error('Incomplete model output at '+label+' ('+result.finish+'); no automatic retry');
@@ -145,9 +152,9 @@ export async function runLiterary({live=false,endpoint='',base='',protocol='gemi
   await save('audit-prompt.json',{messages:packet.messages});
   if(live){
    if(report.attempted>=report.maximumRequests)throw Error('Request ceiling reached');
-   report.attempted++;await save('report.json',report);console.log('['+report.attempted+'/'+report.maximumRequests+'] audit');
+   report.attempted++;await save('report.json',report);console.log('['+report.attempted+'/'+report.maximumRequests+'] audit');onProgress({attempted:report.attempted,total:report.maximumRequests,label:'audit'});check();
    await save('audit-wire.json',providerBody(config,packet.messages,output));
-   const answer=await requestCompletion(config,packet.messages,output,AbortSignal.timeout(600000),()=>{},fetcher);
+   const answer=await requestCompletion(config,packet.messages,output,callSignal(),()=>{},fetcher);
    await save('audit-answer.json',{text:answer.text,usage:answer.usage,finish:answer.finish});
    if(!['stop','STOP','done','end_turn','stop_sequence'].includes(answer.finish))throw Error('Incomplete audit response; no automatic retry');
    const candidates=auditState.candidates,verdicts=parseAuditResponse(answer.text,candidates.map(c=>c.id));

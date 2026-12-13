@@ -14,3 +14,7 @@ unset STARLIGHT_API_KEY
 ```
 
 Default model gemini-4-neon, protocol gemini, Semi-strict transport. Change STARLIGHT_MODEL, STARLIGHT_PROTOCOL or STARLIGHT_PROMPT_MODE if needed. The report directory is private (0700, JSON files 0600). Prompt and actual gateway payload files contain only synthetic text, not credentials. `blind-review.json` is for the independent reviewer; keep `blind-key.json` separate. `report.json` preserves diagnostics and errors; full prompts/answers and audit verdict are separate. A stopped run is partial, not a pass. No live paid generation is invoked by CI.
+
+## Reuse active profile without entering a key
+
+Restart Starlight after updating and refresh the browser. Open Connections and press Literary Benchmark · текущий профиль. Confirm the single paid run. The active saved profile supplies its actual model, endpoint, route and key binding; the server resolves the stored key internally. No reveal, export or credential report. Benchmark overrides High, stream and 48k output, disables media/search, and uses Semi-strict if profile inherits a preset (the fixture has its own preset). Progress appears in Connections and Termux; closing the request or Stop cancels further calls, with partial reports retained. Run only after dry-run/CI validation. The CLI remains available for explicit routes.

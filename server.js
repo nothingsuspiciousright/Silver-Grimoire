@@ -14,6 +14,7 @@ import {createMigrationSnapshot,migrationCapacity} from './lib/migration-copy.js
 import {join as joinPath} from 'node:path';
 import {createLinguisticInstaller} from './lib/linguistic-installer.js';
 import {createCredentials} from './lib/credentials.js';
+import {runLiterary} from './scripts/literary-benchmark.mjs';
 import {discoverModels,probeExplicitCache,probeSyntheticCache} from './lib/model-catalog.js';
 import {modelHealth} from './lib/model-health.js';
 import {createObservatory} from './lib/observatory.js';
@@ -73,7 +74,7 @@ const project=fileURLToPath(new URL('./',import.meta.url)),instance=randomUUID()
 const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
-let activeRequests=0,updating=false,checking=false,restarting=false;
+let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false;
 function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>process.exit(75));setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
@@ -259,6 +260,27 @@ const server=createServer(async(req,res)=>{
       else if(b.op==='clear'){await credentials.clear(b.id);json(res,200,{saved:false})}
       else throw new LibraryError('Invalid credential operation');
      }catch(e){if(!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Local credential storage error'})}return;
+    }
+    if(url.pathname==='/api/observatory/literary-benchmark'){
+     const controller=new AbortController();let acquired=false;
+     try{
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
+      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>32768)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+      let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+      if(b?.confirmLiterary!==true||!b.connection?.profileId||b.connection.key)throw new LibraryError('Select a saved profile and explicitly confirm paid benchmark',422);
+      if(literaryRunning||updating||checking)throw new LibraryError('Another benchmark or maintenance operation is running',409);
+      literaryRunning=true;acquired=true;
+      const profile=await credentials.resolve({...b.connection,key:''});
+      res.on('close',()=>controller.abort());
+      res.setTimeout(0);
+      res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store, no-transform','X-Content-Type-Options':'nosniff'});res.flushHeaders();
+      const emit=v=>{if(!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(v)+'\n')};
+      const result=await runLiterary({live:true,profile,output:48000,signal:controller.signal,onProgress:v=>emit({type:'progress',...v})});
+      emit({type:'done',dir:result.dir,attempted:result.report.attempted,status:result.report.status});res.end();
+     }catch(e){
+      const message=e instanceof LibraryError?e.message:'Literary benchmark stopped; see local literary-reports/report.json. No automatic retry.';
+      if(!res.destroyed&&!res.writableEnded){if(!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:message});else res.end(JSON.stringify({type:'error',message})+'\n')}
+     }finally{if(acquired)literaryRunning=false}return;
     }
     if(url.pathname==='/api/observatory/synthetic-cache-probe'){
      try{
