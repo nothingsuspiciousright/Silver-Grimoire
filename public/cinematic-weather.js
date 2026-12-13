@@ -31,7 +31,41 @@ export function createCinematicWeather(layer,kind,width,height,{factory=()=>docu
  function moon(t){const ox=W*(.06+.07*Math.sin(t*.09));glow(ctx,ox,0,H*1.45,'150,190,255',.13);for(let i=0;i<3;i++){const x=ox+i*W*.22,shift=Math.sin(t*.14+i)*W*.045,wide=W*(.10+i*.025);const g=ctx.createLinearGradient(x,0,x+wide,0);g.addColorStop(0,'transparent');g.addColorStop(.45,rgba('192,217,255',.10-i*.02));g.addColorStop(1,'transparent');ctx.fillStyle=g;path(ctx,[[x-wide*.3,0],[x+wide,0],[x+wide+W*.47+shift,H],[x+W*.28+shift,H]]);ctx.closePath();ctx.fill()}dust(t,'moonveil')}
  function aurora(t){glow(ctx,W*.55,0,H*1.1,'88,174,171',.08);for(let b=0;b<3;b++){const phase=t*.17+b*1.6,y=H*(.17+b*.17),amp=H*(.12+b*.018);const colors=['100,244,188','112,163,248','204,148,255'];for(let j=0;j<9;j++){ctx.beginPath();for(let i=0;i<=28;i++){const u=i/28,x=u*W,yy=y+Math.sin(u*TAU*1.2+phase)*amp+Math.sin(u*TAU*2.1-phase*.7)*amp*.28+j*H*.018;if(i)ctx.lineTo(x,yy);else ctx.moveTo(x,yy)}ctx.strokeStyle=rgba(colors[b],.014+(.045*Math.sin((j+1)/10*Math.PI)));ctx.lineWidth=H*.055;ctx.stroke()}}}
  function rain(t,storm){const wind=storm?W*.17:W*.09;for(const p of ps){const travel=H+60,dy=wrap(p.y*travel+t*(95+160*p.z)*p.speed,travel)-30,x=wrap(p.x*(W+80)-dy*wind/Math.max(H,1)+Math.sin(p.phase)*5,W+80)-40;const len=6+23*p.z,a=(.12+.32*p.z);const g=ctx.createLinearGradient(x,dy,x-wind*len/Math.max(H,1),dy+len);g.addColorStop(0,'transparent');g.addColorStop(.75,rgba('189,213,238',a));g.addColorStop(1,'transparent');ctx.strokeStyle=g;ctx.lineWidth=.45+p.z*.9;path(ctx,[[x,dy],[x-wind*len/Math.max(H,1),dy+len]]);ctx.stroke()}
- if(storm){const cycle=17,phase=wrap(t+3,cycle);if(phase>15.9&&phase<17){const a=Math.sin((phase-15.9)/1.1*Math.PI)*.19;glow(ctx,W*.83,-H*.1,Math.max(W,H)*.72,'182,198,255',a);const x=W*.80;ctx.lineWidth=1;ctx.strokeStyle=rgba('223,235,255',a*.9);path(ctx,[[x,-4],[x-W*.045,H*.15],[x+W*.008,H*.23],[x-W*.075,H*.43]]);ctx.stroke()}}}
+ if(storm)lightning(t)}
+ // A single discharge with a stable jagged trunk and tapered side channels.
+ // No repeated strobe, full-screen white fill or extra timers.
+ let bolt=null,boltCycle=-1;const stormSeed=kind==='tempest'?Math.floor(rand()*4294967295):0;
+ function lightning(t){
+  const period=12,clock=t+10,cycle=Math.floor(clock/period),age=clock-cycle*period;
+  if(age>.85)return;
+  if(boltCycle!==cycle||!bolt){
+   boltCycle=cycle;const random=rng(stormSeed^Math.imul(cycle+1,2654435761)),start=W*(.23+random()*.54),end=H*(.72+random()*.24),drift=(random()-.5)*Math.min(W*.22,H*.65);
+   const trunk=[[start,-3]],steps=12;
+   for(let i=1;i<=steps;i++){const u=i/steps,x=clamp(start+drift*u+(random()-.5)*Math.min(H*.23,24),5,W-5);trunk.push([x,-3+(end+3)*u])}
+   const branches=[];
+   for(const [j,index] of [3,5,8].entries()){
+    const origin=trunk[index],direction=j%2?1:-1,length=H*(.18+random()*.27),reach=Math.min(W*.16,length*.85),points=[origin];
+    for(let k=1;k<=5;k++){const u=k/5;points.push([clamp(origin[0]+direction*reach*u+(random()-.5)*reach*.3,0,W),Math.min(H+4,origin[1]+length*u+(random()-.5)*length*.12)])}
+    branches.push(points);
+   }
+   bolt={trunk,branches,start};
+  }
+  // Fast rise, soft continuous decay. One discharge at most every 12 seconds.
+  const a=age<.07?age/.07:Math.exp(-(age-.07)*5.3)*(1-clamp((age-.65)/.2,0,1));
+  if(a<=.001)return;
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  glow(ctx,bolt.start,H*.05,Math.min(W*.52,H*1.7),'168,175,255',a*.12);
+  function channel(points,width,strength){
+   for(let i=1;i<points.length;i++){
+    const taper=1-(i-1)/points.length*.72,alpha=a*strength*taper;
+    path(ctx,[points[i-1],points[i]]);ctx.lineWidth=width*taper+4;ctx.strokeStyle=rgba('145,156,255',alpha*.13);ctx.stroke();
+    ctx.lineWidth=width*taper+1.1;ctx.strokeStyle=rgba('188,202,255',alpha*.42);ctx.stroke();
+    ctx.lineWidth=Math.max(.32,width*taper);ctx.strokeStyle=rgba(light?'111,128,195':'244,247,255',alpha);ctx.stroke();
+   }
+  }
+  for(const branch of bolt.branches)channel(branch,.85,.68);
+  channel(bolt.trunk,1.7,.96);ctx.restore();
+ }
  function glass(t){for(const p of ps){const r=1.5+p.z*3.3,travel=H+40;const progress=wrap(p.y*travel+t*(3+13*p.z)*p.speed+Math.sin(t*.7+p.phase)*3,travel)-20,x=p.x*W+Math.sin(progress*.038+p.phase)*1.7;const len=8+p.z*30;const g=ctx.createLinearGradient(x,progress-len,x,progress);g.addColorStop(0,'transparent');g.addColorStop(1,rgba('195,221,245',.19*p.z));ctx.strokeStyle=g;ctx.lineWidth=.5+p.z*.55;ctx.beginPath();ctx.moveTo(x,progress-len);ctx.quadraticCurveTo(x-1,progress-len*.4,x,progress);ctx.stroke();ellipse(ctx,x,progress,r,r*1.42,rgba('92,126,159',.25));ellipse(ctx,x-.4,progress-.8,r*.73,r*1.13,rgba('207,229,248',.12));ellipse(ctx,x-r*.3,progress-r*.48,r*.35,r*.22,rgba('235,246,255',.59*p.z));ctx.strokeStyle=rgba('181,212,240',.34);ctx.lineWidth=.55;ctx.beginPath();ctx.ellipse(x,progress,r,r*1.42,0,.1,2.45);ctx.stroke()}}
  function wind(t){for(const p of ps){const x=wrap(p.x*(W+30)+t*(6+10*p.z),W+30)-15,y=wrap(p.y*H+Math.sin(t*.55+p.phase)*H*.12,H+16)-8,r=2+p.z*4;ctx.save();ctx.translate(x,y);ctx.rotate(Math.sin(t*.7+p.phase)*.9+p.spin);ctx.strokeStyle=rgba('249,240,216',.22+.28*p.z);ctx.lineWidth=.55;for(let j=0;j<8;j++){const a=Math.PI*(.05+j*.115);path(ctx,[[0,1],[Math.cos(a)*r,-Math.sin(a)*r]]);ctx.stroke()}path(ctx,[[0,1],[-.7,r*1.4]]);ctx.stroke();ellipse(ctx,-.7,r*1.4,.65,1.1,rgba('224,194,147',.45));ctx.restore()}}
  function water(t){glow(ctx,W*.5,0,H*1.7,'61,169,216',.15);for(let b=0;b<5;b++){ctx.beginPath();for(let i=0;i<=30;i++){const u=i/30,x=u*W,y=H*(.05+b*.2)+Math.sin(u*TAU*1.8+t*.35+b)*H*.085+Math.sin(u*TAU*3.1-t*.2)*H*.04;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y)}ctx.lineWidth=5;ctx.strokeStyle=rgba('98,202,231',.037);ctx.stroke();ctx.lineWidth=.7;ctx.strokeStyle=rgba('161,233,249',.13);ctx.stroke()}for(const p of ps){const [x,y]=floating(p,t,10,4+6*p.z),r=.7+p.z*2.4;ctx.strokeStyle=rgba('198,240,255',.17+.24*p.z);ctx.lineWidth=.65;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.stroke();ellipse(ctx,x-r*.35,y-r*.4,.45,.45,rgba('235,250,255',.48))}}

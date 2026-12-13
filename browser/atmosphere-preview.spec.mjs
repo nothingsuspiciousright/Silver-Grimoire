@@ -29,3 +29,7 @@ test('chime description stays beneath its own heading after weather settings cha
  const description=page.locator('.chime-description');await expect(description).toContainText('Тихий звон');await expect(description.locator('xpath=preceding-sibling::*[1]')).toHaveText('✧ Celestial Chime');
  const weather=page.getByLabel('Погодные эффекты в заголовках',{exact:true});await weather.setChecked(false);await expect(description).toContainText('Тихий звон');await expect(page.locator('.atmosphere-save-status')).toHaveText('Настройки сохранены');
 });
+
+test('Tempest renders branched lightning with quiet intervals',async({page})=>{
+ await page.goto('/');const result=await page.evaluate(async()=>{const {createCinematicWeather}=await import('/cinematic-weather.js');let strokes=0;const gradient={addColorStop(){}};const ctx=new Proxy({stroke(){strokes++},createRadialGradient(){return gradient},createLinearGradient(){return gradient}},{get:(target,key)=>key in target?target[key]:()=>{},set:(target,key,value)=>{target[key]=value;return true}});const draw=createCinematicWeather({append(){}},'tempest',350,110,{factory:()=>({getContext:()=>ctx,style:{}}),random:()=>.42,dpr:1});const frames=[];for(let ms=0;ms<=15000;ms+=50){strokes=0;draw(ms);frames.push(strokes)}return {baseline:frames[0],peak:Math.max(...frames),quiet:frames.slice(60,220).every(n=>n===frames[0])}});expect(result.peak).toBeGreaterThan(result.baseline+30);expect(result.quiet).toBeTruthy();
+});
