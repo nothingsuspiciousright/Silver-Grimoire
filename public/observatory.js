@@ -3,7 +3,7 @@ import {mountPayloadComparison} from './payload-comparison.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
 import {selectedConnection} from './connections.js';
-import {contextSavings,contextLayerTotals} from './context-meter-core.js';
+import {contextSavings,contextLayerTotals,appliedArchiveLabel} from './context-meter-core.js';
 // Local diagnostics, no background polling or inference.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
@@ -41,6 +41,8 @@ function paintCounter(){
    const totals=contextLayerTotals(b?.layers);if(totals){for(const [name,n] of [['Пресет / лор',totals.instructions],['История',totals.history],['Память',totals.memory],['Черновик',totals.draft]]){const row=el('span','orbit-context-line');row.append(el('span','',name),el('span','orbit-context-value','≈ '+fmt(n)+' t'));extra.push(row)}}
    if(tok)extra.push(el('span','orbit-context-state',tok.status==='unsupported'?'Модель не поддерживается локальным пакетом':'Токенизатор недоступен · npm run tokenizer:install'));
   }
+  const archiveLabel=local?.blocked?null:appliedArchiveLabel(b?.archiveApplied);
+  if(archiveLabel){const memoryRow=extra.find(row=>row.firstChild?.textContent==='Память');if(memoryRow){const detail=el('span','orbit-context-state orbit-archive-applied',archiveLabel);detail.title=(local?'В текущем локально собранном контексте':'В сборке последнего запроса')+' · самостоятельные тома и эпохи, без повторного подсчёта томов внутри эпох и извлечённых фрагментов';extra.splice(extra.indexOf(memoryRow)+1,0,detail)}}
   if(b?.memoryPressure){const p=b.memoryPressure,row=el('span','orbit-context-line');row.append(el('span','','Память · доступно'),el('span','orbit-context-value',fmt(p.target)+' / '+fmt(p.configured)+' t'));extra.push(row);if(p.overflow)extra.push(el('span','orbit-context-state','Защищённая память не помещается · '+fmt(p.overflow)+' t'))}
   const state=el('span','orbit-context-state',orbitState||(b?.tokenizerStatus==='fallback'?'Запасной UTF-8 расчёт':label));
   const count=el('span','orbit-context-line');count.append(el('span','','Сообщений'),el('span','orbit-context-value',Number.isSafeInteger(current.messages)&&current.messages>=0?fmt(current.messages):'—'));count.title='Все сохранённые сообщения текущей ветки, включая архивированные; альтернативные свайпы не считаются отдельными сообщениями';

@@ -1853,3 +1853,5 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
  .memory-delivery-block summary{cursor:pointer;overflow-wrap:anywhere}
  .memory-delivery-text{font:inherit;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}
  
+
+#orbit-menu .orbit-archive-applied{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}

@@ -152,3 +152,11 @@ test('Cache Stability: failed request cannot replace successful baseline; extra 
  assert.equal(c.successComparison.otherChangedCount,1);
  assert(!JSON.stringify(c).includes('PRIVATE_EXTRA'));
 });
+
+test('Orbit counts only assembled epoch and standalone volume representations, not recalls or stored archive totals',async()=>{
+ const {appliedArchiveUnits,appliedArchiveLabel}=await import('../public/context-meter-core.js');
+ const state={epochs:[{id:'e'},{id:'unused'}],volumes:[{id:'a'},{id:'b'},{id:'c'},{id:'d'}]};
+ const trace=['memory:epoch:e','memory:c','memory:c','memory:recall:a:0','memory:recall:epoch:e:4','memory:verified','memory:psyche'].map(source=>({source}));
+ const counts=appliedArchiveUnits(trace,state);assert.deepEqual(counts,{epochs:1,volumes:1});assert.equal(appliedArchiveLabel(counts),'1 эпоха · 1 том');
+ assert.equal(appliedArchiveLabel({epochs:2,volumes:14}),'2 эпохи · 14 томов');assert.equal(appliedArchiveLabel({epochs:0,volumes:0}),'0 эпох · 0 томов');assert.equal(appliedArchiveLabel(undefined),null);
+});

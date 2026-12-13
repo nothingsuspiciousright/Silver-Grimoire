@@ -26,3 +26,17 @@ export function latestNarrativeCache(rows){
  const n=row?.usage?.cached_tokens;
  return Number.isSafeInteger(n)&&n>0?{tokens:n,model:row.model,startedAt:row.startedAt}:null;
 }
+
+// Count only whole archive representations actually assembled by Spectrum.
+// Recalled excerpts, verified facts and volumes already represented by epochs
+// are not additional archive units. No count is invented for older snapshots.
+export function appliedArchiveUnits(trace,state){
+ const sources=new Set((trace??[]).map(t=>t.source));
+ return {epochs:new Set((state?.epochs??[]).filter(e=>sources.has('memory:epoch:'+e.id)).map(e=>e.id)).size,volumes:new Set((state?.volumes??[]).filter(v=>sources.has('memory:'+v.id)).map(v=>v.id)).size};
+}
+export function appliedArchiveLabel(value){
+ const n=value?.epochs,v=value?.volumes;
+ if(![n,v].every(x=>Number.isSafeInteger(x)&&x>=0))return null;
+ const form=(x,forms)=>x%100>=11&&x%100<=14?forms[2]:x%10===1?forms[0]:x%10>=2&&x%10<=4?forms[1]:forms[2];
+ return n.toLocaleString('ru-RU')+' '+form(n,['эпоха','эпохи','эпох'])+' · '+v.toLocaleString('ru-RU')+' '+form(v,['том','тома','томов']);
+}

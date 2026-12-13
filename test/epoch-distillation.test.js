@@ -26,7 +26,7 @@ test('epoch review replaces each member exactly once; fragment recall is bounded
  assert.equal(q.blocks.some(b=>b.source==='memory:v0'||b.source==='memory:v1'),false);assert(q.stable.epochSavings>0);
  assert(q.optional.length>0);for(const hit of q.optional)assert(hit.content.length<1600);
  const compiled=compile({rows,memory:s,settings:{context:16000,output:1000},preset:defaultPreset(),draft:'Where is the quartz folding caliper?'});
- assert.equal(compiled.blocked,false);assert(compiled.memory.stable.included>0);assert(compiled.memory.stable.recall.some(x=>x.status==='included'&&x.offset));
+ assert.equal(compiled.blocked,false);assert.deepEqual(compiled.budget.archiveApplied,{epochs:1,volumes:0});assert(compiled.memory.stable.included>0);assert(compiled.memory.stable.recall.some(x=>x.status==='included'&&x.offset));
  const changed=[rows[0],{...rows[1],_memoryRef:{...ref(1),hash:'changed'}},rows[2]];
  assert.equal(projectMemory(s,changed).stable.epochs,0);assert.equal(s.volumes.length,2);
  const b=inheritStableMemory(s,[ref(0),ref(2)]);assert.equal(b?.epochs[0]?.distillation,undefined);
