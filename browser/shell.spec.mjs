@@ -40,17 +40,15 @@ test('settings utility cards stay miniature without affecting other sections',as
  await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'ready',files:534,bytes:1000,running:false}}));
  await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
  const updater=page.locator('#panel .updater-card'),ling=page.locator('#panel .linguistic-pack-card');
- await expect(updater).toBeVisible();await expect(ling).toContainText('534');
- await expect(ling.locator('.library-bar')).toBeHidden();
+ await expect(updater).toBeVisible();await expect(ling).toHaveCount(0);
  expect((await updater.boundingBox()).height).toBeLessThan(130);
- expect((await ling.boundingBox()).height).toBeLessThan(65);
  const buttons=await updater.locator('button').evaluateAll(bs=>bs.map(b=>({top:b.offsetTop,height:b.offsetHeight})));
  expect(buttons[0].top).toBe(buttons[1].top);expect(buttons[0].height).toBeGreaterThanOrEqual(32);
  expect(await updater.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBeTruthy();
 });
 
-test('settings service cards follow all workspace sections',async({page})=>{
- await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+test('settings service cards follow all workspace sections when dictionary setup is needed',async({page})=>{
+ await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
  const content=page.locator('#panel-content'),updater=content.locator('.updater-card'),ling=content.locator('.linguistic-pack-card');
  await expect(updater).toBeAttached();await expect(ling).toBeAttached();
  expect(await content.evaluate(e=>{const backup=e.querySelector('[data-section-key="backup"]');const u=e.querySelector('.updater-card'),l=e.querySelector('.linguistic-pack-card');return !!backup&&!!(backup.compareDocumentPosition(u)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(u.compareDocumentPosition(l)&Node.DOCUMENT_POSITION_FOLLOWING)&&e.lastElementChild===l})).toBeTruthy();
@@ -134,10 +132,10 @@ test('story-specific Arcana controls are disabled without an open RP story',asyn
 
 test('dictionary status failure offers retry in settings',async({page})=>{
  let fail=true;await page.route('**/api/linguistic-pack',r=>r.fulfill(fail?{status:503,contentType:'application/json',body:'{}'}:{json:{state:'ready',files:3,bytes:100,running:false}}));await page.goto('/');await page.getByRole('button',{name:'Меню',exact:true}).click();
- const pack=page.locator('#panel .linguistic-pack-card');await expect(pack.getByRole('button',{name:'Повторить проверку'})).toBeVisible();fail=false;await pack.getByRole('button',{name:'Повторить проверку'}).click();await expect(pack).toContainText('Словари установлены');await expect(pack.getByRole('button',{name:'Повторить проверку'})).toBeHidden();
+ const pack=page.locator('#panel .linguistic-pack-card');await expect(pack.getByRole('button',{name:'Повторить проверку'})).toBeVisible();fail=false;await pack.getByRole('button',{name:'Повторить проверку'}).click();await expect(pack).toHaveCount(0);
 });
 
-test('closing settings releases mounted panel DOM',async({page})=>{await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1);await page.locator('#panel-close').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(0);await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1)});
+test('closing settings releases mounted panel DOM',async({page})=>{await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1);await page.locator('#panel-close').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(0);await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1)});
 
 test('Velvet reduced motion and asynchronous scroll restoration',async({page})=>{
  await page.goto('/');await page.emulateMedia({reducedMotion:'reduce'});await page.locator('.header-actions [data-panel="settings"]').click();
@@ -263,12 +261,11 @@ test('Gentle Fortune keeps the same unopened envelope through reload and archive
 });
 
 
-test('literary and console diagnostics stay collapsed in connection profiles',async({page})=>{
+test('Console Trace belongs to Observatory rather than connection profiles',async({page})=>{
  await page.goto('/');await page.locator('.horizon-nav [data-panel="providers"]').click();
- const drawer=page.locator('.connection-diagnostics');await expect(drawer).toBeVisible();await expect(drawer).not.toHaveAttribute('open','');
- await expect(page.getByRole('button',{name:/Literary Benchmark/})).toHaveCount(0);
- await drawer.locator(':scope > summary').click();
- await expect(drawer.getByRole('checkbox',{name:/Console Trace/})).toBeVisible();
+ await expect(page.locator('.connection-diagnostics')).toHaveCount(0);await expect(page.getByRole('checkbox',{name:/Console Trace/})).toHaveCount(0);
+ await page.locator('#panel-close').click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="observatory"]').click();
+ await expect(page.getByLabel('Enable Console Trace',{exact:true})).toBeVisible();await expect(page.getByLabel('Enable Console Trace',{exact:true})).not.toBeChecked();
 });
 
 

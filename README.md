@@ -4,7 +4,7 @@
 
 An independent, local-first workspace for long-form AI roleplay and literary storytelling. Designed for Android and Termux from the beginning, with desktop support as well.
 
-**Status:** First Light read-only reader prototype. Not a complete RP client.
+**Status (2026-12-13):** Functional RP client, `v0.5.0-dev.10`, in Final Ascension stabilization on `experiment/silly-streaming`. Not a certified stable release. See [current acceptance gates](docs/FINAL-ASCENSION.md).
 
 ## Principles
 
@@ -48,7 +48,7 @@ Existing SillyTavern installations remain independent throughout development. No
 
 ## First Light preview
 
-Run `npm start` with Node.js 22+ and open `http://127.0.0.1:8787`. Development is in beta stabilization on `dev/first-light-0.0.2`; the current branch is **not a verified beta release**. See [current handoff](HANDOFF.md) for verification gates and [historical reader notes](docs/FIRST-LIGHT.md) for early preview milestones. Keep original libraries and make a backup before migration or update.
+Run `npm start` with Node.js 22+ and open `http://127.0.0.1:8787`. Current stabilization is on `experiment/silly-streaming`; the branch is **not a verified stable release**. See [current handoff](HANDOFF.md) for verification gates and [historical reader notes](docs/FIRST-LIGHT.md) for early preview milestones. Keep original libraries and make a backup before migration or update.
 
 ## Roadmap and design reference
 

@@ -1,5 +1,7 @@
 # ✧ Starlight Constellations — Roadmap
 
+**Current checkpoint (2026-12-13):** [Final Ascension](docs/FINAL-ASCENSION.md) is the active acceptance queue. Earlier milestones and checklist entries below are historical; implemented features are not automatically accepted.
+
 > Every story is a star. Every world, a constellation.
 
 A local-first, mobile-first workspace for long-form literary AI roleplay. An independent implementation, built for long stories and safe migration rather than feature parity at any cost.

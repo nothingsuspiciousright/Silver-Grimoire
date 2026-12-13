@@ -1,4 +1,7 @@
 # ✧ Handoff — current development checkpoint
+
+## Current checkpoint — 2026-12-13
+Active branch `experiment/silly-streaming`, v0.5.0-dev.10. [Final Ascension](docs/FINAL-ASCENSION.md) supersedes older next-action notes. Owner uses Android daily; provider-cache stability verification is explicitly deferred. Do not mark release accepted before current regression results.
 Updated 2026-12-07. Read this first, then [TODO](TODO.md) and [release packages](docs/RELEASE-PACKAGES.md).
 
 ## Current handoff — beta stabilization (2026-12-07)

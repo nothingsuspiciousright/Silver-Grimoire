@@ -19,26 +19,17 @@ test('connection survives panel reopen, refresh, scope change and route selectio
  await page.route('**/api/models/sync',route=>route.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
  await page.getByLabel('API Base URL').fill('https://proxy.example');await page.getByLabel('API ключ').fill('secret-test-only');await page.getByRole('button',{name:'Sync'}).click();
  await page.getByRole('button',{name:'Выбрать Carbon Test · Google AI'}).click();
- await page.getByLabel('Temperature',{exact:true}).fill('0.85');await page.getByLabel('Top P',{exact:true}).fill('0.95');
- await expect(page.getByRole('button',{name:'Сохранить подключение',exact:true})).toHaveCount(0);
- await expect.poll(async()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')||'{}').profiles?.[0]?.temperature)).toBe(0.85);
- await expect(page.locator('.connection-save-status')).toContainText('сохранён');const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')));expect(saved.selected).toBe(saved.profiles[0].id);expect(saved.profiles[0].temperature).toBe(0.85);expect(saved.profiles[0].top_p).toBe(0.95);expect(saved.profiles[0].selection.key).toBe('carbon-route');expect(JSON.stringify(saved)).not.toContain('secret-test-only');
+ await expect(page.locator('.connection-save-status')).toContainText('сохранён');
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')));expect(saved.selected).toBe(saved.profiles[0].id);expect(saved.profiles[0].selection.key).toBe('carbon-route');expect(JSON.stringify(saved)).not.toContain('secret-test-only');
  await close();await open();
- const probabilities=page.getByLabel(/Запрашивать logprobs/);
- await expect(probabilities).not.toBeChecked();
- await probabilities.check();
- await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).profiles[0].requestTokenProbabilities)).toBe(true);
- await expect(page.getByLabel('ID модели')).toHaveValue('carbon-test');await expect(page.getByLabel('Temperature',{exact:true})).toHaveValue('0.85');await expect(page.getByLabel('Top P',{exact:true})).toHaveValue('0.95');await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(page.getByLabel('API ключ')).toHaveValue('');
- // Automatic model and proxy selection and sampler changes survive reload.
- await page.getByLabel('Temperature',{exact:true}).fill('0');
- await expect.poll(async()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).profiles[0].temperature)).toBe(0);
+ await expect(page.getByLabel('ID модели')).toHaveValue('carbon-test');await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(page.getByLabel('API ключ')).toHaveValue('');
+ await expect(page.getByLabel('Temperature',{exact:true})).toHaveCount(0);
  const id=saved.profiles[0].id;
  await page.getByLabel('Общий профиль',{exact:true}).selectOption('');
  await expect.poll(async()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).selected)).toBeNull();
  await page.getByLabel('Общий профиль',{exact:true}).selectOption(id);
  await expect.poll(async()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).selected)).toBe(id);
- await page.reload();await open();await expect(page.getByLabel('ID модели')).toHaveValue('carbon-test');await expect(page.getByLabel('Temperature',{exact:true})).toHaveValue('0');await expect(page.getByLabel('Top P',{exact:true})).toHaveValue('0.95');await expect(page.getByLabel('API ключ')).toHaveValue('');
- await expect(probabilities).toBeChecked();
+ await page.reload();await open();await expect(page.getByLabel('ID модели')).toHaveValue('carbon-test');await expect(page.getByLabel('API ключ')).toHaveValue('');
  await expect(page.locator('.model-selection')).toContainText('Carbon Test');await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');
  await expect(page.getByRole('button',{name:'Очистить ключ',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Сохранить и использовать',exact:true})).toHaveCount(0);
@@ -54,7 +45,7 @@ test('Stellar Pulse preserves semantic colors despite silver theme and displays 
  await page.route('**/api/models/sync',route=>route.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
  await page.route('**/api/models/health',route=>route.fulfill({json:{provider:'pestcore',status:'ok',checked:new Date().toISOString(),rows:[{id:'available',healthy:true,lastStatus:200},{id:'error',healthy:true,lastStatus:503},{id:'unavailable',healthy:false,lastStatus:422}],local:[]}}));
  await page.getByLabel('API Base URL').fill('https://pestcore.org/v1');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
- const row=id=>page.locator('.model-row').filter({has:page.getByRole('button',{name:'Выбрать '+id+' · Direct',exact:true})});
+ const row=id=>page.locator('.model-row').filter({has:page.getByRole('button',{name:'Выбрать '+id+' · Direct · OpenAI-compatible',exact:true})});
  for(const [id,code,color] of [['available','HTTP 200','rgb(131, 188, 154)'],['error','HTTP 503','rgb(216, 180, 117)'],['unavailable','HTTP 422','rgb(212, 119, 119)'],['unknown','HTTP —','rgb(147, 147, 153)']]){
   await expect(row(id).locator('.model-health-code')).toHaveText(code);
   await expect.poll(()=>row(id).locator('.model-health-dot').evaluate(e=>getComputedStyle(e,'::before').backgroundColor)).toBe(color);
@@ -68,7 +59,7 @@ test('compact model rows show distinct IDs only and expand health details inline
  await page.route('**/api/models/sync',r=>r.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
  await page.route('**/api/models/health',r=>r.fulfill({json:{provider:'pestcore',status:'ok',checked:new Date().toISOString(),rows:[{id:'neon',healthy:true,lastStatus:200}],local:[]}}));
  await page.getByLabel('API Base URL').fill('https://pestcore.org/v1');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
- const row=page.locator('.model-row').filter({has:page.getByRole('button',{name:'Выбрать neon · Direct',exact:true})});
+ const row=page.locator('.model-row').filter({has:page.getByRole('button',{name:'Выбрать neon · Direct · OpenAI-compatible',exact:true})});
  await expect(row.locator('.model-health-code')).toHaveText('HTTP 200');await expect(row.locator('.model-id')).toHaveCount(0);
  await expect(page.locator('.model-row .model-id')).toHaveText('carbon');
  const dot=row.getByRole('button',{name:'Статус neon'});await dot.click();await expect(row.locator('.model-health-detail')).toContainText('HTTP 200');await expect(dot).toHaveAttribute('aria-expanded','true');await dot.click();await expect(row.locator('.model-health-detail')).toBeHidden();
@@ -78,4 +69,15 @@ test('Prompt Post-Processing is saved per connection and survives reload',async(
  await page.goto('/');await page.locator('.header-actions > [data-panel="providers"]').click();
  await page.getByLabel('Название подключения').fill('Role formatting fixture');await page.getByLabel('API Base URL').fill('https://example.invalid/v1');await page.getByLabel('ID модели').fill('fixture');await page.getByLabel('Сервер без API-ключа').check();
  const mode=page.getByLabel('Prompt Post-Processing',{exact:true});await mode.selectOption('strict');await expect(page.getByRole('button',{name:'Сохранить подключение',exact:true})).toHaveCount(0);await expect(page.locator('.connection-save-status')).toContainText('сохранён');await page.reload();await page.locator('.header-actions > [data-panel="providers"]').click();await expect(mode).toHaveValue('strict');
+});
+
+test('Generation options persist in the built-in preset rather than connection profiles',async({page})=>{
+ await page.goto('/');const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="prompt"]').click()};
+ await open();await page.getByLabel('Пресет',{exact:true}).selectOption('');
+ const settings=page.locator('.preset-generation-settings'),temp=settings.getByLabel('Temperature',{exact:true}),top=settings.getByLabel('Top P',{exact:true});
+ await temp.fill('0.85');await top.fill('0.95');await settings.locator('details > summary').click();await settings.getByLabel(/Запрашивать logprobs/).check();
+ const read=()=>page.evaluate(async()=>{const r=await fetch('/api/spectrum/shared');return (await r.json()).settings?.generationOptions});
+ await expect.poll(async()=>{const v=await read();return [v?.temperature,v?.top_p,v?.requestTokenProbabilities]}).toEqual([.85,.95,true]);
+ await temp.fill('0');await expect.poll(async()=>(await read())?.temperature).toBe(0);await page.locator('#panel-close').click();await page.reload();await open();
+ await expect(temp).toHaveValue('0');await expect(top).toHaveValue('0.95');await settings.locator('details > summary').click();await expect(settings.getByLabel(/Запрашивать logprobs/)).toBeChecked();
 });
