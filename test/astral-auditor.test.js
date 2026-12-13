@@ -467,3 +467,17 @@ test('Serenity selects exact middle originals using bilingual registry hints wit
  assert.equal(proof.quote,exact);
  assert.equal(resolveAuditProof({records:[{message:2,original}]},{message:2,quote:'Аделаида потеряла фонарь.'},new Map([[2,prose]])),null);
 });
+
+
+test('complete fenced audit accepts a neutral formatting preamble without changing verdicts',()=>{
+ const decisions=[{id:'a',decision:'approve',reason:'Source confirms the lesson.',privacy:'public'},{id:'b',decision:'reject',reason:'Unsupported assertion.'}];
+ const json=JSON.stringify({decisions}),fence='\x60\x60\x60json\n'+json+'\n\x60\x60\x60';
+ assert.deepEqual(parseAuditResponse("I'll review each candidate systematically against the original sources.\n\n"+fence,['a','b']),decisions);
+ assert.deepEqual(parseAuditResponse(fence,['a','b']),decisions);
+ assert.deepEqual(parseAuditResponse(json,['a','b']),decisions);
+ assert.throws(()=>parseAuditResponse("I cannot comply with this request.\n"+fence,['a','b']));
+ assert.throws(()=>parseAuditResponse(fence+'\nAdditional commentary',['a','b']));
+ assert.throws(()=>parseAuditResponse(fence+'\n'+fence,['a','b']));
+ assert.throws(()=>parseAuditResponse("I'll review each candidate systematically against the original sources.\n"+fence.slice(0,-4),['a','b']));
+ assert.throws(()=>parseAuditResponse(fence,['a']));
+});
