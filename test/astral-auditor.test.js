@@ -513,3 +513,33 @@ test('partial schema validation never accepts duplicate or unknown candidate IDs
  assert.throws(()=>parseAuditResponse(JSON.stringify({decisions:[b,a]}),['a','b'],[],()=>{}));
  assert.throws(()=>parseAuditResponse(JSON.stringify({decisions:[a,{...a,id:'unknown'}]}),['a','b'],[],()=>{}));
 });
+
+
+test('old archived citations and recovery citations retain complete canonical originals in compact audit packets',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const old='Old original start. '+'a'.repeat(10000)+' Exact old evidence. Original ending.';
+ const supporting='Supporting original. '+'b'.repeat(11000)+' Exact support ending.';
+ const recent='Recent original start. '+'c'.repeat(12000)+' Exact recent evidence. Original ending.';
+ const rows=Array.from({length:250},(_,i)=>({mes:'Unrelated scene '+(i+1),_memoryRef:{id:'row'+(i+1),hash:'hash'+(i+1)}}));
+ rows[0].mes='<ru>'+supporting+'</ru><en>Short support recap.</en>';
+ rows[1].mes='<ru>'+old+'</ru><en>Short old recap.</en>';
+ rows[239].mes='<ru>'+recent+'</ru><en>Short recent recap.</en>';
+ const mk=(id,message,quote,extra={})=>({id,kind:'genesis',origin:'model',text:'Historical event '+id,message,quote,source:rows[message-1]._memoryRef,category:'event',scope:'current',slot:'',due:'',hidden:false,knows:[],...extra});
+ const candidates=[mk('old',2,'Exact old evidence.',{support:[{message:1,source:rows[0]._memoryRef,quote:'Exact support ending.'}]}),mk('recovery',240,'Exact recent evidence.',{recoveryPending:true})];
+ const record={revision:1,messages:250,memory:{candidates,facts:[],entities:[]}};
+ const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async()=>1000},record);
+ const packet=JSON.parse(p.messages[1].content);
+ assert.equal(p.candidates.length,2);
+ for(const [message,original] of [[1,supporting],[2,old],[240,recent]]){
+  const e=packet.evidence.find(x=>x.message===message);
+  assert.deepEqual(e.original,{text:original,complete:true});
+  assert.equal(p.proofOriginals.get(message),original);
+ }
+ assert.equal(packet.records.some(x=>x.message===1||x.message===2),false);
+ // Force the fitting loop to a smaller batch and ensure the archived original
+ // is still complete in every attempted representation.
+ const seen=[];
+ const split=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async messages=>{const packet=JSON.parse(messages[1].content);seen.push(packet.evidence.find(e=>e.message===2)?.original);return packet.candidates.length>1?200000:1000}},record);
+ assert.equal(split.candidates.length,1);assert.equal(split.remaining,1);
+ assert(seen.every(x=>x?.complete===true&&x.text===old));
+});
