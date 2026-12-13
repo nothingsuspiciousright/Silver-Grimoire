@@ -545,18 +545,18 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
       const fresh=await load();remaining=fresh?.memory?.candidates?.filter(c=>c.recoveryPending===true).length??0;
       if(!remaining){releaseAuditConsent(localStorage,story.id);status.textContent='✧ Recovery · нет доступных источников; карантин сохранён';return}
      }
-     const controller=new AbortController();setStream(controller);const total=remaining;let batches=0,problem='';
+     const controller=new AbortController();setStream(controller);const total=remaining;let batches=0,problem='',cacheInfo='';
      try{
       while(remaining>0&&!controller.signal.aborted&&same()){
        const previous=remaining,expected={...story};status.textContent='✧ Astral Recovery · осталось '+remaining+' из '+total+' · пакет '+(batches+1);
        const v=await evidenceRequest({story:expected.id,revision:expected.revision,auditOnly:true,recoveryOnly:true,context:Number(shared.context.value),maxOutput:Number(shared.maxOutput.value),memoryReasoning:shared.memoryReasoning(),connection});
        if(!same()||currentStory()?.revision!==expected.revision)return;
-       story=await adoptMemoryRevision(expected,v.revision);batches++;
+       story=await adoptMemoryRevision(expected,v.revision);batches++;cacheInfo=v.auditBudget?.preparationCache??cacheInfo;
        const fresh=await load();remaining=fresh?.memory?.candidates?.filter(c=>c.recoveryPending===true).length??previous;
        if(!remaining){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;break}
        if(v.auditStatus!=='partial'||v.auditProgress!==true||remaining>=previous||v.auditInvalidVerdicts?.length||v.auditError){problem=v.auditError||'нет полного корректного прогресса';break}
       }
-      status.textContent='✧ Astral Recovery · обработано '+(total-remaining)+' из '+total+' · запросов '+batches+' · осталось '+remaining+(problem?' · остановлено: '+problem:'')+(controller.signal.aborted?' · остановлено пользователем':'');
+      status.textContent='✧ Astral Recovery · обработано '+(total-remaining)+' из '+total+' · запросов '+batches+' · осталось '+remaining+(cacheInfo?' · источники: '+({'packet-hit':'готовый пакет','archive-hit':'из кеша архива','miss':'собраны'}[cacheInfo]??cacheInfo):'')+(problem?' · остановлено: '+problem:'')+(controller.signal.aborted?' · остановлено пользователем':'');
      }finally{setStream(null)}
     },{singleAudit:true});
     button(auditorPanel,'✦ '+(recoveryPending.length?'Продолжить Astral Recovery · '+recoveryPending.length:'Astral Recovery · проверить весь карантин · '+recoverable.length),recover);
