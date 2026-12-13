@@ -16,7 +16,7 @@ test('explicit RESIDUE item references parse in v3 only; v2 volume warnings rema
  assert.equal(old.records.length,0);assert.equal(old.warnings.length,1);
  const v={id:'v',source:[row._memoryRef],psyche:{schema:2,...old}};
  assert.deepEqual(verifiedVolumePsyche([{v,start:0,end:1}],[row],recapEnvelope).invalidVolumes,[]);
- const fresh=await collectVolumePsyche(v.source,async()=>row,recapEnvelope);assert.equal(fresh.schema,4);assert.equal(fresh.records[0].itemKey,'blue-letter');
+ const fresh=await collectVolumePsyche(v.source,async()=>row,recapEnvelope);assert.equal(fresh.schema,5);assert.equal(fresh.records[0].itemKey,'blue-letter');
  const checked=verifiedVolumePsyche([{v:{...v,psyche:fresh},start:0,end:1}],[row],recapEnvelope);assert.equal(checked.records[0].itemKey,'blue-letter');
  const publicRow={mes:'<ru>story</ru><en>RESIDUE [owner: Ada | known: Ada | item: blue-letter]: The letter recalled winter.</en>'};
  assert.equal(readPsycheAnnotations(publicRow,recapEnvelope(publicRow.mes)).records[0].itemKey,'blue-letter');

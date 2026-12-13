@@ -18,7 +18,7 @@ test('Lacuna parses explicit threads, retains old schema-3 representation and re
  assert.equal(old.records[0].subject,'Ada | thread: letter-sender');assert.equal(old.records[0].threadKey,undefined);
  const v={id:'v',source:[r._memoryRef],psyche:{schema:3,...old}};
  assert.deepEqual(verifiedVolumePsyche([{v,start:0,end:1}],[r],recapEnvelope).invalidVolumes,[]);
- const p=await collectVolumePsyche(v.source,async()=>r,recapEnvelope);assert.equal(p.schema,4);
+ const p=await collectVolumePsyche(v.source,async()=>r,recapEnvelope);assert.equal(p.schema,5);
  assert.equal(verifiedVolumePsyche([{v:{...v,psyche:p},start:0,end:1}],[r],recapEnvelope).records.length,2);
  assert.equal(parse(row('x','z','UNRESOLVED [subject: Ada | thread: invalid key]: Unknown.')).warnings[0].code,'malformed-lacuna-thread');
 });

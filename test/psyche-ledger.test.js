@@ -12,7 +12,7 @@ test('volume apply persists source-bound Psyche metadata even if generated prose
  s=await memoryAction(s,{type:'volume-draft',from:1,to:2},r,read);
  s=await memoryAction(s,{type:'draft-edit',id:s.draft.id,text:'Only ordinary story remained.'},r,read);
  s=await memoryAction(s,{type:'volume-apply',id:s.draft.id},r,read);
- const p=s.volumes[0].psyche;assert.equal(p.schema,4);assert.equal(p.records.length,1);
+ const p=s.volumes[0].psyche;assert.equal(p.schema,5);assert.equal(p.records.length,1);
  assert.equal(p.records[0].kind,'belief');assert.equal(p.records[0].quote,line);assert.deepEqual(p.records[0].source,r[0]);assert.equal(p.records[0].status,'attributed');assert.deepEqual(p.records[0].confirmedKnows,[]);assert.equal(p.records[0].scope,'unknown');assert.equal(s.facts.length,0);
  const restored=JSON.parse(JSON.stringify(s));assert.equal(projectMemory(restored,rows).psyche.attributed,1);
  const edited=[row('a','changed','ordinary recap'),...rows.slice(1)];const result=projectMemory(restored,edited);assert.equal(result.psyche.attributed,0);assert.deepEqual(result.psyche.staleVolumes,[s.volumes[0].id]);
