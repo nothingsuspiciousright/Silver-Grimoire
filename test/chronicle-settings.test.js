@@ -142,3 +142,10 @@ test('Psyche preferences default on and shared choices persist across chats with
  assert.deepEqual(effective.volumes,memory.volumes);assert.deepEqual(effective.facts,memory.facts);
  assert.equal(effectiveChronicle({...memory,mode:'palimpest'},saved).psycheEnabled,undefined);
 });
+
+import {validateChronicleSettings} from '../lib/chronicle-settings.js';
+test('ordinary epochs default to automatic application while explicit opt-out survives',()=>{
+ assert.equal(validateChronicleSettings(settings).autoApplyEpochs,true);
+ assert.equal(validateChronicleSettings({...settings,autoApplyEpochs:false}).autoApplyEpochs,false);
+ assert.equal(validateChronicleSettings({...settings,autoApplyEpochs:true}).autoApplyEpochs,true);
+});
