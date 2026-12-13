@@ -1,0 +1,40 @@
+# ✧ Eternal Memory · PSYCHE
+*The Things Left Unspoken — Ink remembers what words leave unspoken.*
+
+Status: design and acceptance contract. Runtime implementation is not implied.
+Target: experiment/silly-streaming. Compatible with München · 1921, Sola-Kindling Irony, and ordinary presets.
+
+## Architecture and invariants
+Extend Chronicle, Genesis, Anima, Veil, Evidence Chain, Astral Auditor and existing revision-bound indexes. Do not create a competing chronicle.
+- No additional provider calls per ordinary RP turn; parse explicit deltas locally and batch semantic verification with existing auxiliary jobs and paid-call guards.
+- No routine manual candidate approval. Quarantine unsupported/conflicting assertions, preserve the original source.
+- Preserve old archives, exports, raw story rows, selected variants, branch boundaries and evidence hashes. No mandatory regeneration. Optional backfill is incremental, reversible, source-verified and explicitly initiated.
+- Shared configurable memory budget and protected tail; diagnose overflow instead of silent clipping. Canon, provenance and knowledge protection always active.
+- No compulsory degradation, recovery, romance, motif recurrence or revelation. Never assign unexpressed player-character interiority.
+- Opening mobile header = opening scene; transitions = changes; standalone lower poses = final physical state; English recap = chronological turn record.
+
+## I · The Inner World (Mnemosyne, Interiora, Parallax)
+Read eligible raw selected assistant rows before prompt/display transformations. Recognize annotations only in the recognized English recap, not arbitrary story text, quoted imitations or user text. Support U+2800 while keeping exact raw evidence. Inspect the released preset and fixtures before freezing versioned syntax. Accept PRIVATE, BELIEF, UNRESOLVED, RESIDUE, UPDATE and supported HIDDEN wrappers. Malformed annotations generate diagnostics, never destroy recap content.
+Normalize into atomic typed records: application-assigned stable ID, owner/entity, kind, assertion, exact source quote, row/variant/hash, timeline/scope, audience, evidence mode, lifecycle and source order. Do not trust model-supplied IDs or source metadata.
+Separate observation, reported claim, subjective belief, private feeling, suppressed impulse, intention, action and persistent state. A recap annotation is an attributed narrator declaration; distinguish recap-only evidence from body evidence. Do not infer hidden motives from gestures or guesses. Distinguish unestablished motives from established secret ones.
+Integrate durable changes into existing Anima slots and historical evidence into Genesis. Preserve historical records; update only with explicit later evidence. One feeling does not define a person permanently. Neither repetition nor absence proves escalation or recovery. Never merge same-name characters.
+Replay/invalidate after edits, Continue, swipe selection, deletion, undo/redo, import and branching. Latest complete active variant replaces obsolete partial version; no duplicate or cross-branch state.
+
+## II · The Things Left Unspoken (Palimpsest, Lacuna)
+Store owner-specific, evidence-backed associations with objects, phrases, gestures, places, sensations, weather, rituals, music. Same motif may have different meanings for different people; ordinary snow may remain ordinary snow. Preserve dated changes and link to existing entities. Distinguish literary Palimpsest from existing Palimpest archive mode in schema.
+Preserve unresolved questions separately from established but restricted facts. Never invent answers or force a revelation. State only the last verified psychological status if present state is unknown.
+Preserve attribution, scope and permissions through Chronicle, epoch/capsule compression, archive recall and export/import. No automatic forgetting, emotional reset, compulsory deterioration or healing.
+
+## III · Resonance
+Use bounded, owner/branch-aware retrieval using actual active context, participants, causal relevance and established associations; single keyword matches are insufficient. Separate mandatory verified state from optional historical associations. Deduplicate against recent history and Anima. Do not force callbacks, confessions or flashbacks. Narrator access is never automatic NPC knowledge; prompt marking cannot guarantee model compliance.
+Extend existing Astral Auditor to detect belief-to-fact, intent-to-action, transient-to-trait, fabricated motives, false resolution/escalation, audience leakage, stale evidence and branch mismatch. Local validation checks grammar, scope, exact source and deduplication; semantic checking reuses configured auxiliary auditing. Exact quotes alone do not prove an interpretation.
+
+## IV · Munich Benchmark
+Additive migration, revision-bound atomic publication, explicit rollback for schema changes. Simple default UI: psychological continuity, emotional motifs, psychological resonance. Protection always active; advanced diagnostics collapsed. Existing shared/global settings reused where possible.
+Report accepted/quarantined/stale records, token cost, retrieval precision and runtime, with no claims of billing accuracy. Test malformed annotations, missing recap, U+2800, false quotes, same-name characters, hidden facts, false beliefs, ambiguous motives, explicit correction, ephemeral emotion, distinct owners, chronology, swipe/Continue/edit/delete/fork/undo, repeated compression and old exports.
+Use synthetic long-history fixture München, 1921: a lost friend, two cups, a first snowfall, a mistaken interpretation of a smile, independent NPC intentions. Assert source fidelity, knowledge isolation, selective recall after 1k+ messages, absence of forced recurrence and parity of incremental/full replay. Test actual model behavior separately from deterministic compiler tests. No real-device or provider claims without measurement.
+
+## Literary companion · München 1921
+Dense psychological prose, with selective silence — not a sparse screenplay or constant ominous decoration. Narrative pressure lives between visible actions: private associations, incomplete reasoning, free indirect discourse, denial, conflicting desires, small memories and the gap between self-image and conduct. Let the narrator explore interiority when earned, without explaining every gesture or diagnosing everyone. A short isolated sentence works against sustained, flowing, psychologically textured passages; it must not become the default rhythm. Concrete light, weather, material texture and ordinary life counterpoint rather than dictate the psyche. Natural humor and sincere relief remain possible. No fixed melancholy, compulsive jealousy, mandatory tragedy, automatic romance or compulsory motif.
+Example: a person living alone pours two cups by habit; remembers disliking the chipped second cup; wonders whether it is cold where the absent person went; dismisses the thought as absurd, yet fills the second cup and finds unexpected relief. The emotional pressure resides in the contradiction, not a string of camera shots or an explanation of grief.
+Keep the new narrative modules separate from the memory contract. Do not change unrelated preset modules or output formatting merely to adjust literary voice.
