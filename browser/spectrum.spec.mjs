@@ -184,10 +184,10 @@ test('legacy letter marker plus regex HTML never disables Celestial Whisper afte
 test('prompt library supports reversible removal, restore, rename and confirmed empty-block cleanup',async({page})=>{
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Library-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Main',role:'system',content:'Main'},{identifier:'extra',name:'Extra',role:'system',content:'Extra'}]}))});
- await expect(page.locator('.spectrum-block')).toHaveCount(2);
+ await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.grimoire-title')).toHaveText('✧ SILVER GRIMOIRE ✧');expect(await page.locator('.grimoire-toolbar').evaluate(n=>!!(n.compareDocumentPosition(document.querySelector('.silver-grimoire'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
  await page.getByRole('button',{name:'Переименовать пресет'}).click();await expect(page.getByLabel('Название пресета')).toBeFocused();await page.getByLabel('Название пресета').fill('Restorable-'+randomUUID());
- await page.getByRole('button',{name:'Убрать из списка: Extra'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(0);
- await page.locator('.prompt-library > summary').click();await page.locator('.prompt-library-row').filter({hasText:'Extra'}).getByRole('button',{name:'Вернуть',exact:true}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(1);
+ await page.getByRole('button',{name:'Редактировать: Extra'}).click();await page.getByRole('button',{name:'Убрать из списка: Extra'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(0);
+ const library=page.getByLabel('Библиотека блоков',{exact:true});await expect(library.locator('option[value="extra"]')).toHaveCount(1);await library.selectOption('extra');await page.getByRole('button',{name:'Добавить выбранный блок'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(1);
  await page.getByRole('button',{name:'Добавить блок',exact:true}).click();await page.getByRole('button',{name:'Добавить блок',exact:true}).click();
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить пустые новые блоки (2)',exact:true}).click();
  await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');
