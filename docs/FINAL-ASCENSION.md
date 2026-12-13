@@ -8,9 +8,14 @@
 - Owner confirms continuous real Android use; this is practical smoke evidence, not a measured long-chat benchmark.
 - Provider cache stability: explicitly deferred by owner; telemetry remains available, no forced paid requests or inferred cache hits.
 
+## Regression Clearance checkpoint
+- Commit 10bf573, run 49152159034: upstream and deployment passed again. Full regression 1004 passed / 35 skipped / 0 failed; original macro suite 180/180; original CST parser 3/3. Browser 394 passed / 4 failed across 398 checks; separate Ascension 2/2 passed.
+- The remaining failures are confined to Console Trace tests: the Observatory locator matched both the context counter and the navigation button, and the mobile test attempted to click a hidden Horizon shortcut. Target the visible Astral Orbit action explicitly. No application behavior is changed by these fixes; fresh CI must confirm them.
+- FA02 automated acceptance evidence: pinned router install/verification, module graph audit, tokenizer-pack installation, original macro suite, protocol-specific wire fixtures, saved revision recovery, and both original Custom Ascension scenarios passed in the above run. Live provider parity is not established by fixtures.
+
 ## Closure queue
 - [ ] FA01 Browser: reconcile changed UI contracts, restore the three daily Chronicle toggles, include all recently added regression files; rerun full suite and inspect any remaining failures.
-- [ ] FA02 Runtime: verify current pinned provider transport, macro and tokenizer gates, exact wire fixture comparisons and saved revision recovery. Do not equate fixtures with every real provider or full ST parity.
+- [x] FA02 Runtime (automated acceptance, run 49152159034): pinned transport, macros, tokenizer gates, wire fixtures and saved revision recovery passed. Reconfirm on the release candidate; live provider parity remains separate.
 - [ ] FA03 Memory: validate autosave, interrupted/resumed generation, swipe replacements and archive/evidence lifecycle on normal RP usage. Preserve source and hidden knowledge; no new architecture.
 - [ ] FA04 Literary: local compilation passed; real model benchmark only with explicit owner-approved budget/provider and synthetic nonprivate fixtures. No paid tests in this acceptance patch.
 - [ ] FA05 Android: routine real-device use confirmed; collect remaining reproducible bugs and measured long-chat performance where feasible. Do not require artificial repeat of normal smoke.

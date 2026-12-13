@@ -262,9 +262,9 @@ test('Gentle Fortune keeps the same unopened envelope through reload and archive
 
 
 test('Console Trace belongs to Observatory rather than connection profiles',async({page})=>{
- await page.goto('/');await page.locator('.horizon-nav [data-panel="providers"]').click();
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="providers"]').click();
  await expect(page.locator('.connection-diagnostics')).toHaveCount(0);await expect(page.getByRole('checkbox',{name:/Console Trace/})).toHaveCount(0);
- await page.locator('#panel-close').click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="observatory"]').click();
+ await page.locator('#panel-close').click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
  await expect(page.getByLabel('Enable Console Trace',{exact:true})).toBeVisible();await expect(page.getByLabel('Enable Console Trace',{exact:true})).not.toBeChecked();
 });
 
