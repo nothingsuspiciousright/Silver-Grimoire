@@ -227,7 +227,11 @@ test('Celestial Simplicity exposes only three daily memory switches and keeps ad
  await expect(drawer).not.toHaveAttribute('open','');
  const budget=memory.getByLabel('Memory budget · базовый (estimated)',{exact:true});
  await expect(budget).toBeHidden();
+ const psyche=memory.getByRole('checkbox',{name:'✧ Psyche · психологическая память',exact:true});
+ await expect(psyche).toBeHidden();
  await drawer.locator(':scope > summary').click();
+ await drawer.getByText('✧ Psyche · психологическая память',{exact:true}).first().click();
+ await expect(psyche).toBeVisible();await expect(psyche).toBeChecked();
  await drawer.getByText('✧ Memory Foundation',{exact:true}).click();
  await expect(budget).toBeVisible();
  await expect(memory.getByRole('button',{name:'Применить профиль 100k / 20k памяти',exact:true})).toBeVisible();

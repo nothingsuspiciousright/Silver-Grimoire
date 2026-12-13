@@ -14,6 +14,7 @@
     "benchmark:browser": "playwright test benchmark.spec.mjs",
     "linguistic:install": "node scripts/install-linguistic.mjs",
     "memory:benchmark": "node scripts/benchmark-memory.mjs",
+    "psyche:benchmark": "node scripts/benchmark-munich.mjs",
     "linguistic:benchmark": "node scripts/benchmark-linguistic.mjs",
     "linguistic:vendor": "node scripts/vendor-linguistic.mjs",
     "linguistic:verify-bundle": "node scripts/vendor-linguistic.mjs --verify --required",
