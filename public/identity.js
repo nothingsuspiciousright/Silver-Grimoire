@@ -1,6 +1,7 @@
 import {createIdentityAutosave,createChatLoreAutosave,createPersonaBindingAutosave} from './identity-autosave.js';
 import {renderDefinitionMarkdown} from './manuscript.js';
 import {mountLoreEditor} from './lore-editor.js';
+import {mountLoreSettings} from './lore-settings.js';
 import {currentStory,bindStory,renameUserHistory,createCharacterStory,ASSISTANT_SCOPE,mountCharacterChats,openStory,openLatestCharacterStory,characterStoriesPage,emptyCharacterStory} from './narrative.js';
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
@@ -111,6 +112,7 @@ export function mountIdentity(parent,mode,options={}){
    const filters=el('div','character-filters panel-card');filters.hidden=!filtersOpen;const sortButton=charIcon('Сортировка и фильтры',['M4 5h16M4 10h11M4 15h6M18 10v10m-3-3 3 3 3-3'],()=>{filtersOpen=!filtersOpen;filters.hidden=!filtersOpen;sortButton.setAttribute('aria-expanded',String(filtersOpen))});sortButton.setAttribute('aria-expanded',String(filtersOpen));createActions.append(sortButton);const order=select(filters,'Сортировка персонажей',sortOptions,characterSort),filter=select(filters,'Фильтр персонажей',[['all','Все персонажи'],['favorite','Только избранные'],['empty','Без чатов']],characterFilter),query=field(filters,'Поиск по имени',characterQuery);query.type='search';order.onchange=()=>{characterSort=order.value;rememberSort();paintCharacters()};filter.onchange=()=>{characterFilter=filter.value;rememberSort();paintCharacters()};query.oninput=()=>{characterQuery=query.value;paintCharacters()};createActions.after(filters);
   }
   if(mode==='lore'){
+   if(!trash)mountLoreSettings(body,currentStory());
    createActions.append(button('＋ Лорбук',()=>editor({kind:'lorebook',name:'Новый лорбук',payload:{entries:{}}})));body.append(createActions);
    fileInput(body,'Импорт лорбука JSON','.json,application/json',guard(async([f])=>{if(f.size>8*1024*1024)throw Error('Файл слишком большой');await api('',{kind:'lorebook',name:f.name.replace(/\.json$/i,''),payload:JSON.parse(await f.text())});await refresh()}));
   }

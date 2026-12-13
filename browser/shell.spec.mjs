@@ -266,8 +266,8 @@ test('Gentle Fortune keeps the same unopened envelope through reload and archive
 test('literary and console diagnostics stay collapsed in connection profiles',async({page})=>{
  await page.goto('/');await page.locator('.horizon-nav [data-panel="providers"]').click();
  const drawer=page.locator('.connection-diagnostics');await expect(drawer).toBeVisible();await expect(drawer).not.toHaveAttribute('open','');
- await expect(drawer.getByRole('button',{name:/Literary Benchmark/})).toBeHidden();
- await drawer.locator(':scope > summary').click();await expect(drawer.getByRole('button',{name:/Literary Benchmark/})).toBeVisible();
+ await expect(page.getByRole('button',{name:/Literary Benchmark/})).toHaveCount(0);
+ await drawer.locator(':scope > summary').click();
  await expect(drawer.getByRole('checkbox',{name:/Console Trace/})).toBeVisible();
 });
 

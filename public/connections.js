@@ -40,24 +40,7 @@ export function mountConnections(parent,story){
   function updateActive(){const a=selectedConnection(story?.id);activeLabel.textContent='Активный профиль: '+(a?.name??'ручной режим')+(a&&!a.keyless?' · ключ из профиля':'');}
   global.onchange=async()=>{const id=global.value;global.disabled=true;pick.disabled=true;try{await flushIdentityEdits();persist({...state,selected:id||null,lastEdited:id||state.lastEdited});render(id||'')}catch(e){global.value=state.selected??'';say(e.message)}finally{global.disabled=false;pick.disabled=false}};
   updateActive();body.append(activeLabel);
-  const literaryStatus=el('p','panel-note'),literary=button('✧ Literary Benchmark · текущий профиль',async()=>{
-   const p=selectedConnection(story?.id);
-   if(!p){say('Выбери сохранённый профиль подключения.');return}
-   if(!confirm('Запустить до 20 платных запросов через '+p.name+' ('+p.model+')? High · 48k max output. Истории не изменяются.'))return;
-   literary.disabled=true;stopLiterary.hidden=false;const controller=new AbortController();stopLiterary.onclick=()=>controller.abort();
-   literaryStatus.textContent='Подготовка испытания…';
-   try{
-    const response=await fetch('/api/observatory/literary-benchmark',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({confirmLiterary:true,connection:{...p,key:''}}),signal:controller.signal});
-    if(!response.ok)throw Error((await response.json()).error||'Испытание недоступно');
-    if(!response.body)throw Error('Нет потока результатов');
-    const reader=response.body.getReader(),decoder=new TextDecoder();let pending='',done=false;
-    try{for(;;){const part=await reader.read();if(part.done)break;pending+=decoder.decode(part.value,{stream:true});let i;while((i=pending.indexOf('\n'))>=0){const line=pending.slice(0,i);pending=pending.slice(i+1);if(!line.trim())continue;const v=JSON.parse(line);if(v.type==='progress')literaryStatus.textContent='Literary Benchmark · '+v.attempted+'/'+v.total+' · '+v.label;else if(v.type==='done'){done=true;literaryStatus.textContent='Готово · '+v.attempted+' запросов · '+(v.downloads?.reportPath?'Downloads: '+v.downloads.reportPath.split('/').at(-1)+(v.downloads.reviewPath?' + review.json':''):v.dir);}else if(v.type==='error')throw Error(v.message);}}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
-    if(!done)throw Error('Поток завершился без подтверждения. Проверь локальный отчёт.');
-   }catch(e){literaryStatus.textContent=controller.signal.aborted?'Остановлено. Частичный отчёт сохранён; повторов нет.':e.message;}
-   finally{literary.disabled=false;stopLiterary.hidden=true;}
-  });
-  const stopLiterary=button('Остановить испытание',()=>{});stopLiterary.hidden=true;
-  literaryStatus.setAttribute('role','status');const diagnostics=el('details','panel-card connection-diagnostics');diagnostics.append(el('summary','','Диагностика и испытания'),literary,stopLiterary,literaryStatus);
+  const diagnostics=el('details','panel-card connection-diagnostics');diagnostics.append(el('summary','','Диагностика'));
    const safetyPanel=el('details','connection-help panel-card');safetyPanel.append(el('summary','','Gemini · Safety Settings'),el('p','panel-note','Общие пороги для всех native Gemini-подключений, включая новые модели и вспомогательные запросы. Встроенные ограничения Google остаются активными.'));body.append(safetyPanel);
    const safetyLabels=['Block most · Low and above','Block some · Medium and above','Block few · High only','Off'];
    const safetyInputs=geminiSafetySettings(state.geminiSafety).map(({category,threshold})=>[category,select(safetyPanel,category.replace('HARM_CATEGORY_','').replaceAll('_',' '),geminiSafetyThresholds.map((t,i)=>[t,safetyLabels[i]]),threshold)]);

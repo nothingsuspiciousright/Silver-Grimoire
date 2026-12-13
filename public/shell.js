@@ -160,12 +160,12 @@ function show(id,remember=true,diagnostic=null){
  if(id==='chatLore')mountIdentity(content,'lore',{chatOnly:true});
  if(['character','persona','gallery','lore'].includes(id))mountIdentity(content,id,id==='character'?{...(diagnostic??{}),selectedCharacterId:currentStory()?.identity?.character??selectedCharacter?.id??null}:{});
  if(id==='characterChats'){if(diagnostic?.characterId===ASSISTANT_SCOPE){$('panel-title').textContent='Чаты Assistant';$('panel-title').title='Чаты Assistant';content.append(button('‹ Профиль Assistant',()=>show('character',false,{characterId:ASSISTANT_SCOPE})))}mountCharacterChats(content,diagnostic?.characterId,()=>panel.close())}
- if(id==='regex'){ready.push(mountRegexStudio(content,diagnostic),mountVariables(content));mountQuickReplies(content,currentStory)}
+ if(id==='regex'){ready.push(mountRegexStudio(content,diagnostic));const drawer=el('details','panel-card');drawer.append(el('summary','','Переменные и автоматизация'));content.append(drawer);ready.push(mountVariables(drawer));mountQuickReplies(drawer,currentStory)}
  if(id==='prompt')ready.push(mountSpectrum(content));
  if(id==='memory'||id==='palimpest')mountMemory(content,id);
  if(id==='summary')mountSummary(content,()=>show('providers',false),()=>show('palimpest',false));
  if(id==='providers')ready.push(mountConnections(content,currentStory()));
- if(id==='observatory'){ready.push(mountObservatory(content,currentStory()));realCard('Reader diagnostics','Локальный отчёт без текста истории.','Скачать отчёт',()=>$('report').click());const d=window.starlightReaderDiagnostics?.();if(d){const card=el('div','panel-card');card.append(el('h3','','Локальный читатель'),el('p','',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));content.append(card)}}
+ if(id==='observatory'){ready.push(mountObservatory(content,currentStory()));const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
  if(id==='migration')ready.push(mountMigration(content));
  if(id==='backup'){mountSettingsCheckpoint(content,{currentStory,saveSpectrum,saveMemory,flushIdentityEdits});mountBackups(content,()=>show('migration',false))}
  if(id==='recovery')mountRecoveryVault(content,()=>panel.close());
@@ -184,7 +184,7 @@ function show(id,remember=true,diagnostic=null){
  input.oninput=()=>{const n=input.valueAsNumber;if(input.value!==''&&Number.isSafeInteger(n)&&n>=0){const ok=setRecentMessageLimit(n);hint.textContent=ok?'0 — все сообщения':'Не удалось сохранить настройку'}};
  input.onblur=()=>{input.value=String(recentMessageLimit())};
  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();input.blur()}};
- mountUpdater(content);mountLinguisticInstall(content)
+ mountUpdater(content);mountLinguisticInstall(content,{compact:true})
  }
  }
  if(opening)panel.showModal();content.scrollTop=previousScroll;
