@@ -130,3 +130,20 @@ test('recovery privacy repair binds original quote and retains earlier evidence 
  ]},refs,localRead);
  assert.equal(s.facts.length,2);const secret=s.facts.find(c=>c.id===a.id);assert.equal(secret.source.id,'two');assert.equal(secret.support[0].source.id,'one');assert.equal(secret.knows.length,2);assert.equal(s.facts.find(c=>c.id===b.id).hidden,true);
 });
+
+
+test('compact covered disposition resolves same-source public duplicate without generating historical fields',async()=>{
+ const s={...emptyMemory(),mode:'chronicle'};
+ const item=text=>({kind:'anima',message:2,quote:'The lantern was lit.',text,category:'object',scope:'current',slot:'object:lantern'});
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[item('The lantern is lit')]},refs,read);
+ const a=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a,'approve'),privacy:'public'}]},refs,read);
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[item('The lantern was lit')]},refs,read);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(c=>audit(c))},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ const c=s.candidates[0],old=s.facts[0],before=structuredClone(s.facts);
+ const v={id:c.id,fingerprint:auditFingerprint(c),decision:'covered',coveredBy:old.id,coveredFingerprint:auditFingerprint(old),proof:{message:2,quote:'The lantern was lit.'},reason:'Equivalent state'};
+ await evidenceAction(s,{type:'evidence-audit',items:[{...v,proof:{message:2,quote:'Fabricated proof'}}]},refs,read);
+ assert.equal(s.candidates.length,1);assert.equal(s.evidenceReport.results[0].status,'error');
+ await evidenceAction(s,{type:'evidence-audit',items:[v]},refs,read);
+ assert.deepEqual(s.facts,before);assert.equal(s.candidates.length,0);assert.equal(s.evidenceReport.results[0].status,'consolidated');
+});

@@ -600,3 +600,10 @@ test('recovery retry reuses exact prepared packet and subsequent revisions reuse
  const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:30000,maxOutput:1000},{method:'fixture',measure:async m=>JSON.stringify(m).length},{revision:1,messages:100,memory:{candidates:[c],facts:[],entities:[]}});
  assert.equal(p.candidates.length,1);assert.deepEqual(p.omitted,[[2,100]]);assert(!p.messages[1].content.includes('UNRELATED'));assert.equal(JSON.parse(p.messages[1].content).evidence[0].original.text,'Ada wore a blue coat.');
  });
+
+
+test('covered verdict is compact and rejects missing proofs or unrelated revision fields',()=>{
+ const a={id:'a',decision:'covered',coveredBy:'old',reason:'Equivalent assertion',proof:{message:2,quote:'The lantern was lit.'}};
+ const parse=v=>parseAuditResponse(JSON.stringify({decisions:[v]}),['a']);
+ assert.deepEqual(parse(a),[a]);assert.throws(()=>parse({...a,proof:null}));assert.throws(()=>parse({...a,privacy:'public'}));
+});
