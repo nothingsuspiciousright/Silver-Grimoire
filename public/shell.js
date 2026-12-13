@@ -167,6 +167,12 @@ function backPanel(){
  const prior=panelTrail.pop();if(!prior){panel.close();return}
  returningPanel=true;try{show(prior.id,false,prior.diagnostic);const ticket=panelEpoch;requestAnimationFrame(()=>{if(!panel.open||ticket!==panelEpoch)return;content.dataset.velvetScroll=String(prior.scroll);restorePanelPosition(content);setTimeout(()=>{if(ticket===panelEpoch&&!content.dataset.panelPending)delete content.dataset.velvetScroll},2500)})}finally{returningPanel=false}
 }
+function showPanelError(id,diagnostic){
+ const editing=content.querySelector('.identity-view,.spectrum-view,.regex-studio');editing?.starlightCleanup?.();
+ delete content.dataset.panelPending;content.removeAttribute('aria-busy');
+ const error=el('section','panel-card panel-mount-error'),message=el('p','panel-note','Не удалось загрузить раздел.');message.setAttribute('role','alert');
+ error.append(message,button('Повторить загрузку',()=>show(id,false,diagnostic)));content.replaceChildren(error);
+}
 function show(id,remember=true,diagnostic=null){
  if(id==='memory'||id==='palimpest')stopBackgroundChronicle();
  const editing=content.querySelector('.identity-view,.spectrum-view,.regex-studio');if(editing?.starlightDirty?.()){void editing.starlightFlush().then(()=>{if(editing.isConnected)show(id,remember,diagnostic)}).catch(()=>{});return}
@@ -176,7 +182,7 @@ function show(id,remember=true,diagnostic=null){
  delete content.dataset.velvetScroll;delete content.dataset.panelPending;content.removeAttribute('aria-busy');content.replaceChildren();panel.dataset.section=id;$('panel-kicker').textContent=id==='appearance'?'APPEARANCE STUDIO':'STARLIGHT CONSTELLATIONS';$('panel-title').textContent=id==='appearance'?'Appearance Studio':catalog[id];$('panel-title').title=$('panel-title').textContent;
  const staged=['regex','prompt','observatory','providers','migration'].includes(id);const ready=[];let placeholder=null;const stage=fn=>{try{ready.push(Promise.resolve(fn()))}catch(error){ready.push(Promise.reject(error))}};
  if(staged){content.dataset.panelPending='true';content.setAttribute('aria-busy','true');placeholder=el('p','panel-note panel-loading-label','Загрузка…');placeholder.setAttribute('role','status');content.append(placeholder)}
- if(id==='appearance')appearance();else{
+ try{if(id==='appearance')appearance();else{
  
  if(id==='chatLore')mountIdentity(content,'lore',{chatOnly:true});
  if(['character','persona','gallery','lore'].includes(id))mountIdentity(content,id,id==='character'?{...(diagnostic??{}),selectedCharacterId:currentStory()?.identity?.character??selectedCharacter?.id??null}:{});
@@ -207,9 +213,9 @@ function show(id,remember=true,diagnostic=null){
  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();input.blur()}};
  mountUpdater(content);mountLinguisticInstall(content,{compact:true})
  }
- }
+ }}catch(error){console.error('Starlight panel mount:',id,error);showPanelError(id,diagnostic);if(opening)panel.showModal();$('panel-title').focus({preventScroll:true});return}
  if(opening)panel.showModal();content.scrollTop=previousScroll;
- if(staged){const ticket=panelEpoch;Promise.allSettled(ready).then(results=>{if(ticket!==panelEpoch||!panel.open||panel.dataset.section!==id)return;placeholder?.remove();delete content.dataset.panelPending;content.removeAttribute('aria-busy');if(results.some(r=>r.status==='rejected')){const error=el('section','panel-card');const message=el('p','panel-note','Не удалось загрузить раздел.');message.setAttribute('role','alert');error.append(message,button('Повторить загрузку',()=>show(id,false,diagnostic)));content.replaceChildren(error);return}if(!restorePanelPosition(content))content.scrollTop=previousScroll;const target=id==='regex'?content.querySelector('.regex-diagnostic-target'):null;if(diagnostic?.length&&target)target.scrollIntoView({block:'center',behavior:'instant'})})}
+ if(staged){const ticket=panelEpoch;Promise.allSettled(ready).then(results=>{if(ticket!==panelEpoch||!panel.open||panel.dataset.section!==id)return;placeholder?.remove();delete content.dataset.panelPending;content.removeAttribute('aria-busy');if(results.some(r=>r.status==='rejected')){for(const result of results)if(result.status==='rejected')console.error('Starlight panel mount:',id,result.reason);showPanelError(id,diagnostic);return}if(!restorePanelPosition(content))content.scrollTop=previousScroll;const target=id==='regex'?content.querySelector('.regex-diagnostic-target'):null;if(diagnostic?.length&&target)target.scrollIntoView({block:'center',behavior:'instant'})})}
  if(switching||opening){$('panel-title').focus({preventScroll:true});if(!['character','persona','gallery','lore','memory','palimpest','summary','regex','observatory','characterChats','luminance','prompt','providers','migration'].includes(id)&&document.body.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&typeof content.animate==='function'){const a=content.animate([{opacity:.64},{opacity:1}],{duration:180,easing:'cubic-bezier(.18,.78,.28,1)'});panelMotion=a;a.onfinish=()=>{if(panelMotion===a)panelMotion=null}}}
 }
 for(const event of ['pointerdown','wheel','touchstart','keydown'])content.addEventListener(event,()=>{delete content.dataset.velvetScroll},{passive:true});

@@ -1909,3 +1909,12 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
 .portrait-crop-controls{display:grid;gap:4px}.portrait-crop-controls .library-field{margin:0}.portrait-crop-controls input{width:100%;accent-color:var(--accent)}
 .portrait-crop-body .library-bar{display:flex;flex-wrap:wrap;gap:5px}.portrait-crop-body .library-bar button{flex:1 1 auto;min-height:38px}
 body[data-incognito="on"] .portrait-crop-preview{filter:grayscale(100%) blur(22px) brightness(.45) contrast(1.15)}
+
+/* Compact, consistent controls without stacked mobile toggle rows. */
+#panel .atmosphere-settings .atmosphere-toggle{display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:10px;min-height:36px;margin:0;white-space:normal}
+#panel .atmosphere-settings .atmosphere-toggle input{flex:none;margin:0 0 0 auto}
+#panel .atmosphere-settings .atmosphere-volume{display:grid;gap:4px;margin:0}
+#panel .atmosphere-volume-caption{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#panel .atmosphere-settings .atmosphere-volume input[type=range]{width:100%;max-width:100%;margin:0}
+#panel .atmosphere-settings :is(.chime-preview-status,.atmosphere-save-status):empty{display:none}
+#panel .atmosphere-settings .chime-description{margin:0 0 4px}
