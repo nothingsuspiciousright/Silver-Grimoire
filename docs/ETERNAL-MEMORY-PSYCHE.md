@@ -42,3 +42,7 @@ Keep the new narrative modules separate from the memory contract. Do not change 
 ## Homeostasis · recall economy
 
 Compact common instructions with type-specific safeguards only when a selected record needs them. Repeated, exactly equivalent unkeyed declarations can share one optional recall representative; owner, subject, scope, disclosure, audience, association and kind must agree. Preserve all original observations and never infer a continuous state. Keyed arcs and threads keep their independent chronological semantics. No fuzzy semantic deletion. Diagnostics distinguish repeated observations, repeated arcs and budget deferrals. Psychological continuity is selective; no required annotation quota.
+
+## Integrity · The Unbroken Thread
+
+Native revision tests cover reload, clone, prefix fork, edit, undo/redo and historical Continue. The whole stored row hash is authoritative: changing a swipe or extending a row invalidates the old volume source; even choosing old text again does not silently certify a changed row hash. Undo restores the actual source revision. Legacy import reconstructs annotations from verified active recaps, not imported claims; reports annotation/warning counts, does not activate imported memory. Stale volumes remain recoverable but are excluded from Psyche recall until exact source validation or explicit archive rebuilding.

@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createLibrary} from '../lib/library-store.js';
+import {createNarrative} from '../lib/narrative-store.js';
+import {emptyMemory,projectMemory,recapEnvelope} from '../lib/memory-core.js';
+import {legacyFingerprint,restoreLegacyMemoryState} from '../lib/migration-memory.js';
+const note='INTERIOR [RESIDUE | owner: Ada | known: Ada]: The letter recalled winter.';
+const later='HIDDEN [BELIEF | owner: Ada | known: Ada]: Suspected the courier concealed a receipt.';
+const storyText=line=>'<ru>Original scene.</ru><en><details closed><summary>recap</summary>\n'+line+'\n</details></en>';
+const measure=s=>Math.ceil(s.length/3);
+const recall=p=>p.blocks.find(b=>b.source==='memory:psyche')?.content??'';
+async function fixture(t){
+ const root=await mkdtemp(join(tmpdir(),'starlight-psyche-integrity-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ let n=createNarrative(root,createLibrary(root)),v=await n.create({title:'Integrity',text:storyText(note)});
+ const mutate=async body=>{v=await n.mutate(v.id,{revision:v.revision,...body});return v};
+ const act=action=>mutate({op:'memory',action});
+ const rows=async id=>{const a=[];for await(const r of n.contextRows(id??v.id))a.push(r);return a};
+ const project=async(id=v.id,q='Ada letter winter')=>projectMemory((await n.memory(id)).memory,await rows(id),'',q,null,measure);
+ await mutate({op:'append',text:'An intermediate scene.'});
+ await mutate({op:'append',text:storyText(later)});
+ await mutate({op:'append',text:'Protected tail.'});
+ await act({type:'settings',mode:'chronicle',recent:1,budget:16000});
+ for(const i of [1,3]){
+  await act({type:'volume-draft',from:i,to:i});
+  const d=(await n.memory(v.id)).memory.draft;
+  await act({type:'draft-edit',id:d.id,text:'Archived ordinary events.'});
+  await act({type:'volume-apply',id:d.id});
+ }
+ return {get n(){return n},get v(){return v},mutate,act,rows,project,restart(){n=createNarrative(root,createLibrary(root))}};
+}
+test('Integrity: real revisions, reload, clone, fork, edit, undo and redo preserve source permissions',async t=>{
+ const f=await fixture(t),id=f.v.id,snap=await f.n.snapshot(id);
+ const before=(await f.n.memory(id)).memory.volumes;
+ assert.equal(before.length,2);assert.equal((await f.project()).psyche.attributed,2);
+ assert.match(recall(await f.project()),/The letter recalled winter/);
+ f.restart();assert.deepEqual((await f.n.memory(id)).memory.volumes,before);
+ const clone=await f.n.mutate(id,{revision:f.v.revision,op:'clone'});
+ assert.deepEqual((await f.n.memory(clone.id)).memory.volumes,before);
+ const fork=await f.n.mutate(id,{revision:f.v.revision,op:'branch',message:snap.rowIds[1]});
+ const forkMemory=(await f.n.memory(fork.id)).memory;
+ assert.equal(forkMemory.volumes.length,1);
+ assert.equal((await f.project(fork.id)).psyche.attributed,1);
+ assert.doesNotMatch(recall(await f.project(fork.id,'Ada courier receipt')),/concealed a receipt/);
+ await f.mutate({op:'edit',message:snap.rowIds[0],text:'Replacement without annotation.'});
+ const edited=await f.project();
+ assert.equal(edited.psyche.attributed,1);assert.ok(edited.psyche.staleVolumes.includes(before[0].id));
+ assert.doesNotMatch(recall(edited),/The letter recalled winter/);
+ await f.mutate({op:'undo'});
+ assert.match(recall(await f.project()),/The letter recalled winter/);
+ await f.mutate({op:'redo'});
+ assert.doesNotMatch(recall(await f.project()),/The letter recalled winter/);
+ assert.deepEqual((await f.n.memory(clone.id)).memory.volumes,before);
+});
+test('Integrity: historical Continue creates a new source; old Psyche is never silently recertified',async t=>{
+ const f=await fixture(t),id=f.v.id,snap=await f.n.snapshot(id);
+ const before=(await f.n.memory(id)).memory.volumes;
+ const updated=await f.n.commitGeneration(id,{revision:f.v.revision,mode:'continue',message:snap.rowIds[0],result:{text:'\nA subsequent continuation.',model:'fixture',usage:{},finish:'stop'}});
+ const rows=await f.rows(id),state=(await f.n.memory(id)).memory;
+ assert.equal(updated.revision,f.v.revision+1);assert.equal(rows[0].swipes.length,2);
+ assert.equal(rows[0].swipes[0],storyText(note));
+ const p=projectMemory(state,rows,'','Ada letter winter',null,measure);
+ assert.ok(p.psyche.staleVolumes.includes(before[0].id));assert.equal(p.psyche.attributed,1);
+ assert.doesNotMatch(recall(p),/The letter recalled winter/);
+ assert.deepEqual(state.volumes,before);
+ await f.n.mutate(id,{revision:updated.revision,op:'undo'});
+ assert.match(recall(await f.project()),/The letter recalled winter/);
+});
+test('Integrity: legacy migration reconstructs annotations only from verified active source and remains inactive',async()=>{
+ const rows=Array.from({length:20},(_,i)=>({name:'Narrator',is_user:false,mes:i===0?storyText(note):storyText('Ordinary event '+i),_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const refs=rows.map(r=>({...r._memoryRef,bytes:Buffer.byteLength(JSON.stringify(r))+1}));
+ const read=async ref=>{const i=refs.findIndex(r=>r.id===ref.id);assert.ok(i>=0);assert.deepEqual(ref,refs[i]);return rows[i]};
+ const volume={active:true,start:0,end:0,text:'Imported ordinary events.',signatures:[legacyFingerprint(rows[0])],records:[{i:0,body:recapEnvelope(rows[0].mes).text.replace(/[\s\u2800]+/gu,' ').trim()}]};
+ const payload={format:'sola-chronicle-memory-v1',volumes:[volume]};
+ const {memory,report}=await restoreLegacyMemoryState({id:'migration',refs,read,payload,initial:emptyMemory()});
+ assert.equal(report.imported,1);assert.equal(report.psycheAnnotations,1);assert.equal(report.psycheWarnings,0);
+ assert.equal(memory.mode,'off');assert.equal(memory.volumes[0].psyche.records[0].text,'The letter recalled winter.');
+ assert.deepEqual(memory.volumes[0].psyche.records[0].confirmedKnows,[]);
+ assert.equal(recall(projectMemory(memory,rows,'','Ada letter winter',null,measure)),'');
+ const p=projectMemory({...memory,mode:'chronicle',memoryPaused:false},rows,'','Ada letter winter',null,measure);
+ assert.match(recall(p),/The letter recalled winter/);
+ const stale=await restoreLegacyMemoryState({id:'migration',refs,read,payload:{...payload,volumes:[{...volume,signatures:['changed']}]},initial:emptyMemory()});
+ assert.equal(stale.report.imported,0);assert.equal(stale.report.psycheAnnotations,0);assert.equal(stale.memory.volumes.length,0);
+});
