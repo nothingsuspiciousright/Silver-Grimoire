@@ -5,7 +5,7 @@ test('import preset, save story settings and preview actual payload',async({page
  await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill('Spectrum '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('Opening');
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
- for(const label of ['Включить Author’s Note','Включить Prompt Regex','Сжимать старые ответы до рекапа']){
+ for(const label of ['Включить Author’s Note']){
   const toggle=page.getByRole('checkbox',{name:label,exact:true});
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveCSS('background-size','29px 17px');
@@ -16,6 +16,7 @@ test('import preset, save story settings and preview actual payload',async({page
   expect(await toggle.evaluate(e=>getComputedStyle(e).backgroundImage)).not.toBe(before);
   await toggle.setChecked(initial);
  }
+ for(const label of ['Summary · память истории','Включить Prompt Regex','Сжимать старые ответы до рекапа','Глубина сохранения полного ответа'])await expect(page.getByLabel(label,{exact:true})).toHaveCount(0);
  const preset={prompts:[{identifier:'main',name:'Main',role:'system',content:'Hello {{user}}',enabled:true},{identifier:'chatHistory',name:'History',role:'system',marker:true,enabled:true}],prompt_order:[{character_id:100001,order:[{identifier:'main',enabled:true},{identifier:'chatHistory',enabled:true}]}]};
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Spectrum-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
  await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.prompt-row input[type=checkbox]').first()).toHaveCSS('background-size','29px 17px');await page.getByLabel('Контекст',{exact:true}).fill('48000');await expect(page.getByRole('button',{name:'Сохранить для всех RP-историй'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(48000);

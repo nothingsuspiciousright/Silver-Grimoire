@@ -1,5 +1,5 @@
 import {panelPaint} from './loading.js';
-import {currentStory,saveMemory,adoptMemoryRevision} from './narrative.js';
+import {currentStory,saveMemory,adoptMemoryRevision,saveSpectrum} from './narrative.js';
 import {auxiliaryProfiles,auxiliaryConnection,selectedConnection} from './connections.js';
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const headers={'Content-Type':'application/json','X-Starlight-Import':'1'},KEY='starlight-summary-settings-v1';
@@ -25,9 +25,9 @@ export function mountSummary(parent,openProfiles,openLegacy){
  function persist(){localStorage.setItem(KEY,JSON.stringify(prefs))}
  function report(t){if(same())status.textContent=t}
  const run=fn=>async()=>{if(busy||!same())return;busy=true;try{await fn()}catch(e){report(e.name==='AbortError'?'✧ Остановлено · сохранённый checkpoint доступен после открытия':e.message)}finally{busy=false}};
- async function load(){const n=++seq;const [m,s]=await Promise.all([json('/api/stories/'+story.id+'/memory'),json('/api/summary?story='+story.id)]);if(!same()||n!==seq)return;if(m.revision!==s.revision||m.revision!==story.revision)throw Error('История изменилась; открой Summary заново');const finish=panelPaint(body);paint(m.memory,s);finish()}
+ async function load(){const n=++seq;const [m,s,shared]=await Promise.all([json('/api/stories/'+story.id+'/memory'),json('/api/summary?story='+story.id),json('/api/spectrum/shared')]);if(!same()||n!==seq)return;if(m.revision!==s.revision||m.revision!==story.revision)throw Error('История изменилась; открой Summary заново');const finish=panelPaint(body);paint(m.memory,s,shared.settings);finish()}
  const memoryAction=a=>run(async()=>{story=await saveMemory(story,a);if(same()){await load();report('✧ Сохранено')}});
- function paint(m,jobState){
+ function paint(m,jobState,sharedSettings){
   body.replaceChildren();let job=jobState.job;const active=m.summary,config=m.summaryConfig??{};
   const profileOptions=[['','Current saved connection'],...auxiliaryProfiles().map(p=>[p.id,p.name+' · '+p.model]),...prefs.micro.map(p=>['micro:'+p.id,p.name+' · '+p.model])];
   if(prefs.profile&&!profileOptions.some(([id])=>id===prefs.profile))profileOptions.push([prefs.profile,'Missing profile']);
@@ -58,6 +58,14 @@ export function mountSummary(parent,openProfiles,openLegacy){
   for(const v of m.summaryVersions){const h=el('details','panel-card');h.append(el('summary','',v.approvedAt+' · '+stats(v.text)),el('p','panel-note',v.text));button(h,'Restore selected',()=>{if(confirm('Restore this version as a new active book?'))memoryAction({type:'summary-restore',id:v.id})()});button(h,'TXT',()=>download('memory-'+v.id+'.txt',v.text));history.append(h)}
   for(const v of jobState.draftHistory??[]){const h=el('details','panel-card');h.append(el('summary','','Discarded draft · '+v.updatedAt),el('p','panel-note',v.text));button(h,'TXT',()=>download('draft-'+v.id+'.txt',v.text));history.append(h)}
   button(history,'All versions · JSON',()=>download('memory-history.json',JSON.stringify({active,versions:m.summaryVersions,drafts:jobState.draftHistory??[]},null,2),'application/json'));
+  const manual=el('details','panel-card manual-summary');manual.append(el('summary','','Ручной Summary'));body.append(manual);
+  const original=story.spectrum?.summary??'',manualText=field(manual,'Summary · память истории',original,'textarea');manual.open=!!original;
+  note(manual,'Отдельная ручная память этой истории. Не заменяет Current Memory Book и не изменяет её границы.');
+  const saveManual=button(manual,'Сохранить ручной Summary',run(async()=>{const current=currentStory();if(current?.id!==story.id||current.revision!==story.revision)throw Error('История изменилась; открой Summary заново');story=await saveSpectrum(current,{...(current.spectrum??{}),summary:manualText.value});if(same()){await load();report('✧ Ручной Summary сохранён')}}));saveManual.disabled=true;manualText.oninput=()=>{saveManual.disabled=manualText.value===original};
+  const recapSettings=el('details','panel-card');recapSettings.append(el('summary','','Сжатие истории до рекапов'));body.append(recapSettings);
+  const effective=sharedSettings??story.spectrum??{},recap=field(recapSettings,'Сжимать старые ответы до рекапа',effective.recapOnly??false,'checkbox'),recapDepth=field(recapSettings,'Глубина сохранения полного ответа',effective.recapDepth??4,'number');
+  note(recapSettings,'Общие настройки RP-историй. Не изменяют оригинальные сообщения.');
+  button(recapSettings,'Сохранить настройки рекапов',run(async()=>{const depth=Number(recapDepth.value);if(!Number.isSafeInteger(depth)||depth<0)throw Error('Некорректная глубина');const {note:localNote,summary:localSummary,scenario:localScenario,...fallback}=story.spectrum??{};await json('/api/spectrum/shared',{settings:fallback,runtimeSettings:{recapOnly:recap.checked,recapDepth:depth}});report('✧ Настройки рекапов сохранены')}));
   const generation=actions(body),draftBox=section(body,'✧ Draft · review before Apply'),draftText=field(draftBox,'Draft Memory Book',job?.text??'','textarea');
   const ds=el('p','summary-stats',stats(draftText.value));draftBox.append(ds);draftText.oninput=()=>{ds.textContent=stats(draftText.value)};
   const coverage=note(draftBox,''),da=actions(draftBox);
@@ -73,7 +81,7 @@ export function mountSummary(parent,openProfiles,openLegacy){
   const sa=actions(settings);
   button(sa,'Save settings',()=>{savePrefs();memoryAction({type:'summary-config',enabled:enabled.checked,config:{position:position.value,template:template.value,depth:Number(depth.value),role:role.value,scan:scan.checked,budget:Number(budget.value)}})()});
   button(sa,'Use Summary only',()=>{if(confirm('Disable Chronicle, Genesis, Anima and legacy archive injection without deleting their data?'))memoryAction({type:'summary-only'})()});
-  note(settings,'Summary can be used alone or with Chronicle. Set None if inserting {{summary}} or {{palimpest}} manually. No automatic requests. Clear an old manual Summary in Prompt Engine before enabling this book if both are present. Review completed batches before advancing the source boundary.');
+  note(settings,'Summary can be used alone or with Chronicle. Set None if inserting {{summary}} or {{palimpest}} manually. No automatic requests. If both sources contain the same text, clear the separate manual Summary here before enabling this book. Review completed batches before advancing the source boundary.');
   if(m.book||m.bookDraft)button(settings,'Open legacy Palimpest archive',()=>{if(!busy)openLegacy?.()});
   if(m.summaryDraft){const old=section(body,'Previous local draft (P09.2)');const t=field(old,'Previous draft text',m.summaryDraft.text,'textarea');button(old,'Save old draft',()=>memoryAction({type:'summary-edit',id:m.summaryDraft.id,text:t.value})());button(old,'Apply old draft',()=>{if(t.value===m.summaryDraft.text&&confirm('Apply previous local draft?'))memoryAction({type:'summary-apply',id:m.summaryDraft.id})()});button(old,'TXT',()=>download('previous-draft.txt',t.value))}
   function updateJob(v){job=v;draftBox.hidden=!job;if(!job)return;draftText.value=job.text??'';ds.textContent=stats(draftText.value);const c=job.coverage;coverage.textContent='Source #'+(c.start+1)+'–'+c.end+' · '+c.remaining+' remaining · '+(job.finish??job.status)+' · '+job.method;draftText.readOnly=!!controller}

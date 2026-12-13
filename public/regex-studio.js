@@ -88,7 +88,8 @@ export function mountRegexStudio(parent,diagnostic=[]){
   const picker=select(selector,'Inspect preset',[['','Built-in preset'],...items.map(x=>[x.id,x.name+(x.id===activeId?' · active':'')])],presetId??'');root.append(selector);
   if(presetError)selector.append(el('p','panel-note','Preset unavailable: '+presetError));
   if(p&&presetId!==activeId)selector.append(el('p','panel-note','Viewing saved preset · not active in generation'));
-  if(shared.settings?.regex===false||!shared.settings&&story?.spectrum?.regex===false)selector.append(el('p','panel-note','Prompt Regex is disabled in effective RP settings; rules remain visible.'));
+  const promptRegex=field(selector,'Включить Prompt Regex',(shared.settings??story?.spectrum)?.regex!==false,'checkbox');
+  promptRegex.onchange=safe(async()=>{const previous=(shared.settings??story?.spectrum)?.regex!==false;promptRegex.disabled=true;try{const {note:localNote,summary:localSummary,scenario:localScenario,...fallback}=story?.spectrum??{};shared=await api('/api/spectrum/shared',{settings:fallback,runtimeSettings:{regex:promptRegex.checked}});promptRegex.checked=shared.settings?.regex!==false;status.textContent='✧ Сохранено';document.dispatchEvent(new Event('starlight:display-rules'))}catch(e){promptRegex.checked=previous;throw e}finally{promptRegex.disabled=false}});
 
   let gs,ps,cs,auto;const mark=()=>auto?.changed();const all=()=>[...(gs?.enabled()?gs.get():[]),...(ps?.enabled()?ps.get():[]),...(cs?.enabled()?cs.get():[])];
   const testing=el('div'),testerView=tester(testing,all),test=r=>testerView.open(r);
