@@ -205,7 +205,7 @@ test('Smooth Streaming preference has a compact toggle without the explanatory p
  const row=page.locator('.smooth-streaming-preference');await expect(row.getByRole('checkbox')).toBeVisible();
  await expect(row.locator('.recent-limit-hint')).toBeHidden();
  await expect(page.getByText('Плавное отображение крупных порций текста · не задерживает завершение ответа',{exact:true})).toHaveCount(0);
- const sizes=await page.evaluate(()=>{const smooth=document.querySelector('.smooth-streaming-preference').getBoundingClientRect(),quick=document.querySelector('.quick-reply-preference').getBoundingClientRect();return {width:Math.abs(smooth.width-quick.width),height:Math.abs(smooth.height-quick.height)}});expect(sizes.width).toBeLessThanOrEqual(1);expect(sizes.height).toBeLessThanOrEqual(1);
+ await expect(page.locator('.quick-reply-preference')).toHaveCount(0);
 });
 
 test('Celestial Simplicity exposes only three daily memory switches and keeps advanced controls reachable',async({page})=>{
@@ -260,4 +260,13 @@ test('Gentle Fortune keeps the same unopened envelope through reload and archive
  await expect(page.locator('.wonder-paper')).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-v-letters-v1')))).toContain(id);
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-v-fortune-v1')).pending)).toBeNull();
+});
+
+
+test('literary and console diagnostics stay collapsed in connection profiles',async({page})=>{
+ await page.goto('/');await page.locator('.horizon-nav [data-panel="providers"]').click();
+ const drawer=page.locator('.connection-diagnostics');await expect(drawer).toBeVisible();await expect(drawer).not.toHaveAttribute('open','');
+ await expect(drawer.getByRole('button',{name:/Literary Benchmark/})).toBeHidden();
+ await drawer.locator(':scope > summary').click();await expect(drawer.getByRole('button',{name:/Literary Benchmark/})).toBeVisible();
+ await expect(drawer.getByRole('checkbox',{name:/Console Trace/})).toBeVisible();
 });

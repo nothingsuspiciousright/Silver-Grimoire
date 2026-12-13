@@ -116,18 +116,23 @@ test('workspace privacy is compact and panel rearrangement requires a long press
  await page.reload();await expect(page.locator('body')).toHaveAttribute('data-incognito','on');await page.locator('#orbit-toggle').click();expect(await orbit.locator(':scope > button[data-panel]').evaluateAll(nodes=>nodes.map(n=>n.dataset.panel).slice(0,2))).toEqual(['arcana','gallery']);await first.click();await expect(page.locator('#panel-title')).toHaveText('Celestial Gallery');
 });
 
-test('Quick Replies preference persists without composer shortcut',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Меню',exact:true}).click();const toggle=page.getByRole('checkbox',{name:'Включить Quick Replies'});await expect(toggle).toBeChecked();await expect(page.locator('#quick-replies-toggle')).toHaveCount(0);await toggle.uncheck();await expect(page.locator('#quick-replies-toggle')).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('starlight-quick-replies-enabled'))).toBe('off');await page.reload();await page.getByRole('button',{name:'Меню',exact:true}).click();await expect(toggle).not.toBeChecked();await toggle.check();expect(await page.evaluate(()=>localStorage.getItem('starlight-quick-replies-enabled'))).toBe('on');
+test('Quick Replies has no everyday toggle or composer shortcut and preserves saved opt-out',async({page})=>{
+ await page.goto('/');await page.evaluate(()=>localStorage.setItem('starlight-quick-replies-enabled','off'));await page.reload();
+ await page.getByRole('button',{name:'Меню',exact:true}).click();
+ await expect(page.getByRole('checkbox',{name:'Включить Quick Replies'})).toHaveCount(0);
+ await expect(page.locator('#quick-replies-toggle')).toHaveCount(0);
+ expect(await page.evaluate(async()=>{const m=await import('/quick-replies.js');return m.quickRepliesEnabled()})).toBe(false);
+ expect(await page.evaluate(()=>localStorage.getItem('starlight-quick-replies-enabled'))).toBe('off');
 });
 
 test('book mode remains an icon without changing masthead width',async({page})=>{await page.setViewportSize({width:360,height:800});await page.goto('/');const b=page.locator('#book-toggle');await expect(b.locator('svg')).toHaveCount(1);await expect(b).toHaveText('');const width=(await b.boundingBox()).width;await b.click();await expect(b).toHaveAttribute('aria-pressed','true');await expect(b).toHaveAttribute('aria-label','Выйти из книжного режима');await expect(b.locator('svg')).toHaveCount(1);expect((await b.boundingBox()).width).toBe(width);await b.click();await expect(b).toHaveAttribute('aria-pressed','false');await expect(b.locator('svg')).toHaveCount(1)});
 
-test('Incognito single toggle preserves saved chat masking and aligns with Quick Replies',async({page})=>{
+test('Incognito single toggle preserves saved chat masking',async({page})=>{
  await page.goto('/');await page.evaluate(()=>localStorage.setItem('starlight-workspace-v1',JSON.stringify({incognito:false,chat:true,orders:{}})));await page.reload();
  await page.getByRole('button',{name:'Меню',exact:true}).click();
- const i=page.getByRole('checkbox',{name:'Включить Incognito'}),q=page.getByRole('checkbox',{name:'Включить Quick Replies'});
+ const i=page.getByRole('checkbox',{name:'Включить Incognito'});
  await i.check();await expect(page.locator('body')).toHaveAttribute('data-incognito','on');await expect(page.locator('body')).toHaveAttribute('data-incognito-chat','on');
- const a=await i.boundingBox(),b=await q.boundingBox();expect(Math.abs(a.x+a.width-b.x-b.width)).toBeLessThanOrEqual(2);
+ await expect(page.locator('.quick-reply-preference')).toHaveCount(0);
  await i.uncheck();await expect(page.locator('body')).toHaveAttribute('data-incognito','off');
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-workspace-v1')).chat)).toBe(true);
 });

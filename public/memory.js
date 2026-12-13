@@ -201,7 +201,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(live){dashboard.append(live.root);live.restore(jobState?.job)}
    const pending=s.candidates.filter(c=>c.origin==='model'&&!c.auditRestored).length;
    const archived=s.volumes.reduce((n,v)=>n+(v.source?.length??0),0);
-   note(dashboard,'Томов: '+s.volumes.length+' · подтверждённых фактов: '+s.facts.length+' · в архиве: '+archived+' сообщ.');
+   note(settings,'Томов: '+s.volumes.length+' · подтверждённых фактов: '+s.facts.length+' · в архиве: '+archived+' сообщ.');
    if(s.memoryPaused===true)overview.textContent='Вся память отключена · 0 токенов памяти в новых запросах.';
    else if(s.mode!=='chronicle')overview.textContent='Chronicle выключена; отдельные источники памяти могут быть активны.';
    else if(jobState?.error)overview.textContent='Не удалось получить состояние генерации. Обнови статус.';
@@ -214,10 +214,10 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    else if(s.chronicleStatus?.state==='error'||s.chronicleStatus?.state==='limit')overview.textContent='Память сохранена. Подготовка нового тома остановлена.';
    else if(s.chronicleStatus?.state==='paused')overview.textContent='Подготовка новых томов приостановлена.';
    else if(s.candidates.length)overview.textContent='Хроника готова. Есть записи для ручной проверки.';
-   else overview.textContent=s.volumes.length?'✓ Память готова. Все текущие операции завершены. Можно продолжать историю.':'Память включена. Первый том появится при накоплении сообщений.';
+   else overview.textContent=s.volumes.length?'✓ Память готова.':'Память готова к первому тому.';
    storedStatus=overview.textContent;syncOverview();
    if(s.chronicleStatus?.state==='waiting')note(dashboard,'До следующего тома: '+Math.max(0,s.chronicleStatus.target-s.chronicleStatus.count)+' рекапов.');
-   if(s.evidenceQuarantine?.length)note(dashboard,'Спорные сведения отложены автоматически; их не нужно проверять для продолжения игры.');
+   if(s.evidenceQuarantine?.length)note(settings,'Спорные сведения отложены автоматически; их не нужно проверять для продолжения игры.');
    note(settings,'Activation is saved immediately for this chat. Original messages and Regex are never edited.');
    const recaps=field(settings,'Recaps per volume',cfg.recapsPerVolume??20,'number'),recent=field(settings,'Keep recent messages (total)',global?.recent??s.recent,'number');recaps.min=1;recaps.max=200;recent.min=1;recent.max=1000;
    shared=chronicleProfile(settings,global??s.chronicleAux??null);
@@ -641,7 +641,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   }
   if(dashboard&&settings){
    // Keep all manual controls reachable, but out of the everyday switch block.
-   for(const child of [...body.children])if(child!==dashboard&&child!==settings&&child.tagName!=='P')settings.append(child);
+   for(const child of [...body.children])if(child!==dashboard&&child!==settings&&child!==body.firstElementChild)settings.append(child);
    // Preserve visible progress, errors and cancellation; other manual shortcuts live in the drawer.
    if(dashboardActions){const manual=section(settings,'Ручное управление');for(const child of [...dashboardActions.children])if(!child.hasAttribute('data-memory-stop')&&!child.hasAttribute('data-memory-checkpoint')&&child.textContent!=='Обновить состояние'&&!(child===quickAuditButton&&needsAuditConsent()))manual.append(child);}
   }

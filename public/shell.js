@@ -2,7 +2,7 @@ import {eventSource,event_types,nexus_events} from './nexus.js';
 import {applyWonders, mountWondersSettings, mountWinterLetter, showChapter, dismissChapter} from './gentle-wonders.js';
 import {initializeExtensions} from './constellations.js';
 import {mountSoundscape} from './soundscape.js';
-import {mountQuickReplies,mountQuickReplyToggle} from './quick-replies.js';
+import {mountQuickReplies} from './quick-replies.js';
 import {smoothStreamingEnabled,setSmoothStreaming} from './smooth-presenter.js';
 import {recentMessageLimit,setRecentMessageLimit,refreshHeaderWeather} from './reader.js';
 import {mountVariables} from './variables.js';
@@ -176,7 +176,7 @@ function show(id,remember=true,diagnostic=null){
  if(id==='settings'){section('Все разделы');const grid=el('div','panel-grid');for(const [,items] of groups)for(const [key,glyph,label] of items)if(key!=='settings'){const b=button(key==='persona'?label:glyph+'  '+label,()=>show(key,false));if(key==='persona'){b.replaceChildren();const line=el('span','atlas-section-label');line.append(el('span','persona-star-glyph'),document.createTextNode(label));b.append(line)}b.dataset.sectionKey=key;grid.append(b)}content.append(grid);bindPanelReorder(grid,'atlas','button[data-section-key]')}
  if(id==='settings'){
  mountSettingsCheckpoint(content,{currentStory,saveSpectrum,saveMemory,flushIdentityEdits});
- mountWorkspace(content);mountQuickReplyToggle(content);
+ mountWorkspace(content);
  const smoothRow=el('section','workspace-privacy-compact smooth-streaming-preference'),smoothLabel=el('label','workspace-incognito-label','Smooth Streaming · плавный текст'),smoothInput=el('input');smoothInput.type='checkbox';smoothInput.checked=smoothStreamingEnabled();smoothLabel.append(smoothInput);smoothRow.append(smoothLabel);const smoothHint=el('small','recent-limit-hint');smoothHint.hidden=true;smoothHint.setAttribute('role','status');smoothRow.append(smoothHint);content.append(smoothRow);smoothInput.onchange=()=>{const ok=setSmoothStreaming(smoothInput.checked);smoothHint.hidden=ok;if(!ok){smoothInput.checked=smoothStreamingEnabled();smoothHint.textContent='Не удалось сохранить настройку'}};
  const row=el('section','workspace-privacy-compact recent-message-preference'),label=el('label','workspace-incognito-label','Последние сообщения'),input=el('input');
  input.type='number';input.inputMode='numeric';input.min='0';input.step='1';input.value=String(recentMessageLimit());input.title='0 — все сообщения';input.setAttribute('aria-label','Количество последних сообщений, 0 — все');label.append(input);row.append(label);content.append(row);

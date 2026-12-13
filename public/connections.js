@@ -57,7 +57,7 @@ export function mountConnections(parent,story){
    finally{literary.disabled=false;stopLiterary.hidden=true;}
   });
   const stopLiterary=button('Остановить испытание',()=>{});stopLiterary.hidden=true;
-  literaryStatus.setAttribute('role','status');body.append(literary,stopLiterary,literaryStatus);
+  literaryStatus.setAttribute('role','status');const diagnostics=el('details','panel-card connection-diagnostics');diagnostics.append(el('summary','','Диагностика и испытания'),literary,stopLiterary,literaryStatus);
    const safetyPanel=el('details','connection-help panel-card');safetyPanel.append(el('summary','','Gemini · Safety Settings'),el('p','panel-note','Общие пороги для всех native Gemini-подключений, включая новые модели и вспомогательные запросы. Встроенные ограничения Google остаются активными.'));body.append(safetyPanel);
    const safetyLabels=['Block most · Low and above','Block some · Medium and above','Block few · High only','Off'];
    const safetyInputs=geminiSafetySettings(state.geminiSafety).map(({category,threshold})=>[category,select(safetyPanel,category.replace('HARM_CATEGORY_','').replaceAll('_',' '),geminiSafetyThresholds.map((t,i)=>[t,safetyLabels[i]]),threshold)]);
@@ -127,7 +127,7 @@ export function mountConnections(parent,story){
  const stream=field(card,'Потоковая генерация',profile.stream!==false,'checkbox'),usage=field(card,'Запрашивать usage в SSE',profile.usage===true,'checkbox'),media=field(card,'Разрешить inline media',profile.media===true,'checkbox');
   const probabilities=field(card,'Запрашивать logprobs · топ-5 токенов (OpenAI API)',profile.requestTokenProbabilities===true,'checkbox');
   probabilities.title='Как в SillyTavern при включённых вероятностях токенов. Требует поддержки logprobs и top_logprobs у провайдера.';
-  const consoleTrace=field(card,'Console Trace · промпт и ответ',profile.consoleTrace===true,'checkbox');
+  const consoleTrace=field(diagnostics,'Console Trace · промпт и ответ',profile.consoleTrace===true,'checkbox');
   consoleTrace.title='Выводит приватный текст запроса и ответа в терминал сервера. Ключ и изображения скрываются. Выключи после диагностики.';consoleTrace.parentElement.title=consoleTrace.title;
   const reasoning=select(card,'Reasoning effort',[['','Auto · Provider Default'],['off','Off'],['low','Low'],['medium','Medium'],['high','High'],['xhigh','XHigh']],profile.reasoning||'');
   const reasoningNote=el('p','panel-note reasoning-note');reasoning.parentElement.after(reasoningNote);
@@ -274,7 +274,7 @@ export function mountConnections(parent,story){
   key.addEventListener('change',()=>changed(true));
   model.addEventListener('change',()=>changed(true));
   if(profile.id){const remove=button('Удалить профиль',async()=>{if(saving||autosave.dirty||!confirm('Удалить профиль «'+profile.name+'» ? Ключ останется в зашифрованном пуле.'))return;saving=true;remove.disabled=true;try{await credential('clear',profile.id);const stories={...state.stories};for(const k of Object.keys(stories))if(stories[k]===profile.id)stories[k]=null;persist({...state,profiles:state.profiles.filter(p=>p.id!==profile.id),selected:state.selected===profile.id?null:state.selected,lastEdited:state.lastEdited===profile.id?null:state.lastEdited,stories});render('');say('Профиль удалён')}catch(e){say(e.message)}finally{saving=false;remove.disabled=false}});const danger=el('div','connection-delete-actions');danger.append(remove);card.append(danger)}
-  finish();return checkKey();
+  body.append(diagnostics);finish();return checkKey();
  }
  return render();
 }

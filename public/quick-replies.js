@@ -10,7 +10,7 @@ const headers={'X-Starlight-Import':'1','Content-Type':'application/json'};
 const preferenceKey='starlight-quick-replies-enabled';
 let enabled=true;try{enabled=localStorage.getItem(preferenceKey)!=='off'}catch{}
 export const quickRepliesEnabled=()=>enabled;
-export function mountQuickReplyToggle(parent){const root=el('section','workspace-privacy-compact quick-reply-preference'),label=el('label','workspace-incognito-label','Quick Replies'),input=el('input');input.type='checkbox';input.checked=enabled;input.setAttribute('aria-label','Включить Quick Replies');const status=el('small','panel-note');status.setAttribute('role','status');status.hidden=true;input.onchange=()=>{enabled=input.checked;try{localStorage.setItem(preferenceKey,enabled?'on':'off');status.hidden=true}catch{status.textContent='Действует до перезагрузки';status.hidden=false}document.dispatchEvent(new Event('starlight:quick-replies-preference'))};label.append(input);root.append(label,status);parent.append(root)}
+// Preserve existing opt-outs for script automation; the everyday UI has no master switch.
 
 export async function replyRequest(body){const r=await fetch('/api/quick-replies',body===undefined?{headers,cache:'no-store'}:{method:'POST',headers,body:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}
 export function commandReference(parent){const list=el('div','quick-command-reference');for(const [command,description] of commandHelp){const row=el('div','variable-help');row.append(el('code','',command),el('small','muted',description));list.append(row)}parent.append(list)}
