@@ -1918,3 +1918,17 @@ body[data-incognito="on"] .portrait-crop-preview{filter:grayscale(100%) blur(22p
 #panel .atmosphere-settings .atmosphere-volume input[type=range]{width:100%;max-width:100%;margin:0}
 #panel .atmosphere-settings :is(.chime-preview-status,.atmosphere-save-status):empty{display:none}
 #panel .atmosphere-settings .chime-description{margin:0 0 4px}
+
+/* Silver Polish: compact, independently collapsible appearance groups. */
+#panel[data-section="appearance"] .appearance-group{border:1px solid var(--line);border-radius:var(--round);margin:6px 0;padding:0 10px;min-width:0}
+#panel[data-section="appearance"] .appearance-group>summary{padding:9px 0;min-height:36px;cursor:pointer;font:normal 14px Georgia,serif;color:var(--ink)}
+#panel .appearance-group-body{padding:0 0 9px;min-width:0}
+#panel .appearance-group-body .setting{margin:7px 0;min-width:0;gap:3px}
+#panel .appearance-group-body .setting input[type=range]{width:100%;min-width:0}
+#panel .appearance-group-body .setting select{max-width:100%;min-width:0}
+#panel .appearance-group-body .setting-toggle{margin:3px 0;min-height:34px}
+#panel .appearance-live-preview{margin:6px 0 10px}
+#panel .regex-scope-info{display:block;color:var(--muted);font-size:.8em;flex-basis:100%}
+#panel .lore-tools>button:disabled{opacity:.4}
+#panel .chronicle-automation-switches{border-top:1px solid var(--line);padding-top:5px;display:grid;gap:3px}
+#panel .chronicle-automation-switches .panel-note{margin:0 0 3px}

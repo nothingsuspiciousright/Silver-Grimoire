@@ -33,7 +33,7 @@ export function mountInlineRegexTester(parent,getRules){return tester(parent,get
 export function mountScriptList(parent,{title,rules,enabled=true,onChange=()=>{},transfer=null,test=null,focusRefs=[]}){
  let list=clone(rules),on=enabled,expanded=-1,menu=-1,drag=null;const highlighted=new Set(list.filter((r,i)=>focusRefs.some(ref=>ref.id!=null?r.id===ref.id:ref.index===i&&ref.name===String(r.scriptName??'Unnamed script'))));
  const root=el('details','panel-card regex-list');root.open=true;const heading=el('summary',''),body=el('div','regex-list-body'),tools=el('div','regex-tools'),status=el('p','panel-note'),rows=el('div','regex-rows');root.append(heading,body);body.append(tools,status,rows);parent.append(root);
- const toggle=field(tools,'Enable scope',on,'checkbox'),search=field(tools,'Find scripts','','search');toggle.onchange=()=>{on=toggle.checked;notify();paint()};search.oninput=()=>{rows.scrollTop=0;paint()};
+ const toggle=field(tools,'Enable scope',on,'checkbox'),search=field(tools,'Find scripts','','search');const scopeInfo=el('small','regex-scope-info');tools.append(scopeInfo);toggle.onchange=()=>{on=toggle.checked;notify();paint()};search.oninput=()=>{rows.scrollTop=0;paint()};
  function notify(){onChange(clone(list),on)}
  function safe(fn){return async()=>{try{await fn();status.textContent=''}catch(e){status.textContent=e.message}}}
  function move(i,j){if(i===j||j<0||j>=list.length)return;const [r]=list.splice(i,1);list.splice(j,0,r);expanded=menu=-1;notify();paint()}
@@ -46,7 +46,7 @@ export function mountScriptList(parent,{title,rules,enabled=true,onChange=()=>{}
  }
  function paint(){
   const scrollTop=rows.scrollTop,focused=document.activeElement,focusIndex=rows.contains(focused)?focused.closest('.regex-script')?.dataset.index:null,focusLabel=focused?.getAttribute('aria-label');
-  heading.textContent=title+' · '+list.length+' scripts';rows.replaceChildren();const q=search.value.toLowerCase();
+  heading.textContent=title+' · '+list.length+' scripts';scopeInfo.textContent=list.filter(rule=>!rule.disabled).length+' / '+list.length+' enabled'+(!on?' · scope off':'');rows.replaceChildren();const q=search.value.toLowerCase();
   for(const [i,r] of list.entries()){
    if(q&&!String(r.scriptName??'').toLowerCase().includes(q))continue;
    const box=el('div','regex-script'+(r.disabled?' regex-disabled':'')),row=el('div','regex-row');box.dataset.index=i;if(highlighted.has(r)){box.classList.add('regex-diagnostic-target');box.setAttribute('aria-description','HTML compatibility warning')}rows.append(box);box.append(row);
@@ -62,6 +62,7 @@ export function mountScriptList(parent,{title,rules,enabled=true,onChange=()=>{}
    }
    if(expanded===i){const d=el('div','regex-editor');box.append(d);editor(d,r,i)}
   }
+  if(!rows.childElementCount)rows.append(el('p','panel-empty',q?'Скрипты не найдены.':'В этой области пока нет скриптов.'));
   rows.scrollTop=scrollTop;if(focusIndex!==null&&focusIndex!==undefined&&focusLabel){const box=rows.querySelector('[data-index="'+CSS.escape(focusIndex)+'"]');const target=[...(box?.querySelectorAll('.regex-row [aria-label]')??[])].find(n=>n.getAttribute('aria-label')===focusLabel);target?.focus({preventScroll:true})}
  }
  const input=field(tools,'Import scripts','','file');input.multiple=true;input.accept='.json,application/json';input.onchange=safe(async()=>{let incoming=[];for(const f of input.files){if(f.size>8*1024*1024)throw Error('File exceeds 8 MiB');incoming.push(...importedRules(JSON.parse(await f.text())))}if(!incoming.length)return;const replace=confirm('Replace existing scripts? Cancel = merge, preserving existing order.');const next=replace?incoming:[...list,...incoming];validateRules(next);if(!confirm('Import '+incoming.length+' scripts ('+(replace?'replace':'merge')+')?'))return;list=clone(next);expanded=menu=-1;notify();paint();input.value=''});

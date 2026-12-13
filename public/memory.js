@@ -229,6 +229,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const brailleVolumes=field(settings,'Писать том Хроники с брайлевскими пробелами',global?.brailleVolumes??s.chronicleAux?.brailleVolumes??false,'checkbox');
    note(settings,'U+2800 между словами прямо при генерации тома. Точные цитаты и JSON Genesis/Anima не меняются. Уже сохранённые тома не переписываются.');
    const autoGen=field(settings,'Automatically generate volumes',global?.autoGenerate!==false,'checkbox'),askGen=field(settings,'Ask before API generation',global?.askBeforeGeneration!==false,'checkbox'),applyGen=field(settings,'Automatically apply completed volumes',global?.autoApplyVolumes!==false,'checkbox');
+   const automatic=el('div','chronicle-automation-switches');switches.append(automatic);automatic.append(autoGen.parentElement,applyGen.parentElement);note(automatic,'Автоматическое API-сжатие и применение готовых томов. Расходует квоту API; разрешение на запрос настраивается отдельно.');
    note(settings,'Settings auto-save for every chat. API requests may spend quota. Interrupted or stale generations never auto-apply.');
    const p=s.chronicleStatus,notice=el('div','chronicle-status');settings.append(notice);
    let label='Check the available source messages.';
