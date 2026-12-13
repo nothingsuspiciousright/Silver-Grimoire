@@ -46,3 +46,7 @@ Compact common instructions with type-specific safeguards only when a selected r
 ## Integrity · The Unbroken Thread
 
 Native revision tests cover reload, clone, prefix fork, edit, undo/redo and historical Continue. The whole stored row hash is authoritative: changing a swipe or extending a row invalidates the old volume source; even choosing old text again does not silently certify a changed row hash. Undo restores the actual source revision. Legacy import reconstructs annotations from verified active recaps, not imported claims; reports annotation/warning counts, does not activate imported memory. Stale volumes remain recoverable but are excluded from Psyche recall until exact source validation or explicit archive rebuilding.
+
+## Final Symphony · combined acceptance suite
+
+Run `npm run psyche:symphony` for 1k, 3k and 10k synthetic messages (or supply an even message count after `--`). Includes actual compiler, Living Composer, verified object facets, an association that survives loss, repeated observations, restricted evidence, adversarial Mirror approval, branch isolation, disabled optional recall, and historical delivery confirmation using the OpenAI, Gemini and Anthropic payload constructors. No provider requests or real chats. All safety and functional criteria must pass; time and local token estimates are diagnostic, not phone latency or billed usage. The suite does not independently establish model prose quality or all possible semantic retrieval accuracy.
