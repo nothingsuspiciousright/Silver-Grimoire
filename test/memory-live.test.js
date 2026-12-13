@@ -128,3 +128,12 @@ test('interrupted epoch has a manual retry even without a single output symbol',
  assert.equal(memoryCheckpointAction(job,{busy:true}),null);assert.equal(memoryCheckpointAction(job,{blocked:true}),null);assert.equal(memoryCheckpointAction({...job,orphan:true}),null);
  assert.equal(memoryCheckpointAction({...job,kind:'chronicle'}).label,'✦ Повторить генерацию тома');
 });
+
+import {sortQuarantineNewest} from '../public/memory-live.js';
+test('quarantine is sorted by newest story message before pagination without mutating storage',()=>{
+ const records=[{id:'old',message:2,createdAt:'2026-12-14'},{id:'new',message:216,createdAt:'2026-12-12'},{id:'unknown'},{id:'tie',message:216,createdAt:'2026-12-13'},...Array.from({length:50},(_,i)=>({id:'m'+i,message:i+3}))];
+ const sorted=sortQuarantineNewest(records);
+ assert.deepEqual(sorted.slice(0,3).map(x=>x.id),['tie','new','m49']);
+ assert.deepEqual(sorted.slice(-2).map(x=>x.id),['old','unknown']);
+ assert.equal(records[0].id,'old');assert.equal(sorted.length,records.length);
+});

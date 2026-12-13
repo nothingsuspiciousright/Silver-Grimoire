@@ -1,6 +1,6 @@
 import {panelPaint} from './loading.js';
 import {epochProtectionFor,epochProtectionVersion} from './epoch-protection.js';
-import {backgroundChronicleAllowed,createMemoryLive,memoryOperationStatus,memoryProgressText,memoryCheckpointAction,automaticAuditOffer,readyCheckpointRecovery,auditShortcutState,auditAwaitingConsent,holdAuditConsent,releaseAuditConsent,automaticAttemptSeen,claimAutomaticAttempt,nextAutomaticEvidence,readEvidenceResult,recoverMemorySnapshot,mountMemoryPages,whenMemoryOpen,mountRemoteMemoryPages} from './memory-live.js';
+import {backgroundChronicleAllowed,createMemoryLive,memoryOperationStatus,memoryProgressText,memoryCheckpointAction,automaticAuditOffer,readyCheckpointRecovery,auditShortcutState,auditAwaitingConsent,holdAuditConsent,releaseAuditConsent,automaticAttemptSeen,claimAutomaticAttempt,nextAutomaticEvidence,readEvidenceResult,recoverMemorySnapshot,mountMemoryPages,whenMemoryOpen,mountRemoteMemoryPages,sortQuarantineNewest} from './memory-live.js';
 import {currentStory,saveMemory,adoptMemoryRevision,refreshMemoryStory} from './narrative.js';
 import {mountLinguisticInstall} from './linguistic-install.js';
 import {observePreview} from './observatory.js';
@@ -532,10 +532,11 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const auditCount=data.pagedCollections?.evidenceAuditLog??(s.evidenceAuditLog??[]).length;
    note(ledger,'Вердиктов в журнале: '+auditCount+' · Карантин: '+(s.evidenceQuarantine??[]).length);
    button(ledger,'Экспорт журнала и доказательств',run(async()=>{const full=await fullExport(data),m=full.memory;if(same())download({story:full.story,revision:full.revision,kind:'astral-ledger',facts:m.facts,candidates:m.candidates,quarantine:m.evidenceQuarantine,log:m.evidenceAuditLog,report:m.evidenceReport,checks:m.evidenceChecks})}));
-   const quarantined=s.evidenceQuarantine??[];
+   const quarantined=sortQuarantineNewest(s.evidenceQuarantine??[]);
    if(quarantined.length){
     const q=details(auditorPanel,'✧ Карантин · '+quarantined.length);const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
     if(ready)quarantineReview=q;
+    note(q,'Сначала свежие события · по номеру исходного сообщения.');
     note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');note(q,'Сначала свежие события · от последних сообщений к первым.');
     if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
     const decide=(c,decision)=>run(async()=>{

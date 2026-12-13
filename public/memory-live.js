@@ -211,3 +211,10 @@ export function memoryCheckpointAction(job,{busy=false,blocked=false}={}){
  if(!['ready','interrupted'].includes(job.status))return null;
  return {control:'resume',label:epoch?(text?'✦ Продолжить сжатие эпохи':'✦ Повторить генерацию эпохи'):(text?'✦ Продолжить сжатие тома':'✦ Повторить генерацию тома')};
 }
+
+// Sort the complete quarantine before pagination. Audit time is only a tie-breaker.
+export function sortQuarantineNewest(records){
+ const message=c=>Number.isSafeInteger(c?.message)&&c.message>0?c.message:0;
+ const timestamp=c=>Date.parse(c?.createdAt)||Date.parse(c?.audit?.at)||0;
+ return [...records].sort((a,b)=>message(b)-message(a)||timestamp(b)-timestamp(a));
+}
