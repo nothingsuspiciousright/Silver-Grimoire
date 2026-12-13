@@ -82,7 +82,7 @@ export function memoryProgressText(stage,state,characters=0){
 // Automatic audit is restricted to volume-owned model candidates. A smaller
 // pending set after a successful batch is a new offer, not a retry.
 export function automaticAuditOffer(memory,{continuation=false,attempts=0,maxAttempts=4,awaitingConsent=false}={}){
- if(awaitingConsent||attempts>=maxAttempts)return null;
+ if(awaitingConsent||attempts>=maxAttempts||(memory.candidates??[]).some(c=>c.recoveryPending===true))return null;
  const volumes=new Set((memory.volumes??[]).map(v=>v.id));
  const pending=(memory.candidates??[]).filter(c=>c.origin==='model'&&!c.auditRestored&&volumes.has(c.volumeId));
  const extracted=new Set((memory.evidenceChecks??[]).filter(c=>c.origin==='model'&&c.kind!=='nomina'&&volumes.has(c.volumeId)).flatMap(c=>c.candidateIds??[]));

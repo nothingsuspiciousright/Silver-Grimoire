@@ -48,3 +48,23 @@ test('review lists newest story sources first without changing stored audit orde
  const ambiguous=newestEvidenceForReview(memory,[...refs,refs[2]]);
  assert.deepEqual(ambiguous.candidates.map(x=>x.id),[b.id,a.id,c.id,'missing']);
 });
+
+
+test('technical verdict recovery is explicit, preserves sources and requires a new audit',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a),reason:'Public knowledge classification required; original supports event'},audit(b,'reject'),audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-verdict-repair'},refs,read);
+ assert.equal(s.facts.length,0);assert.deepEqual(s.candidates.map(x=>[x.id,x.recoveryPending]),[[a.id,true]]);
+ assert.deepEqual(s.evidenceQuarantine.map(x=>x.id),[b.id,c.id]);assert.equal(s.candidates[0].quote,a.quote);
+ assert.equal(s.evidenceAuditLog.some(x=>x.id===a.id&&x.status==='quarantine'),true);
+ const {automaticAuditOffer}=await import('../public/memory-live.js');
+ assert.equal(automaticAuditOffer(s,{continuation:true}),null);
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(s.candidates[0],'approve'),privacy:'public'}]},refs,read);
+ assert.equal(s.facts.length,1);assert.equal(s.facts[0].id,a.id);assert.equal(s.facts[0].recoveryPending,undefined);
+});
+test('technical recovery retains stale sources and does not restore semantic rejects',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a),reason:'State or permission proof was not supplied in original prose; incomplete'},audit(b,'reject'),audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-verdict-repair'},[{...refs[0],hash:'changed'},...refs.slice(1)],read);
+ assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,3);assert.equal(s.evidenceReport.results[0].status,'retained');
+});

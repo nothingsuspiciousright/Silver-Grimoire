@@ -539,6 +539,14 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     note(q,'Сначала свежие события · по номеру исходного сообщения.');
     note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');note(q,'Сначала свежие события · от последних сообщений к первым.');
     if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
+    const technical=quarantined.filter(c=>c.audit?.status==='quarantine'&&c.origin==='model'&&['genesis','anima'].includes(c.kind)&&/^(?:Public knowledge classification required;|State or permission proof was not supplied in original prose;|Secret requires an explicit restricted verdict:)/.test(c.audit.reason??''));
+    if(ready&&technical.length)button(q,'✦ Astral Verdict Repair · '+technical.length,run(async()=>{
+     if(!confirm('Подготовить технически неполные вердикты к повторной проверке? Это бесплатно. Ничего не будет утверждено без обычного аудита. Следующий платный запрос запускается отдельно.'))return;
+     if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
+     story=await saveMemory(story,{type:'evidence-requeue-verdict-repair'});if(!same())return;
+     const fresh=await load();const results=fresh?.memory?.evidenceReport?.results??[];
+     status.textContent='✧ Verdict Repair · подготовлено '+results.filter(x=>x.status==='queued').length+' · оставлено '+results.filter(x=>x.status==='retained').length+' · запусти аудит вручную';
+    }));
     const decide=(c,decision)=>run(async()=>{
      if(remoteStatus?.busy)return;
      if(!confirm(decision==='approve'?'Подтвердить сохранённую запись, её смысл и права осведомлённости?':'Отклонить эту запись? История и журнал аудита сохранятся.'))return;
