@@ -4,8 +4,7 @@ import {utilityDefaults,utilityPrompts,utilityKey} from './utility-prompts.js';
 import {currentStory,saveSpectrum,macroRuntime} from './narrative.js';
 import {observePreview} from './observatory.js';
 import {selectedConnection} from './connections.js';
-import {mountScriptList,mountInlineRegexTester} from './regex-studio.js';
-import {scriptList,setScriptList,rememberInspectedPreset} from './regex-core.js';
+import {rememberInspectedPreset} from './regex-core.js';
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
 async function api(path='',body){const r=await fetch('/api/spectrum'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(body)});if(!r.ok){let msg='Ошибка '+r.status;try{msg=(await r.json()).error||msg}catch{}throw Error(msg)}return r.json()}
@@ -51,8 +50,9 @@ export function mountSpectrum(parent){
    try{await flushIdentityEdits();if(!live()||choose.value!==id||choose.value!==activeChoice)return;const saved=await api('/'+id);if(live()&&choose.value===id)download(saved.name,saved.preset)}
    finally{exporting=false;syncTransfer()}
   }));
-  function syncTransfer(){importIcon.disabled=choose.disabled||file.disabled||exporting;exportIcon.disabled=choose.disabled||!choose.value||exporting}
-  presetBar.append(importIcon,exportIcon,file);syncTransfer();
+  const renameIcon=transferIcon('Переименовать пресет','M4 20h4L20 8l-4-4L4 16v4M13 7l4 4',()=>{const input=editor.querySelector('[aria-label="Название пресета"]');if(input){input.scrollIntoView({block:'center'});input.focus();input.select()}});
+  function syncTransfer(){importIcon.disabled=choose.disabled||file.disabled||exporting;exportIcon.disabled=renameIcon.disabled=choose.disabled||!choose.value||exporting}
+  presetBar.append(renameIcon,importIcon,exportIcon,file);syncTransfer();
   const manage=el('details','panel-card preset-manager');manage.append(el('summary','','✧ Управление пресетами'));body.append(manage);
   file.onchange=safe(async()=>{const f=file.files?.[0];if(!f)return;file.disabled=true;choose.disabled=true;syncTransfer();try{await flushIdentityEdits();if(f.size>8*1024*1024)throw Error('Лимит 8 MiB');const preset=JSON.parse(await f.text());const v=await api('',{name:f.name.replace(/\.json$/i,''),preset});catalog.push({id:v.id,name:v.name,revision:v.revision});fillChoices(v.id);await switchPreset();say('Пресет импортирован и активен')}finally{file.value='';file.disabled=false;choose.disabled=false;syncTransfer()}});
   function fillChoices(id){catalog.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));choose.replaceChildren();for(const [v,t] of [['','Встроенный минимальный'],...catalog.map(x=>[x.id,x.name])]){const o=el('option','',t);o.value=v;choose.append(o)}choose.value=id;syncTransfer();paintManage()}
@@ -85,21 +85,21 @@ export function mountSpectrum(parent){
   manage.addEventListener('toggle',paintManage);filter.oninput=paintManage;
   const editor=el('div','spectrum-editor');body.append(editor);
   const settings=el('section','panel-card');body.append(settings);
-  const order=choice(settings,'Порядок пресета',[['100001','100001 · стандартный']],state.orderKey??'100001');
+  const order=choice(settings,'Порядок пресета',[['100001','100001 · стандартный']],state.orderKey??'100001');order.parentElement.hidden=true;
   const context=field(settings,'Контекст',state.context??100000,'number'),output=field(settings,'Резерв ответа / лимит генерации',state.output??4096,'number');
   settings.append(el('p','panel-note','Один лимит для резервирования контекста и HTTP-запроса (max_tokens / maxOutputTokens). Импортированный пресет не переопределяет эти значения.'));
-  const scenario=field(settings,'Сценарий этой истории',state.scenario??'','textarea');
-  const summary=field(settings,'Summary · память истории',state.summary??'','textarea');settings.append(el('p','panel-note','Ручной Summary; автоматическая память настраивается в Chronicle и Summary · Palimpest.'));
+  const scenario={value:state.scenario??''};
+  const legacy=el('details','panel-card');legacy.append(el('summary','','Ручной Summary и дополнительные настройки'));settings.append(legacy);const summary=field(legacy,'Summary · память истории',state.summary??'','textarea');
   const note=field(settings,'Author’s Note',state.note?.text??'','textarea'),enabled=field(settings,'Включить Author’s Note',state.note?.enabled??false,'checkbox'),depth=field(settings,'Глубина Author’s Note',state.note?.depth??4,'number'),noteRole=choice(settings,'Роль Author’s Note',[['system','system'],['user','user'],['assistant','assistant']],state.note?.role??'system'),freq=field(settings,'Частота Author’s Note',state.note?.frequency??1,'number');
   const notePosition=choice(settings,'Положение Author’s Note',[['depth','На глубине истории'],['before-main','Перед Main Prompt'],['after-main','После Main Prompt']],state.note?.position??'depth');
-  const scan=field(settings,'Глубина поиска лора',state.scanDepth??8,'number'),loreBudget=field(settings,'Бюджет лора',state.loreBudget??4000,'number'),regex=field(settings,'Включить Prompt Regex',state.regex!==false,'checkbox'),recap=field(settings,'Сжимать старые ответы до рекапа',state.recapOnly??false,'checkbox'),recapDepth=field(settings,'Глубина сохранения полного ответа',state.recapDepth??4,'number');
-  const loreAdvanced=el('details','panel-card');loreAdvanced.append(el('summary','','✧ World Info · scan settings'));settings.append(loreAdvanced);
+  const scan=field(legacy,'Глубина поиска лора',state.scanDepth??8,'number'),loreBudget=field(legacy,'Бюджет лора',state.loreBudget??4000,'number'),regex=field(settings,'Включить Prompt Regex',state.regex!==false,'checkbox'),recap=field(settings,'Сжимать старые ответы до рекапа',state.recapOnly??false,'checkbox'),recapDepth=field(settings,'Глубина сохранения полного ответа',state.recapDepth??4,'number');
+  const loreAdvanced=el('details','panel-card');loreAdvanced.append(el('summary','','✧ World Info · scan settings'));legacy.append(loreAdvanced);
   const loreCase=field(loreAdvanced,'Case Sensitive',state.loreCase??false,'checkbox'),loreWhole=field(loreAdvanced,'Match Whole Words',state.loreWhole??false,'checkbox'),loreNames=field(loreAdvanced,'Include names',state.loreNames??false,'checkbox'),loreRecursive=field(loreAdvanced,'Recursive scanning',state.loreRecursive??false,'checkbox'),loreRecursionSteps=field(loreAdvanced,'Maximum recursion steps',state.loreRecursionSteps??8,'number');
   const groupScoring=field(loreAdvanced,'Use group scoring',state.loreGroupScoring??false,'checkbox');
   const loreMin=field(loreAdvanced,'Minimum activations',state.loreMinActivations??0,'number'),loreMinDepth=field(loreAdvanced,'Minimum activation depth limit (0 = unlimited)',state.loreMinDepthMax??0,'number'),loreStrategy=choice(loreAdvanced,'Character / global insertion strategy',[['0','Evenly by order'],['1','Character first'],['2','Global first']],String(state.loreStrategy??0)),loreNoteScan=field(loreAdvanced,'Scan Author’s Note',state.loreNoteScan??false,'checkbox');
   loreAdvanced.append(el('p','panel-note','Silver Lore · original scan engine. Set recursion limit to 0 to allow minimum-activation depth expansion; scan remains worker-bounded.'));
   const collect=()=>({loreMinActivations:Number(loreMin.value),loreMinDepthMax:Number(loreMinDepth.value),loreStrategy:Number(loreStrategy.value),loreNoteScan:loreNoteScan.checked,loreGroupScoring:groupScoring.checked,loreCase:loreCase.checked,loreWhole:loreWhole.checked,loreNames:loreNames.checked,loreRecursive:loreRecursive.checked,loreRecursionSteps:Number(loreRecursionSteps.value),preset:choose.value||null,orderKey:order.value,context:Number(context.value),output:Number(output.value),scenario:scenario.value,summary:summary.value,note:{position:notePosition.value,text:note.value,enabled:enabled.checked,depth:Number(depth.value),role:noteRole.value,frequency:Number(freq.value)},scanDepth:Number(scan.value),loreBudget:Number(loreBudget.value),regex:regex.checked,recapOnly:recap.checked,recapDepth:Number(recapDepth.value)});
-  const inspect=el('section','panel-card spectrum-inspector');body.append(inspect);inspect.append(el('h3','','Prompt Inspector'));
+  const inspect=el('details','panel-card spectrum-inspector');body.append(inspect);inspect.append(el('summary','','Предпросмотр промпта · локально'));
   const result=el('div','spectrum-result');
   settings.append(el('p','panel-note','Пресет и общие параметры RP применяются ко всем RP-историям автоматически. Author’s Note (текст и все параметры) общий для RP-историй. Сценарий и Summary остаются в этой истории.'));
   const localValue=v=>story?{scenario:v.scenario,summary:v.summary,...(story.assistant?{context:v.context,output:v.output}:{})}:null;
@@ -113,7 +113,8 @@ export function mountSpectrum(parent){
   let lastGlobal,lastLocal,settingsSave,presetSave=null,activeChoice=choose.value;
   if(story){
    inspect.append(button('Собрать запрос',safe(async()=>{await flushIdentityEdits();const before=currentStory();if(!before||before.id!==story.id)throw Error('История изменилась');story=before;result.replaceChildren(el('p','panel-note','Компиляция…'));const v=await api('/preview',{story:before.id,revision:before.revision,settings:collect(),draft:document.getElementById('narrative-draft')?.value??'',tokenizerModel:selectedConnection(before.id)?.model??null,promptPostProcessing:selectedConnection(before.id)?.promptPostProcessing??'none',inheritPresetSettings:selectedConnection(before.id)?.inheritPresetSettings,webSearch:selectedConnection(before.id)?.webSearch===true,macroRuntime:macroRuntime(),localTokenizer:true});if(!live()||currentStory()?.id!==before.id||currentStory()?.revision!==before.revision)return;observePreview(v);showResult(v,result)})));
-  }else settings.append(el('p','panel-note','Открой историю для привязки и предпросмотра.'));
+  }else inspect.append(el('p','panel-note','Открой историю, чтобы собрать локальный снимок запроса.'));
+  inspect.append(el('p','panel-note','Собирает сообщения, активные лорбуки и память без отправки модели. Фактический HTTP-запрос — в Observatory.'));
   inspect.append(result);
   let editorEpoch=0;
   const markSettings=()=>settingsSave?.changed();
@@ -140,8 +141,14 @@ export function mountSpectrum(parent){
      try{const result=await api('/tokens',{model,texts:items.map(x=>x.text)});if(!live()||n!==editorEpoch||ticket!==tokenEpoch||model!==selectedConnection(story?.id)?.model)return;if(result.status!=='local-text'||result.counts?.length!==items.length||result.counts.some(x=>!Number.isSafeInteger(x)||x<0))return;tokenEngine=result.engine+(result.approximate?' · приблизительно':'');for(const [i,x] of items.entries())if((x.p.content??'')===x.text)tokenCache.set(x.p,{text:x.text,count:result.counts[i],approximate:result.approximate});updateAmounts()}catch{/* Keep the immediate estimate when the optional local tokenizer is unavailable. */}
     },400)
    }
-   function prepare(){editingOrder=order.value;const selectedOrder=orders.find(o=>String(o.character_id)===order.value);const by=new Map(preset.prompts.map(p=>[p.identifier,p]));const seen=new Set();entries=(selectedOrder?.order??preset.prompts.map(p=>({identifier:p.identifier,enabled:p.enabled!==false}))).map(o=>{seen.add(o.identifier);return {p:by.get(o.identifier),enabled:o.enabled!==false}}).filter(x=>x.p);for(const p of preset.prompts)if(!seen.has(p.identifier))entries.push({p,enabled:false});paint();countLater()}
+   function prepare(){editingOrder=order.value;const selectedOrder=orders.find(o=>String(o.character_id)===order.value);const by=new Map(preset.prompts.map(p=>[p.identifier,p]));const seen=new Set();entries=(selectedOrder?.order??preset.prompts.map(p=>({identifier:p.identifier,enabled:p.enabled!==false}))).map(o=>{seen.add(o.identifier);return {p:by.get(o.identifier),enabled:o.enabled!==false}}).filter(x=>x.p);paint();countLater()}
    let expanded=null,drag=null;
+   const library=el('details','panel-card prompt-library');library.append(el('summary','','Библиотека сохранённых блоков'));const libraryList=el('div','prompt-library-list'),libraryStatus=el('p','panel-note');library.append(libraryStatus,libraryList);
+   function revealText(id){requestAnimationFrame(()=>{const row=list.querySelector('[data-prompt-id="'+CSS.escape(id)+'"]');const target=row?.querySelector('textarea[aria-label="Текст блока"]')??row?.querySelector('.prompt-detail');target?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})})}
+   function removeFromList(id){entries=entries.filter(e=>e.p.identifier!==id);if(expanded===id)expanded=null;paint();countLater();markPreset()}
+   function restoreBlock(p){if(entries.some(e=>e.p.identifier===p.identifier))return;entries.push({p,enabled:true});expanded=p.identifier;search.value='';paint();countLater();markPreset();revealText(p.identifier)}
+   function deleteStored(ids){const selected=preset.prompts.filter(p=>ids.includes(p.identifier)&&!p.marker);if(!selected.length)return;const keys=new Set(selected.map(p=>p.identifier));if(!confirm('Удалить из библиотеки пресета '+selected.length+' блок(ов)? Они исчезнут из всех порядков этого пресета. Предыдущие ревизии сохранятся.'))return;preset.prompts=preset.prompts.filter(p=>!keys.has(p.identifier));entries=entries.filter(e=>!keys.has(e.p.identifier));for(const o of orders)if(Array.isArray(o.order))o.order=o.order.filter(x=>!keys.has(x.identifier));if(keys.has(expanded))expanded=null;paint();countLater();markPreset()}
+   function paintLibrary(){const active=new Set(entries.map(e=>e.p.identifier)),stored=preset.prompts.filter(p=>!active.has(p.identifier));libraryStatus.textContent='Вне списка: '+stored.length+' · всего сохранено: '+preset.prompts.length;libraryList.replaceChildren();const blanks=preset.prompts.filter(p=>!p.marker&&p.name==='Новый блок'&&!String(p.content??'').trim());if(blanks.length)libraryList.append(button('Удалить пустые новые блоки ('+blanks.length+')',()=>deleteStored(blanks.map(p=>p.identifier))));for(const p of stored){const row=el('div','prompt-library-row');row.append(el('span','',p.name||p.identifier),button('Вернуть',()=>restoreBlock(p)));if(!p.marker)row.append(button('Удалить навсегда',()=>deleteStored([p.identifier])));libraryList.append(row)}if(!stored.length)libraryList.append(el('p','panel-note','Все сохранённые блоки находятся в списке.'))}
    function move(from,to){if(from===to||from<0||to<0||from>=entries.length||to>=entries.length)return;const [item]=entries.splice(from,1);entries.splice(to,0,item);paint();markPreset();const grip=list.querySelector('[data-prompt-id="'+CSS.escape(item.p.identifier)+'"] .prompt-grip');grip?.focus({preventScroll:true})}
    function beginDrag(event,index,grip){
     if(drag||event.button!==0||!event.isPrimary)return;
@@ -166,33 +173,31 @@ export function mountSpectrum(parent){
     for(const [i,e] of entries.entries()){
      const p=e.p;if(q&&![p.name,p.identifier,p.role].some(x=>String(x??'').toLowerCase().includes(q)))continue;
      const d=el('section','spectrum-block'),row=el('div','prompt-row'),toggle=el('input');d.dataset.index=String(i);d.dataset.promptId=p.identifier;toggle.type='checkbox';toggle.checked=e.enabled;toggle.setAttribute('aria-label','Активен: '+(p.name||p.identifier));
-     const title=button('',()=>{expanded=expanded===p.identifier?null:p.identifier;paint()});title.className='prompt-row-title';title.setAttribute('aria-expanded',String(expanded===p.identifier));title.append(el('span','',p.name||p.identifier),el('small','',p.role+' · '+(p.marker?'marker':Number(p.injection_position)===1?'@D'+(p.injection_depth??0):'порядок пресета')));
+     const title=button('',()=>{expanded=expanded===p.identifier?null:p.identifier;paint();if(expanded)revealText(expanded)});title.className='prompt-row-title';title.setAttribute('aria-expanded',String(expanded===p.identifier));title.append(el('span','',p.name||p.identifier),el('small','',p.role+' · '+(p.marker?'marker':Number(p.injection_position)===1?'@D'+(p.injection_depth??0):'порядок пресета')));
      const grip=el('button','prompt-grip','⠿');grip.type='button';grip.title='Перетащить модуль · ↑ ↓ на клавиатуре';grip.setAttribute('aria-label','Переместить '+(p.name||p.identifier));grip.onpointerdown=e=>beginDrag(e,i,grip);grip.onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();move(i,i+(e.key==='ArrowUp'?-1:1))}};
      const up=button('↑',()=>move(i,i-1)),down=button('↓',()=>move(i,i+1));
      up.disabled=!i;down.disabled=i===entries.length-1;up.setAttribute('aria-label','Поднять '+(p.name||p.identifier));down.setAttribute('aria-label','Опустить '+(p.name||p.identifier));
      toggle.onchange=()=>{e.enabled=toggle.checked;d.classList.toggle('prompt-disabled',!e.enabled);updateOverview();markPreset()};
-     d.classList.toggle('prompt-disabled',!e.enabled);const amount=el('span','prompt-amount',labelBlock(p));amount.title='Токены текста до раскрытия макросов; точнее — в Prompt Inspector';row.append(grip,title,amount,toggle);d.append(row);list.append(d);
+     d.classList.toggle('prompt-disabled',!e.enabled);const amount=el('span','prompt-amount',labelBlock(p));amount.title='Токены текста до раскрытия макросов; точнее — в Prompt Inspector';const remove=transferIcon('Убрать из списка: '+(p.name||p.identifier),'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',()=>removeFromList(p.identifier));remove.classList.add('prompt-remove');row.append(grip,title,amount,toggle,remove);d.append(row);list.append(d);
      if(expanded!==p.identifier)continue;
-     const detail=el('div','prompt-detail'),orderTools=el('div','prompt-order-tools');orderTools.append(up,down);detail.append(orderTools);d.append(detail);
+     const detail=el('div','prompt-detail'),orderTools=el('div','prompt-order-tools');orderTools.append(up,down);d.append(detail);
+     if(!p.marker){const t=field(detail,'Текст блока',p.content??'','textarea');t.rows=9;t.oninput=()=>{p.content=t.value;amount.textContent=labelBlock(p);updateOverview();countLater();markPreset()}}else detail.append(el('p','panel-note','Динамический маркер · '+p.identifier));
      const nm=field(detail,'Название блока',p.name??p.identifier);nm.oninput=()=>{p.name=nm.value;title.firstChild.textContent=p.name;markPreset()};
      const r=choice(detail,'Роль блока',[['system','system'],['user','user'],['assistant','assistant']],p.role??'system');r.onchange=()=>{p.role=r.value;markPreset()};
      const pos=choice(detail,'Позиция блока',[['0','В порядке пресета'],['1','В глубине истории']],String(p.injection_position??0));pos.onchange=()=>{p.injection_position=Number(pos.value);markPreset()};
      const dep=field(detail,'Глубина блока',p.injection_depth??0,'number');dep.oninput=()=>{p.injection_depth=Number(dep.value);markPreset()};
      const pri=field(detail,'Порядок инъекции',p.injection_order??100,'number');pri.oninput=()=>{p.injection_order=Number(pri.value);markPreset()};
-     if(!p.marker){const t=field(detail,'Текст блока',p.content??'','textarea');t.rows=9;t.oninput=()=>{p.content=t.value;amount.textContent=labelBlock(p);updateOverview();countLater();markPreset()}}else detail.append(el('p','panel-note','Динамический маркер · '+p.identifier));
+     detail.append(orderTools);
     }
-    list.scrollTop=scrollTop;if(focusId&&focusKind){const row=list.querySelector('[data-prompt-id="'+CSS.escape(focusId)+'"]');row?.querySelector(focusKind==='title'?'.prompt-row-title':'.prompt-grip')?.focus({preventScroll:true})}
+    paintLibrary();list.scrollTop=scrollTop;if(focusId&&focusKind){const row=list.querySelector('[data-prompt-id="'+CSS.escape(focusId)+'"]');row?.querySelector(focusKind==='title'?'.prompt-row-title':'.prompt-grip')?.focus({preventScroll:true})}
    }
    const commitOrder=()=>{const rows=entries.map(e=>({identifier:e.p.identifier,enabled:e.enabled}));const o=orders.find(x=>String(x.character_id)===editingOrder);if(o)o.order=rows;else {orders.push({character_id:editingOrder,order:rows});preset.prompt_order=orders};};
    order.onchange=()=>{commitOrder();prepare();markSettings()};prepare();
-   const addBlock=button('+',()=>{const p={identifier:crypto.randomUUID(),name:'Новый блок',role:'system',content:'',injection_position:0,injection_depth:0,injection_order:100};preset.prompts.push(p);entries.push({p,enabled:true});expanded=p.identifier;search.value='';paint();countLater();markPreset()});addBlock.className='prompt-add-block';addBlock.title='Добавить блок';addBlock.setAttribute('aria-label','Добавить блок');editor.append(addBlock);
+   const addBlock=button('+',()=>{const p={identifier:crypto.randomUUID(),name:'Новый блок',role:'system',content:'',injection_position:0,injection_depth:0,injection_order:100};preset.prompts.push(p);entries.push({p,enabled:true});expanded=p.identifier;search.value='';paint();countLater();markPreset();revealText(p.identifier)});addBlock.className='prompt-add-block';addBlock.title='Добавить блок';addBlock.setAttribute('aria-label','Добавить блок');editor.append(addBlock,library);
    const collectUtilities=mountUtilityPrompts(editor,preset,false,markPreset);
-   const testHost=el('div'),tester=mountInlineRegexTester(testHost,()=>scriptList(preset));
-   const rules=mountScriptList(editor,{test:r=>tester.open(r),title:'Preset Scripts',rules:scriptList(preset),enabled:preset.extensions?.starlight_regex_enabled!==false,onChange:(rules,enabled)=>{setScriptList(preset,rules);preset.extensions={...preset.extensions,starlight_regex_enabled:enabled};markPreset()}});
    const snapshot=()=>{commitOrder();collectUtilities();return {name:name.value,preset}};
    presetSave=createIdentityAutosave({snapshot,initial:JSON.stringify(snapshot()),onState:notice,write:async value=>{const saved=await api('/'+v.id,{...value,revision:v.revision});v=saved;record=saved;const entry=catalog.find(x=>x.id===saved.id);if(entry){entry.name=saved.name;entry.revision=saved.revision;fillChoices(choose.value)}document.dispatchEvent(new Event('starlight:display-rules'))}});
    name.oninput=markPreset;
-   editor.append(button('Test preset chain',()=>tester.all(()=>rules.enabled()?rules.get():[])),testHost);
    ready();
   }
   choose.disabled=true;file.disabled=true;syncTransfer();settings.inert=true;await safe(()=>loadEditor(false))();

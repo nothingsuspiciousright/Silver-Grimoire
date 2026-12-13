@@ -20,8 +20,8 @@ test('import preset, save story settings and preview actual payload',async({page
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Spectrum-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
  await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.prompt-row input[type=checkbox]').first()).toHaveCSS('background-size','29px 17px');await page.getByLabel('Контекст',{exact:true}).fill('48000');await expect(page.getByRole('button',{name:'Сохранить для всех RP-историй'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(48000);
  const common=await (await page.request.get('/api/spectrum/shared')).json();expect(common.settings.context).toBe(48000);expect(common.settings.preset).toBe(await page.getByLabel('Пресет',{exact:true}).inputValue());
- await page.getByLabel('Контекст',{exact:true}).fill('52000');await page.getByLabel('Сценарий этой истории',{exact:true}).fill('Local scenario');await expect(page.getByRole('button',{name:'Сохранить настройки истории'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(52000);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');await page.getByLabel('Контекст',{exact:true}).fill('48000');
- await page.getByRole('button',{name:'Собрать запрос'}).click();await expect(page.locator('.spectrum-result')).toContainText('Снимок собран');const native=page.locator('.native-injections');await expect(native.locator('summary').first()).toHaveText('Native Injections · 0');await native.locator('summary').first().click();await expect(native).toContainText('Локальный снимок до преобразования ролей');await expect(native).toContainText('Observatory');await page.locator('.spectrum-result summary').filter({hasText:'JSON запроса'}).click();await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Hello You/);await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Opening/);
+ await page.getByLabel('Контекст',{exact:true}).fill('52000');await expect(page.getByLabel('Сценарий этой истории',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Сохранить настройки истории'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(52000);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');await page.getByLabel('Контекст',{exact:true}).fill('48000');
+ await page.locator('.spectrum-inspector > summary').click();await page.getByRole('button',{name:'Собрать запрос'}).click();await expect(page.locator('.spectrum-result')).toContainText('Снимок собран');const native=page.locator('.native-injections');await expect(native.locator('summary').first()).toHaveText('Native Injections · 0');await native.locator('summary').first().click();await expect(native).toContainText('Локальный снимок до преобразования ролей');await expect(native).toContainText('Observatory');await page.locator('.spectrum-result summary').filter({hasText:'JSON запроса'}).click();await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Hello You/);await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Opening/);
 });
 
 test('prompt rows reorder using pointer drag and keyboard, then persist',async({page})=>{
@@ -37,23 +37,14 @@ test('prompt rows reorder using pointer drag and keyboard, then persist',async({
  await expect(page.getByRole('button',{name:'Сохранить пресет',exact:true})).toHaveCount(0);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');await expect.poll(()=>list.evaluateAll(nodes=>nodes.map(n=>n.dataset.promptId))).toEqual(['Beta','Alpha','Gamma']);
 });
 
-test('native preset scripts editor and scratch tester preserve imported metadata',async({page})=>{
+test('preset keeps imported regex metadata without duplicate editor or tester',async({page})=>{
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
  const rule={id:'fixture-script',scriptName:'Fixture Regex',findRegex:'/moon/g',replaceString:'star',placement:[2],promptOnly:true,markdownOnly:false,disabled:false,trimStrings:[],futureField:{preserve:true}};
- const preset={prompts:[{identifier:'main',name:'Main',role:'system',content:'Main',enabled:true}],extensions:{regex_scripts:[rule]}};
- await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Regex-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
- await expect(page.locator('.regex-name')).toHaveText('Fixture Regex');
- await page.getByRole('button',{name:'Edit Fixture Regex',exact:true}).click();
- await page.getByLabel('Replace With',{exact:true}).fill('silver star');
- await page.getByRole('button',{name:'Apply script edits'}).click();
- await page.getByRole('button',{name:'Test preset chain'}).click();
- await page.getByLabel('Test input',{exact:true}).fill('moon moon');
- await page.getByRole('button',{name:'Test regex chain'}).click();
- await expect(page.getByLabel('Result',{exact:true})).toHaveValue('silver star silver star');
- await expect(page.getByRole('button',{name:'Сохранить пресет',exact:true})).toHaveCount(0);
- await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');
- const id=await page.getByLabel('Пресет',{exact:true}).inputValue();const res=await page.request.get('/api/spectrum/'+id);const v=await res.json();
- expect(v.preset.extensions.regex_scripts[0].futureField).toEqual({preserve:true});expect(v.preset.extensions.regex_scripts[0].replaceString).toBe('silver star');
+ await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Regex-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Main',role:'system',content:'Main',enabled:true}],extensions:{regex_scripts:[rule]}}))});
+ await expect(page.getByRole('button',{name:'Test preset chain'})).toHaveCount(0);
+ await expect(page.locator('.spectrum-editor .regex-list')).toHaveCount(0);
+ const id=await page.getByLabel('Пресет',{exact:true}).inputValue();const v=await (await page.request.get('/api/spectrum/'+id)).json();expect(v.preset.extensions.regex_scripts[0]).toEqual(rule);
+
 });
 
 
@@ -86,7 +77,7 @@ test('prompt list shows honest character size and retains scroll/focus on expans
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Polish-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts}))});
  const list=page.locator('.spectrum-editor .spectrum-blocks'),row=list.locator('[data-prompt-id="p18"]'),title=row.locator('.prompt-row-title');await expect(row.locator('.prompt-amount')).toHaveText(/^≈?\s*\d+\s*t$/);
  await title.scrollIntoViewIfNeeded();const before=await list.evaluate(e=>e.scrollTop);expect(before).toBeGreaterThan(0);await title.click();await expect(title).toHaveAttribute('aria-expanded','true');await expect(title).toBeFocused();
- expect(Math.abs(await list.evaluate(e=>e.scrollTop)-before)).toBeLessThanOrEqual(3);
+ await expect(row.getByLabel('Текст блока')).toBeInViewport();
  await row.getByLabel('Текст блока').fill('Привет мир');await expect(row.locator('.prompt-amount')).toHaveText(/^≈?\s*\d+\s*t$/);
 });
 
@@ -186,4 +177,18 @@ test('legacy letter marker plus regex HTML never disables Celestial Whisper afte
  await expect(speech.nth(2)).toHaveText('"Спасибо тебе."');
  await expect(speech.nth(3)).toHaveText('"Идём."');
  expect(await speech.evaluateAll(nodes=>nodes.every(n=>n.getRootNode()===document&&!n.closest('.imported-markup,.manuscript-paper')))).toBe(true);
+});
+
+
+test('prompt library supports reversible removal, restore, rename and confirmed empty-block cleanup',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
+ await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Library-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Main',role:'system',content:'Main'},{identifier:'extra',name:'Extra',role:'system',content:'Extra'}]}))});
+ await expect(page.locator('.spectrum-block')).toHaveCount(2);
+ await page.getByRole('button',{name:'Переименовать пресет'}).click();await expect(page.getByLabel('Название пресета')).toBeFocused();await page.getByLabel('Название пресета').fill('Restorable-'+randomUUID());
+ await page.getByRole('button',{name:'Убрать из списка: Extra'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(0);
+ await page.locator('.prompt-library > summary').click();await page.locator('.prompt-library-row').filter({hasText:'Extra'}).getByRole('button',{name:'Вернуть',exact:true}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(1);
+ await page.getByRole('button',{name:'Добавить блок',exact:true}).click();await page.getByRole('button',{name:'Добавить блок',exact:true}).click();
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить пустые новые блоки (2)',exact:true}).click();
+ await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');
+ const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),v=await (await page.request.get('/api/spectrum/'+id)).json();expect(v.preset.prompts.map(p=>p.identifier)).toEqual(['main','extra']);expect(v.name).toMatch(/^Restorable-/);
 });

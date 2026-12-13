@@ -1855,3 +1855,10 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
  
 
 #orbit-menu .orbit-archive-applied{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+#panel .preset-transfer-bar{grid-template-columns:minmax(0,1fr) repeat(3,32px)}
+#panel .preset-transfer-bar>.preset-transfer-icon{width:32px;min-width:32px}
+#panel .prompt-row>.prompt-remove{flex:0 0 25px;width:25px;min-width:25px;padding:2px;color:var(--muted)}
+#panel .prompt-remove svg{width:15px;height:15px}
+#panel .prompt-library-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 0;border-bottom:1px solid var(--line)}
+#panel .prompt-library-row>span{flex:1;min-width:80px;overflow-wrap:anywhere}
