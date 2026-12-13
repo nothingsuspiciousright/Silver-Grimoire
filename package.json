@@ -24,7 +24,8 @@
     "macro-parser:install": "node scripts/install-macro-parser.mjs",
     "test:native-macros": "node scripts/test-native-macros.mjs",
     "gateway:install": "node scripts/install-silly-upstream.mjs",
-    "gateway:verify": "node scripts/install-silly-upstream.mjs --verify"
+    "gateway:verify": "node scripts/install-silly-upstream.mjs --verify",
+    "literary:benchmark": "node scripts/literary-benchmark.mjs"
   },
   "license": "AGPL-3.0-only",
   "author": "nothingsuspiciousright",
