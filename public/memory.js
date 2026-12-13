@@ -389,6 +389,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     if(e.distillationDraft){
      const draft=details(group,'✦ Review epoch draft');draft.open=true;
      const t=field(draft,'Epoch synthesis',e.distillationDraft.text,'textarea');
+     if(e.distillationDraft.chronos?.matches)note(draft,'⚠ Chronos: возможное повторение защищённого текста · строки '+e.distillationDraft.chronos.matchedLines.join(', ')+'. Проверь права знаний. Это буквальное совпадение, не семантический вердикт.');
      const before=members.reduce((n,v)=>n+v.text.length,0);note(draft,'Original text: '+before+' characters · draft: '+e.distillationDraft.text.length+' characters. Exact token savings are calculated by Spectrum.');
      const approve=button(draft,'Approve reviewed epoch',()=>{if(confirm('Review chronology, relationships, obligations and knowledge permissions. Replace full volumes in the prompt with this synthesis? Originals remain available.'))action({type:'stable-epoch-approve',epoch:e.id,signature:e.distillationDraft.signature,text:t.value,reviewed:true})()});
      if(!epochReview)epochReview={approve,protectedCount,eligible,title:e.title,draft};
