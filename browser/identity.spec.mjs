@@ -276,3 +276,14 @@ test('Assistant nested profile closes on one cross; Back remains separate; story
  await expect(page.locator('#story-title')).toHaveText('Silver Grimoire');
  const saved=await page.request.get('/api/stories/'+story.id);expect(saved.ok()).toBeTruthy();expect((await saved.json()).title).toBe(title);
 });
+
+
+test('character editor has large resizable description, portrait crop and wardrobe, and last chat preview',async({page})=>{
+ await page.goto('/');const name='Wardrobe '+randomUUID(),headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};const card=await(await page.request.post('/api/identity',{headers,data:{kind:'character',payload:{name,description:'Definition'}}})).json();
+ await page.request.post('/api/stories',{headers,data:{title:name+' chat',text:'Last scene excerpt',binding:{character:card.id}}});
+ await panel(page,'Персонажи');await page.getByRole('button',{name:'Открыть '+name,exact:true}).click();await page.locator('#character-defs').click();
+ await expect(page.getByLabel('Описание',{exact:true})).toHaveAttribute('rows','8');await expect(page.getByRole('button',{name:'Изменить высоту описания'})).toBeVisible();await expect(page.locator('.persona-wardrobe')).toContainText('Гардероб портретов');
+ const old=page.locator('#character-old-stories');await old.locator('summary').click();await expect(old.locator('.character-chat-preview')).toHaveText('Last scene excerpt');
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,100,100);return c.toDataURL('image/png').split(',')[1]});
+ await page.getByLabel('Загрузить портрет',{exact:true}).setInputFiles({name:'portrait.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});await expect(page.locator('.portrait-crop-dialog')).toBeVisible();await page.getByRole('button',{name:'Обрезать и загрузить'}).click();await expect(page.locator('.portrait-crop-dialog')).toHaveCount(0);await expect(page.locator('.persona-wardrobe .persona-outfit')).toHaveCount(1);
+});

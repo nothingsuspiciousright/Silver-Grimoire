@@ -1893,3 +1893,19 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
 .nav-item>.menu-section-icon{width:19px;height:19px}
 .panel-grid .atlas-section-label>.menu-section-icon{width:16px;height:16px;flex:0 0 16px;margin:0}
 .panel-grid .atlas-section-label>span:last-child{min-width:0;overflow-wrap:anywhere}
+
+/* Character definitions and local portrait framing. */
+#panel .definition-resizable{position:relative}
+#panel textarea.character-description{min-height:160px;height:calc(8 * 1.5em + 22px);resize:vertical;box-sizing:border-box}
+#panel .definition-resize-grip{position:absolute;bottom:0;right:0;width:25px;height:25px;min-height:0;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;touch-action:none;cursor:ns-resize}
+#panel .definition-resize-grip::after{content:"";position:absolute;right:4px;bottom:4px;width:12px;height:12px;background:repeating-linear-gradient(135deg,transparent 0 3px,var(--muted) 3px 4px);clip-path:polygon(100% 0,100% 100%,0 100%)}
+#panel .definition-resizable:has(textarea[hidden]) .definition-resize-grip{display:none}
+#panel .character-story-link .character-chat-title{display:block;margin-bottom:4px;white-space:normal}
+#panel .character-story-link .character-chat-preview{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.45}
+.portrait-crop-dialog{width:min(420px,94vw);max-height:94dvh;overflow:auto;margin:auto;padding:12px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px}
+.portrait-crop-dialog::backdrop{background:#0009;backdrop-filter:blur(4px)}
+.portrait-crop-body{display:grid;gap:8px;justify-items:stretch}.portrait-crop-body h3{text-align:center;font-weight:400}
+.portrait-crop-preview{display:block;width:auto;max-width:100%;height:min(42dvh,340px);margin:auto;aspect-ratio:620/950;border-radius:6px;border:1px solid var(--line)}
+.portrait-crop-controls{display:grid;gap:4px}.portrait-crop-controls .library-field{margin:0}.portrait-crop-controls input{width:100%;accent-color:var(--accent)}
+.portrait-crop-body .library-bar{display:flex;flex-wrap:wrap;gap:5px}.portrait-crop-body .library-bar button{flex:1 1 auto;min-height:38px}
+body[data-incognito="on"] .portrait-crop-preview{filter:grayscale(100%) blur(22px) brightness(.45) contrast(1.15)}

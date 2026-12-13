@@ -82,3 +82,12 @@ test('character favorites are native metadata, preserve card payload and persist
  const unpinned=await identity.save({revision:next.revision,favorite:false},v.id);assert.equal(unpinned.updatedAt,next.updatedAt);assert.equal(unpinned.revision,next.revision+1);assert.equal((await identity.list()).items.find(x=>x.id===v.id).favorite,false);assert.deepEqual(unpinned.payload,card);
  await assert.rejects(identity.save({revision:unpinned.revision,favorite:'yes'},v.id));
 });
+
+
+test('character wardrobe retains old portraits and never changes card definitions',async t=>{
+ const {identity}=await setup(t);const a=await identity.upload(pixel),b=await identity.upload(Buffer.concat([pixel,Buffer.from('character outfit')]));
+ let v=await identity.save({kind:'character',payload:{name:'Wardrobe',description:'Canon'},portrait:a.hash,portraitVariants:[b.hash]});const original=structuredClone(v.payload);
+ v=await identity.save({revision:v.revision,portrait:b.hash},v.id);assert.equal(v.portrait,b.hash);assert.deepEqual(v.portraitVariants,[a.hash]);assert.deepEqual(v.payload,original);
+ assert.deepEqual((await identity.list()).items.find(x=>x.id===v.id).portraitVariants,[a.hash]);
+ v=await identity.save({revision:v.revision,portrait:a.hash},v.id);assert.deepEqual(v.portraitVariants,[b.hash]);
+});
