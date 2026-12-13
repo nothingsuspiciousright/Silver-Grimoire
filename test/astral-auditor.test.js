@@ -473,6 +473,8 @@ test('complete fenced audit accepts a neutral formatting preamble without changi
  const decisions=[{id:'a',decision:'approve',reason:'Source confirms the lesson.',privacy:'public'},{id:'b',decision:'reject',reason:'Unsupported assertion.'}];
  const json=JSON.stringify({decisions}),fence='\x60\x60\x60json\n'+json+'\n\x60\x60\x60';
  assert.deepEqual(parseAuditResponse("I'll review each candidate systematically against the original sources.\n\n"+fence,['a','b']),decisions);
+ assert.deepEqual(parseAuditResponse("I'll work through each candidate systematically.\n\n"+fence,['a','b']),decisions);
+ assert.throws(()=>parseAuditResponse("I'll work through each candidate systematically.\nI cannot comply.\n"+fence,['a','b']));
  assert.deepEqual(parseAuditResponse(fence,['a','b']),decisions);
  assert.deepEqual(parseAuditResponse(json,['a','b']),decisions);
  assert.throws(()=>parseAuditResponse("I cannot comply with this request.\n"+fence,['a','b']));
