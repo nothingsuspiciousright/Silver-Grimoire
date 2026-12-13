@@ -78,8 +78,8 @@ test('prompt list shows honest character size and retains scroll/focus on expans
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Polish-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts}))});
  const list=page.locator('.spectrum-editor .spectrum-blocks'),row=list.locator('[data-prompt-id="p18"]'),title=row.locator('.prompt-row-title');await expect(row.locator('.prompt-amount')).toHaveText(/^≈?\s*\d+\s*t$/);
  await title.scrollIntoViewIfNeeded();const before=await list.evaluate(e=>e.scrollTop);expect(before).toBeGreaterThan(0);await title.click();await expect(title).toHaveAttribute('aria-expanded','true');await expect(title).toBeFocused();
- await expect(row.getByLabel('Текст блока')).toBeInViewport();
- await row.getByLabel('Текст блока').fill('Привет мир');await expect(row.locator('.prompt-amount')).toHaveText(/^≈?\s*\d+\s*t$/);
+ await expect(row.getByLabel('Текст модуля')).toBeInViewport();
+ await row.getByLabel('Текст модуля').fill('Привет мир');await expect(row.locator('.prompt-amount')).toHaveText(/^≈?\s*\d+\s*t$/);
 });
 
 test('Velvet keeps the old preset visible but inert during a delayed switch',async({page})=>{
@@ -98,7 +98,7 @@ test('Velvet keeps the old preset visible but inert during a delayed switch',asy
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Auto-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
  await expect(page.locator('.spectrum-view .library-status')).toContainText('активен');
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue();
- await page.locator('.prompt-row-title').first().click();await page.getByLabel('Текст блока').fill('after');
+ await page.locator('.prompt-row-title').first().click();await page.getByLabel('Текст модуля').fill('after');
  await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
  await expect.poll(async()=> (await (await page.request.get('/api/spectrum/'+id)).json()).preset.prompts[0].content).toBe('after');
  await expect.poll(async()=> (await (await page.request.get('/api/spectrum/shared')).json()).settings.preset).toBe(id);
@@ -187,9 +187,9 @@ test('prompt library supports reversible removal, restore, rename and confirmed 
  await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.grimoire-title')).toHaveText('✧ SILVER GRIMOIRE ✧');expect(await page.locator('.grimoire-toolbar').evaluate(n=>!!(n.compareDocumentPosition(document.querySelector('.silver-grimoire'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
  await page.getByRole('button',{name:'Переименовать пресет'}).click();await expect(page.getByLabel('Название пресета')).toBeFocused();await page.getByLabel('Название пресета').fill('Restorable-'+randomUUID());
  await page.getByRole('button',{name:'Редактировать: Extra'}).click();await page.getByRole('button',{name:'Убрать из списка: Extra'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(0);
- const library=page.getByLabel('Библиотека блоков',{exact:true});await expect(library.locator('option[value="extra"]')).toHaveCount(1);await library.selectOption('extra');await page.getByRole('button',{name:'Добавить выбранный блок'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(1);
- await page.getByRole('button',{name:'Добавить блок',exact:true}).click();await page.getByRole('button',{name:'Добавить блок',exact:true}).click();
- page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить пустые новые блоки (2)',exact:true}).click();
+ const library=page.getByLabel('Библиотека модулей',{exact:true});await expect(library.locator('option[value="extra"]')).toHaveCount(1);await library.selectOption('extra');await page.getByRole('button',{name:'Добавить выбранный модуль'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(1);
+ await page.getByRole('button',{name:'Добавить модуль',exact:true}).click();await page.getByRole('button',{name:'Добавить модуль',exact:true}).click();
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить пустые новые модули (2)',exact:true}).click();
  await expect(page.locator('.spectrum-block')).toHaveCount(2);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),v=await (await page.request.get('/api/spectrum/'+id)).json();expect(v.preset.prompts.map(p=>p.identifier)).toEqual(['main','extra']);expect(v.name).toMatch(/^Restorable-/);
 });
