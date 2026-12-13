@@ -350,7 +350,29 @@ export function openPromptView(story,row,getStory){
 }
 
 
-export function openMessageItemization(row){
+// Copy the entire saved active branch, not the historical request or the virtual reader window.
+function historyCopyCard(story){
+ const card=el('section','panel-card'),status=el('p','panel-note'),area=el('textarea','');
+ status.setAttribute('role','status');area.hidden=true;area.readOnly=true;area.rows=6;area.style.width='100%';area.setAttribute('aria-label','Текст всей истории');
+ const copy=button('Копировать всю историю',async()=>{
+  copy.disabled=true;status.textContent='Чтение всей истории…';area.hidden=true;area.value='';
+  try{
+   const transcript=fetch('/api/stories/'+encodeURIComponent(story.id)+'/txt?revision='+encodeURIComponent(story.revision),{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.text()});
+   let copied=false;
+   // Promise-backed clipboard items preserve the original click activation during large exports.
+   if(typeof ClipboardItem==='function'&&typeof navigator.clipboard?.write==='function'){
+    try{await navigator.clipboard.write([new ClipboardItem({'text/plain':transcript.then(t=>new Blob([t],{type:'text/plain'}))})]);copied=true}catch{}
+   }
+   const value=await transcript;
+   if(!copied){try{await navigator.clipboard.writeText(value);copied=true}catch{}}
+   if(copied){status.textContent='✧ Вся история скопирована';return}
+   area.value=value;area.hidden=false;area.focus();area.select();status.textContent='Буфер обмена недоступен · текст выделен для ручного копирования';
+  }catch(e){status.textContent='Не удалось прочитать историю · '+e.message}
+  finally{copy.disabled=false}
+ });
+ card.append(copy,el('p','panel-note','С первого до последнего сообщения · только выбранные варианты · обычный текст.'),status,area);return card;
+}
+export function openMessageItemization(row,story=null){
   document.getElementById('message-itemization')?.close();
   const dialog=el('dialog','message-itemization');dialog.id='message-itemization';dialog.setAttribute('aria-labelledby','message-itemization-title');
   const top=el('div','panel-top'),title=el('h2','','✧ Prompt Itemization');title.id='message-itemization-title';
@@ -361,7 +383,7 @@ export function openMessageItemization(row){
   if(row.generationPreset)line(identity,'Пресет',row.generationPreset.name);
   if(row.generationIdentity?.persona)line(identity,'Персона',row.generationIdentity.persona+(row.generationIdentity.facet?' · '+row.generationIdentity.facet:''));
   if(Number.isFinite(row.generationMs))line(identity,'Время генерации',(row.generationMs/1000).toFixed(1)+' с');
-  body.append(identity,note,content);dialog.append(top,body);document.body.append(dialog);
+  body.append(identity);if(story?.id&&Number.isSafeInteger(story.revision))body.append(historyCopyCard(story));body.append(note,content);dialog.append(top,body);document.body.append(dialog);
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
   function paint(record){
    if(!dialog.open||!dialog.isConnected)return;
