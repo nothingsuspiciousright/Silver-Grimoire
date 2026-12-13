@@ -404,7 +404,11 @@ export function openMessageItemization(row){
    if(!delivery){note.textContent='Исторический снимок не сохранён или недоступен. Текущая Хроника не подставляется вместо него.';return}
    note.textContent=(delivery.generationMode==='continue'?'Снимок запроса Continue, создавшего этот вариант. ':'')+'Это память, выбранная для данного запроса, а не доказательство её влияния на ответ. '+(delivery.wireObserved?'Точное присутствие проверено по отправленному HTTP-тексту.':'Фактическое HTTP-тело недоступно; показан результат компилятора.');
    const entries=Array.isArray(delivery.entries)?delivery.entries:[];
-   if(!entries.length){content.append(el('p','panel-note','Для этого запроса не было отдельных блоков памяти.'));return}
+   if(!entries.length){content.append(el('p','panel-note','Для этого запроса не было отдельных блоков памяти.'));}
+   const relevance=delivery.relevance;
+   if(relevance?.version===1)paintRelevance(content,relevance,entries.some(e=>e.source==='memory:verified'),entries.some(e=>e.source==='memory:verified'&&e.confirmed));
+   else content.append(el('p','panel-note','Диагностика Astral Relevance для этого исторического запроса не сохранена.')); 
+   if(!entries.length)return;
    const totals=el('section','panel-card');line(totals,'Режим памяти',delivery.mode??'—');line(totals,'Блоков выбрано',fmt(entries.length));line(totals,'Точный текст найден в запросе',fmt(entries.filter(e=>e.confirmed).length));content.append(totals);
    for(const entry of entries){
     const block=el('details','panel-card memory-delivery-block');block.append(el('summary','',label(entry.source)));
@@ -417,3 +421,35 @@ export function openMessageItemization(row){
   const q=new URLSearchParams({story:story.id,revision:String(story.revision),message,variant:String(row.chosen??0)});
   fetch('/api/memory-delivery?'+q,{headers:{'X-Starlight-Import':'1'},signal:controller.signal}).then(async r=>r.ok?await r.json():null).then(v=>paint(v?.delivery??null)).catch(()=>paint(null));
  }
+
+// Read-only historical selection diagnostics, not a claim of model attention.
+// Use textContent throughout. No current-memory lookup or secret expansion.
+function paintRelevance(host,snapshot,blockSelected,blockConfirmed){
+ const panel=el('details','panel-card');panel.append(el('summary','','✧ Astral Relevance · почему выбрана память'));panel.open=false;
+ panel.append(el('p','panel-note','Решения локального компилятора для этого варианта. '+(blockConfirmed?'Полный блок Genesis / Anima найден в HTTP-тексте; отдельное влияние записей на ответ неизвестно.':blockSelected?'Блок выбран, но точное присутствие в HTTP не подтверждено.':'Блок Genesis / Anima не найден среди выбранных блоков.')));
+ const labels={'due-today':'Срок сегодня','upcoming':'Ближайшие два дня','scene-state':'Состояние связано со сценой','background-state':'Фоновое состояние','protected':'Защищённый канон','foundation':'Базовая память','closure':'Закрытое обязательство','uncertainty':'Неопределённое состояние','direct-history':'Прямое / смысловое совпадение','weak-history':'Слабая ассоциация','unfocused-history':'Без сигнала сцены','not-relevant':'Недостаточная релевантность','budget':'Не вместилось в бюджет'};
+ for(const [key,value] of Object.entries(snapshot.counts??{}))if(Object.hasOwn(labels,key)&&Number.isSafeInteger(value)&&value>0)line(panel,labels[key],fmt(value));
+ const items=Array.isArray(snapshot.items)?snapshot.items:[];
+ const select=el('select','');select.setAttribute('aria-label','Фильтр воспоминаний');
+ for(const [v,t] of [['all','Все решения'],['selected','Выбрано компилятором'],['deferred','Отложено']]){const o=el('option','',t);o.value=v;select.append(o)}
+ const list=el('div','');let limit=20;
+ const more=button('Показать ещё',()=>{limit+=20;render()});
+ function render(){
+  list.replaceChildren();const filtered=items.filter(r=>select.value==='all'||(select.value==='selected'?r.chosen===true:r.chosen===false));
+  for(const item of filtered.slice(0,limit)){
+   const row=el('section','panel-card');
+   row.append(el('p','', (item.chosen?'✓ ':'○ ')+(labels[item.reason]??'Решение компилятора')+' · '+(item.kind??'')+' / '+(item.category??'')+(Number.isInteger(item.message)?' · #'+item.message:'')));
+   if(item.restricted)row.append(el('p','panel-note','Ограниченная запись · содержание не дублируется в диагностике.'));
+   else if(item.preview)row.append(el('p','',item.preview));
+   if(item.members)line(row,'Записей в связанной цепочке',fmt(item.members));
+   if(Number.isFinite(item.score))line(row,'Локальная оценка релевантности',fmt(item.score));
+   if(item.pastDate)row.append(el('p','panel-note','Срок прошёл; исполнение не подтверждено.'));
+   row.append(el('p','panel-note',String(item.id??'')));list.append(row);
+  }
+  if(!filtered.length)list.append(el('p','panel-note','Нет решений в этой категории.'));
+  more.hidden=filtered.length<=limit;
+ }
+ select.onchange=()=>{limit=20;render()};panel.append(select,list,more);
+ if(snapshot.truncated)panel.append(el('p','panel-note','Показаны до 240 решений из '+fmt(snapshot.total)+'. Суммарные счётчики полные.'));
+ render();host.append(panel);
+}

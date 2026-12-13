@@ -31,8 +31,9 @@ test('Living Composer recalls whole reviewed event chains inside one budget',()=
  const facts=[fact(0,'Sapphire compass triggered the incident. '+('ancient device '.repeat(12))),fact(1,'The western bridge collapsed. '+('stone arch '.repeat(12))),fact(2,'Garden rose was planted. '+('garden rose '.repeat(12))),fact(3,'The gardener received a medal. '+('medal award '.repeat(12))),fact(4,'The secret passage exists.',{category:'secret',hidden:true,knows:['Anne']}),fact(5,'The witness heard a sound.')];
  const s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts,memoryLinks:[link('one','f0','f1'),link('two','f2','f3'),link('private','f4','f5','f5','related')]};
  const run=(q,state=s)=>projectMemory(state,rows,'',q,null,t=>t.length,null,{adaptiveMandatoryBudget:true});
- const full=run('sapphire compass'),chains=full.blocks.flatMap(b=>[...b.content.matchAll(/\[REVIEWED EVENT CHAIN[^\n]*\][\s\S]*?\[\/REVIEWED EVENT CHAIN\]/g)].map(m=>m[0].length));
+ const full=run(''),chains=full.blocks.flatMap(b=>[...b.content.matchAll(/\[REVIEWED EVENT CHAIN[^\n]*\][\s\S]*?\[\/REVIEWED EVENT CHAIN\]/g)].map(m=>m[0].length));
  assert.equal(chains.length,2);
+ const focused=run('sapphire compass');assert.deepEqual(focused.evidence.graph.selectedFactIds,['f0','f1']);assert.equal(focused.evidence.graph.deferredGroups,1);
  s.budget=full.tokens-Math.min(...chains)+1;
  const before=structuredClone(s),a=run('sapphire compass'),b=run('garden rose');
  const tight=run('sapphire compass',{...s,budget:100});

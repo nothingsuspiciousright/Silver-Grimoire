@@ -337,3 +337,14 @@ test('Temporal Anticipation promotes dated public commitments for scene particip
  assert.deepEqual(absent.diagnostics.temporal.dueTodayIds,['other']);
  const no=prioritizeAnima(records,pool,new Map(),entities,{query:'Raven',calendar:{day:null,anchor:'Raven waited.'}});assert.equal(no.diagnostics.temporal.dueToday,0);assert(!no.diagnostics.grouped);
 });
+
+test('relevance snapshot preserves actual decisions, limits previews and never duplicates restricted content',async()=>{
+ const {relevanceSnapshot}=await import('../lib/astral-relevance.js');
+ const rec=(id,extra={})=>({id,index:1,f:{id,kind:'genesis',category:'event',text:'A public event '+id,...extra}});
+ const selected={...rec('a'),sceneTier:'direct',sceneEligible:true,score:5},deferred={...rec('b'),sceneTier:'unmatched',sceneEligible:false,score:0};
+ const secret=rec('s',{hidden:true,knows:['Anne'],text:'SECRET CONTENT DO NOT COPY'});
+ const d=relevanceSnapshot({records:[selected,deferred],selectedIds:['a'],protectedRecords:[secret]});
+ assert.equal(d.counts['direct-history'],1);assert.equal(d.counts['not-relevant'],1);assert.equal(d.counts.protected,1);
+ assert.equal(d.items.find(x=>x.id==='b').chosen,false);assert(!JSON.stringify(d).includes('SECRET CONTENT DO NOT COPY'));
+ const large=relevanceSnapshot({protectedRecords:Array.from({length:300},(_,i)=>rec('r'+i))});assert.equal(large.total,300);assert.equal(large.items.length,240);assert(large.truncated);
+});
