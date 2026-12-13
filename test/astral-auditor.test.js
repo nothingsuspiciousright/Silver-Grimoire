@@ -481,3 +481,14 @@ test('complete fenced audit accepts a neutral formatting preamble without changi
  assert.throws(()=>parseAuditResponse("I'll review each candidate systematically against the original sources.\n"+fence.slice(0,-4),['a','b']));
  assert.throws(()=>parseAuditResponse(fence,['a']));
 });
+
+import {auditResponseDiagnostic} from '../lib/astral-auditor.js';
+test('audit diagnostics separate syntax from schema without leaking response text',()=>{
+ const issue=(value)=>{try{parseAuditResponse(value,['a','b']);assert.fail('expected failure')}catch(e){return auditResponseDiagnostic(e)}};
+ const a={id:'a',decision:'approve',reason:'Source confirms a lesson.',privacy:'public'};
+ assert.equal(issue('{"decisions":[broken secret text'), 'syntax · malformed JSON or unexpected surrounding text');
+ assert.equal(issue(JSON.stringify({decisions:[a,{...a,id:'b',privacy:'private'}]})), 'schema · verdict #2 · privacy');
+ assert.equal(issue(JSON.stringify({decisions:[a,a]})), 'schema · verdict #2 · duplicate candidate ID');
+ assert.equal(issue(JSON.stringify({decisions:[{...a,id:'private identifier'}]})), 'schema · verdict #1 · unknown candidate ID');
+ assert.equal(issue(JSON.stringify({decisions:[{...a,lifecycle:'fulfilled'}]})), 'schema · verdict #1 · lifecycle');
+});
