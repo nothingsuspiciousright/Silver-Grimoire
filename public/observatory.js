@@ -1,7 +1,7 @@
 import {previewSwipeMagic} from './narrative-magic.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
-import {selectedConnection} from './connections.js';
+import {selectedConnection,narrativeConnection} from './connections.js';
 import {contextSavings,contextLayerTotals,appliedArchiveLabel} from './context-meter-core.js';
 // Local diagnostics, no background polling or inference.
 const $=id=>document.getElementById(id);
@@ -278,7 +278,7 @@ export function mountObservatory(parent,story){
     if(!snapshot){
      const {currentStory,macroRuntime}=await import('./narrative.js'),active=currentStory();
      if(!active||active.id!==story.id)throw Error('Чат изменился');
-     const connection=selectedConnection(story.id);if(!connection)throw Error('Нет подключения');
+     const connection=await narrativeConnection(active);if(!connection)throw Error('Нет подключения');
      const {magic}=previewSwipeMagic(active);
      const response=await fetch('/api/observatory/preview-swipe',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:active.id,revision:active.revision,connection,magic,macroRuntime:macroRuntime()})});
      if(!response.ok)throw Error('Локальная сборка недоступна · HTTP '+response.status);

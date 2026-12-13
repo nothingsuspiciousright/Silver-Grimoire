@@ -12,7 +12,7 @@ import {armChime,playChime} from './atmosphere.js';
 import {switchMagic,prepareMagic,finishMagic} from './narrative-magic.js';
 import {luminanceRequest,mountLuminance} from './luminance.js';
 import {beginLoading,settleContent,restorePanelPosition} from './loading.js';
-import {selectedConnection} from './connections.js';
+import {selectedConnection,narrativeConnection} from './connections.js';
 import {observeStory,openPromptView,openMessageItemization,openMemoryDelivery} from './observatory.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
@@ -343,7 +343,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  const targetTicket=targetRow?editTicket(targetRow):null;
  if(targetRow&&!targetTicket)return;
  if(hasPendingIdentityEdits()){const expected=active;try{await flushIdentityEdits()}catch(e){$('status').textContent='Правки карточки не сохранены: '+e.message;return}if(active?.id!==expected.id||busy)return}
- const a=active,config=selectedConnection(a.id),value=draft.value;
+ const a=active,value=draft.value;let config;busy=true;sync();try{config=await narrativeConnection(a)}catch(e){commandStatus('Настройки генерации: '+e.message);return}finally{busy=false;sync()}if(active!==a||draft.value!==value||opening)return;
  if(targetTicket&&(a.id!==targetTicket.story||a.revision!==targetTicket.revision||a.rowIds[targetRow.id]!==targetTicket.message)){commandStatus('История изменилась. Открой сообщение заново.');return}
  if(!config||mode==='send'&&!value.trim()||mode==='opening'&&(a.messages!==0||a.assistant))return;
  if(mode==='reply'&&a.lastRole!=='user'){commandStatus('Последнее сообщение должно принадлежать игроку.');return}

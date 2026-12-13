@@ -3,7 +3,9 @@ import {panelPaint,settleContent} from './loading.js';
 import {utilityDefaults,utilityPrompts,utilityKey} from './utility-prompts.js';
 import {currentStory,saveSpectrum,macroRuntime} from './narrative.js';
 import {observePreview} from './observatory.js';
-import {selectedConnection} from './connections.js';
+import {selectedConnection,narrativeConnection,reasoningDisplayEnabled,setReasoningDisplay} from './connections.js';
+import {generationKey} from './preset-generation.js';
+import {mountGenerationEditor} from './preset-generation-editor.js';
 import {rememberInspectedPreset} from './regex-core.js';
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
@@ -104,10 +106,10 @@ export function mountSpectrum(parent){
   let noteVersion=0,savedNoteVersion=0;
   if(!common?.note)settings.append(el('p','panel-note','Чтобы перенести прежнюю локальную Author’s Note во все RP-истории, измени её текст или тумблер.'));
   const noteControls=new Set([note,enabled,depth,noteRole,freq,notePosition]);
-  const snapshotSettings=()=>{const v=collect();return {global:globalValue(v),local:localValue(v),note:v.note,noteVersion}};
-  let lastGlobal,lastLocal,settingsSave,presetSave=null,activeChoice=choose.value;
+  const snapshotSettings=()=>{const v=collect(),global=globalValue(v);if(!choose.value&&defaultGenerationEditor&&(defaultGenerationEditor.touched||defaultGenerationEditor.stored))global.generationOptions=defaultGenerationEditor.snapshot();return {global,local:localValue(v),note:v.note,noteVersion}};
+  let lastGlobal,lastLocal,settingsSave,presetSave=null,defaultGenerationEditor=null,activeChoice=choose.value;
   if(story){
-   inspect.append(button('Собрать запрос',safe(async()=>{await flushIdentityEdits();const before=currentStory();if(!before||before.id!==story.id)throw Error('История изменилась');story=before;result.replaceChildren(el('p','panel-note','Компиляция…'));const v=await api('/preview',{story:before.id,revision:before.revision,settings:collect(),draft:document.getElementById('narrative-draft')?.value??'',tokenizerModel:selectedConnection(before.id)?.model??null,promptPostProcessing:selectedConnection(before.id)?.promptPostProcessing??'none',inheritPresetSettings:selectedConnection(before.id)?.inheritPresetSettings,webSearch:selectedConnection(before.id)?.webSearch===true,macroRuntime:macroRuntime(),localTokenizer:true});if(!live()||currentStory()?.id!==before.id||currentStory()?.revision!==before.revision)return;observePreview(v);showResult(v,result)})));
+   inspect.append(button('Собрать запрос',safe(async()=>{await flushIdentityEdits();const before=currentStory();if(!before||before.id!==story.id)throw Error('История изменилась');story=before;result.replaceChildren(el('p','panel-note','Компиляция…'));const connection=await narrativeConnection(before);const v=await api('/preview',{story:before.id,revision:before.revision,settings:collect(),draft:document.getElementById('narrative-draft')?.value??'',tokenizerModel:connection?.model??null,promptPostProcessing:connection?.promptPostProcessing??'none',inheritPresetSettings:connection?.inheritPresetSettings,webSearch:connection?.webSearch===true,macroRuntime:macroRuntime(),localTokenizer:true});if(!live()||currentStory()?.id!==before.id||currentStory()?.revision!==before.revision)return;observePreview(v);showResult(v,result)})));
   }else inspect.append(el('p','panel-note','Открой историю, чтобы собрать локальный снимок запроса.'));
   inspect.append(el('p','panel-note','Собирает сообщения, активные лорбуки и память без отправки модели. Фактический HTTP-запрос — в Observatory.'));
   inspect.append(result);
@@ -115,15 +117,15 @@ export function mountSpectrum(parent){
   const markSettings=()=>settingsSave?.changed();
   const markPreset=()=>presetSave?.changed();
   async function loadEditor(reveal=true){
-   const n=++editorEpoch;record=null;presetSave=null;const id=choose.value;rememberInspectedPreset(id);editor.inert=true;editor.setAttribute('aria-busy','true');order.disabled=true;
+   const n=++editorEpoch;record=null;presetSave=null;defaultGenerationEditor=null;const id=choose.value;rememberInspectedPreset(id);editor.inert=true;editor.setAttribute('aria-busy','true');order.disabled=true;
    if(!editor.childElementCount)editor.append(el('p','panel-note','Загрузка пресета…'));
    const ready=()=>{editor.inert=false;editor.removeAttribute('aria-busy');order.disabled=false;if(reveal)settleContent(editor)};
-   if(!id){editor.replaceChildren();order.onchange=null;order.replaceChildren();const o=el('option','','Стандартный');o.value='100001';order.append(o);editor.append(el('p','panel-note','Встроенный пресет: системный блок, карточка, персона, лор, история и post-history instructions.'));mountUtilityPrompts(editor,null,true);ready();return}
+   if(!id){editor.replaceChildren();order.onchange=null;order.replaceChildren();const o=el('option','','Стандартный');o.value='100001';order.append(o);editor.append(el('p','panel-note','Встроенный пресет: системный блок, карточка, персона, лор, история и post-history instructions.'));defaultGenerationEditor=mountGenerationEditor(editor,null,selectedConnection(story?.id),markSettings,{stored:common?.generationOptions??null,showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay});mountUtilityPrompts(editor,null,true);ready();return}
    let v;try{v=await api('/'+id)}catch(e){if(live()&&editor.isConnected&&n===editorEpoch){editor.replaceChildren(el('p','panel-note',e.message),button('Повторить',()=>void safe(loadEditor)()));order.onchange=null;ready()}throw e}
    if(!live()||!editor.isConnected||n!==editorEpoch)return;editor.replaceChildren();record=v;
    const preset=structuredClone(v.preset),orders=Array.isArray(preset.prompt_order)?preset.prompt_order:[];
    const wanted=order.value||state.orderKey||'100001';order.replaceChildren();for(const key of (orders.length?orders.map(x=>String(x.character_id)):['100001'])){const o=el('option','',key);o.value=key;order.append(o)}order.value=[...order.options].some(o=>o.value===wanted)?wanted:[...order.options].some(o=>o.value==='100001')?'100001':order.options[0]?.value;
-   const name=field(editor,'Название пресета',v.name),search=field(editor,'Поиск модулей','','search'),overview=el('p','panel-note'),list=el('div','spectrum-blocks');editor.append(overview,list);search.oninput=()=>{list.scrollTop=0;paint()};
+   const name=field(editor,'Название пресета',v.name),generationEditor=mountGenerationEditor(editor,preset,selectedConnection(story?.id),markPreset,{showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay}),search=field(editor,'Поиск модулей','','search'),overview=el('p','panel-note'),list=el('div','spectrum-blocks');editor.append(overview,list);search.oninput=()=>{list.scrollTop=0;paint()};
    let entries=[],editingOrder=order.value;
    const tokenBytes=new TextEncoder(),tokenCache=new WeakMap();let tokenTimer=0,tokenEpoch=0,tokenEngine='';
    const estimateBlock=s=>Math.ceil(tokenBytes.encode(s).length/3);
@@ -190,7 +192,7 @@ export function mountSpectrum(parent){
    order.onchange=()=>{commitOrder();prepare();markSettings()};prepare();
    const addBlock=button('+',()=>{const p={identifier:crypto.randomUUID(),name:'Новый блок',role:'system',content:'',injection_position:0,injection_depth:0,injection_order:100};preset.prompts.push(p);entries.push({p,enabled:true});expanded=p.identifier;search.value='';paint();countLater();markPreset();revealText(p.identifier)});addBlock.className='prompt-add-block';addBlock.title='Добавить блок';addBlock.setAttribute('aria-label','Добавить блок');editor.append(addBlock,library);
    const collectUtilities=mountUtilityPrompts(editor,preset,false,markPreset);
-   const snapshot=()=>{commitOrder();collectUtilities();return {name:name.value,preset}};
+   const snapshot=()=>{commitOrder();collectUtilities();if(generationEditor.touched||generationEditor.stored)preset.extensions={...preset.extensions,[generationKey]:generationEditor.snapshot()};return {name:name.value,preset}};
    presetSave=createIdentityAutosave({snapshot,initial:JSON.stringify(snapshot()),onState:notice,write:async value=>{const saved=await api('/'+v.id,{...value,revision:v.revision});v=saved;record=saved;const entry=catalog.find(x=>x.id===saved.id);if(entry){entry.name=saved.name;entry.revision=saved.revision;fillChoices(choose.value)}document.dispatchEvent(new Event('starlight:display-rules'))}});
    name.oninput=markPreset;
    ready();
