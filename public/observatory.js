@@ -227,6 +227,21 @@ export function mountObservatory(parent,story){
  const refresh=async()=>{const n=++seq;status.textContent='Чтение локального журнала…';try{
  const data=await get('',all?null:story?.id);if(!root.isConnected||n!==seq)return;
  const finish=panelPaint(body);status.textContent='Последние '+data.retained+' записей · максимум 500 на сервере';body.replaceChildren();
+ // Keep this control above the expanded context, including when the in-memory capture is absent.
+ const group=el('section','panel-card obs-payload-inline'),area=el('textarea',''),note=el('p','panel-note','Содержит историю и может содержать изображения. Не публикуй без проверки. Ключ в тело не записан.'),result=el('div','obs-payload-result'),feedback=el('p','panel-note');
+ result.hidden=true;feedback.setAttribute('role','status');area.readOnly=true;area.rows=12;area.setAttribute('aria-label','Фактическое тело запроса');
+ const unavailable=!story?'Открой историю, чтобы посмотреть её payload.':all?'Переключись на текущую историю, чтобы посмотреть её payload.':!data.payloadAvailable?'В этом сеансе ещё нет сохранённого HTTP-запроса. После следующей генерации нажми «Обновить».':'';
+ feedback.textContent=unavailable;feedback.hidden=!unavailable;
+ const show=button('Показать последний payload',async()=>{
+  if(!result.hidden){result.hidden=true;show.textContent='Показать последний payload';return}
+  if(unavailable){feedback.hidden=false;return}
+  show.disabled=true;
+  try{const p=await get('/payload',story.id);if(!group.isConnected||n!==seq)return;area.value=p.body;feedback.hidden=true;result.hidden=false;show.textContent='Скрыть последний payload'}
+  catch(e){if(group.isConnected&&n===seq){feedback.textContent=e.message;feedback.hidden=false}}
+  finally{show.disabled=false}
+ });
+ result.append(note,area,button('Скачать payload JSON',()=>{const u=URL.createObjectURL(new Blob([area.value],{type:'application/json'})),a=el('a');a.href=u;a.download='starlight-payload.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}));
+ group.append(show,result,feedback);body.append(group);
  const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
  const latestAudit=data.rows.find(r=>r.mode==='memory-auditor');
  if(!all&&local&&current?.id===story?.id){budgetCard(body,local.budget,local.savings,'Текущий локальный контекст');if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));tokenizerAudit(t,local.tokenization,null);body.append(t)}}else if(story&&!all)budgetCard(body,null,null,'Текущий локальный контекст');
@@ -234,7 +249,7 @@ export function mountObservatory(parent,story){
  if(latestAudit&&latestAudit.id!==latestNarrative?.id)rowCard(latestAudit,body,{label:'Последний аудит памяти'});
  const totals=el('details','panel-card');totals.append(el('summary','','Расход токенов · '+data.retained+' записей'));
  for(const [schema,t] of Object.entries(data.totals)){totals.append(el('h4','',schema+' · '+t.requests+' запросов'));line(totals,'Сохранено / вспом. / ошибки / прочие',t.saved+' / '+(t.completed??0)+' / '+t.errors+' / '+t.unfinished);for(const [k,v] of Object.entries(fields)){const a=t.fields[k];line(totals,v,a.known?fmt(a.sum)+' ('+a.known+'/'+t.requests+')':'—')}}body.append(totals);
- if(story&&!all&&data.payloadAvailable){const group=el('section','panel-card obs-payload-inline'),area=el('textarea',''),note=el('p','panel-note','Содержит историю и может содержать изображения. Не публикуй без проверки. Ключ в тело не записан.'),result=el('div','obs-payload-result');result.hidden=true;area.readOnly=true;area.rows=12;area.setAttribute('aria-label','Фактическое тело запроса');const show=button('Показать последний payload',async()=>{if(!result.hidden){result.hidden=true;show.textContent='Показать последний payload';return}show.disabled=true;try{const p=await get('/payload',story.id);if(!group.isConnected||n!==seq)return;area.value=p.body;result.hidden=false;show.textContent='Скрыть последний payload'}catch(e){status.textContent=e.message}finally{show.disabled=false}});result.append(note,area,button('Скачать payload JSON',()=>{const u=URL.createObjectURL(new Blob([area.value],{type:'application/json'})),a=el('a');a.href=u;a.download='starlight-payload.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}));group.append(show,result);body.append(group)}
+
  const history=el('details','panel-card obs-history'),seen=new Set([latestNarrative?.id,latestAudit?.id].filter(Boolean)),older=data.rows.filter(r=>!seen.has(r.id));history.append(el('summary','','Другие запросы · '+older.length));let historyMounted=false;history.ontoggle=()=>{if(!history.open||historyMounted)return;historyMounted=true;for(const row of older)rowCard(row,history)};body.append(history);
  const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)));body.append(tools);finish();
 

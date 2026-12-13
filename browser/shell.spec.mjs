@@ -279,3 +279,22 @@ test('Observatory keeps technical exports and older requests collapsed',async({p
  await expect(obs.getByText('Сверить с SillyTavern',{exact:true})).toHaveCount(0);await expect(obs.getByText('Проверки кеша · API',{exact:true})).toHaveCount(0);
  await obs.locator('.obs-exports > summary').click();await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeVisible();
 });
+
+
+test('Observatory always shows payload above context and reveals actual capture directly below its button',async({page})=>{
+ await page.goto('/');
+ let available=false;const payload='{"messages":[{"role":"user","content":"Fixture"}]}';
+ await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:0,rows:[],totals:{},payloadAvailable:available}}));
+ await page.route('**/api/observatory/payload?story=*',route=>route.fulfill({json:{body:payload}}));
+ await page.evaluate(async()=>{const {mountObservatory}=await import('/observatory.js');const host=document.createElement('dialog');host.id='payload-inline-test';document.body.append(host);host.showModal();await mountObservatory(host,{id:'a'.repeat(32),revision:1});});
+ const host=page.locator('#payload-inline-test'),group=host.locator('.obs-payload-inline');
+ const show=group.getByRole('button',{name:'Показать последний payload',exact:true});
+ await expect(show).toBeVisible();await expect(group.getByRole('status')).toContainText('ещё нет сохранённого');
+ await expect(group.locator('.obs-payload-result')).toBeHidden();
+ available=true;await host.getByRole('button',{name:'↻ Обновить',exact:true}).click();
+ await expect(group.getByRole('status')).toBeHidden();
+ await show.click();await expect(group.getByLabel('Фактическое тело запроса')).toHaveValue(payload);
+ await expect(group.getByRole('button',{name:'Скачать payload JSON',exact:true})).toBeVisible();
+ await expect(group.locator('button:first-child + .obs-payload-result')).toBeVisible();
+ await group.getByRole('button',{name:'Скрыть последний payload',exact:true}).click();await expect(group.locator('.obs-payload-result')).toBeHidden();
+});
