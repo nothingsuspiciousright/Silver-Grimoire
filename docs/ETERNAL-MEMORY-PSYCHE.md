@@ -106,3 +106,7 @@ A unique explicitly matched topic, exact assertion, visible exact secret copy, o
 The combined gravity regression exercises 30,000 actual synthetic rows, 1,000 independent secrets, 150 sharing one holder, a quiet tea scene, two protected Anima anchors (belief and cover), provenance-bound Psyche and actual compilation. It asserts capped weak offers, preserved anchors, reserved and selected Psyche, and unchanged source state. It is a compiler regression, not a live-model literary test.
 
 User corroboration means ordinary narrative actions or dialogue in the existing chat, not a separate UI confirmation, magic phrase or settings visit. The existing extraction and audit still have to judge relevance and exact original evidence. Autonomous NPC development may qualify through multiple distinct original observations. No new control or mandatory author interaction.
+
+### Compact Auditor budget regression
+
+Condensed repeated wording in the common audit instruction and evidence-packet explanation, retaining source proof, historical state, restricted knowledge, quarantine, and stateProof requirements. Existing compact-audit regression remains unchanged, including its deliberately conservative character-count measure and 7872 input limit. No candidate, proof, timeline, or comparison data is removed by this edit. No live literary test settings or running instance are changed.
