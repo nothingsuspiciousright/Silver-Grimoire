@@ -68,3 +68,11 @@ test('clipboard persona diagnostics follow the generated swipe, not current iden
  assert.equal(diagnosticCopy(readerRow(raw,0,0)),'A\n\n[Starlight · Preset: v0.8 · rev 0 · Persona: Alba · Facet: Iris · Compiler user: Iris]');
  assert.equal(diagnosticCopy(readerRow(raw,0)),'B\n\n[Starlight · Preset: v0.8 · rev 0 · Persona: Alba · Facet: Original · Compiler user: Alba]');
 });
+
+test('historical usage belongs to the selected swipe, not the latest response',()=>{
+ const raw=JSON.stringify({mes:'A',swipes:['A','B','C'],swipe_id:0,extra:{audit_id:'one',usage:{prompt_tokens:123,cached_tokens:0}},swipe_info:[null,{extra:{audit_id:'two',usage:{prompt_tokens:456,cached_tokens:300}}},null]});
+ assert.deepEqual(readerRow(raw,0).usage,{prompt_tokens:123,cached_tokens:0});
+ assert.deepEqual(readerRow(raw,0,1).usage,{prompt_tokens:456,cached_tokens:300});
+ assert.deepEqual(readerRow(raw,0,2).usage,{});
+ assert.equal(readerRow(raw,0,2).auditId,null);
+});

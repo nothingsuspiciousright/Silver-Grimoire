@@ -275,7 +275,15 @@ function updatePortrait(el,row){if(!el)return;const portrait=working?.portraits?
   }
  }
  old?.remove();el.classList.remove('has-portrait');const meta=el.querySelector('.post-meta');meta?.querySelector('.cartographer-meta')?.remove();if(portrait&&/^[a-f0-9]{64}$/.test(portrait)){
- const rail=textEl('div','tarot-rail',''),card=textEl('button','tarot-card',''),image=document.createElement('img');image.className='message-portrait';image.alt='';image.src='/api/identity/asset/'+portrait;image.loading='lazy';image.decoding='async';card.type='button';card.setAttribute('aria-label','Открыть портрет '+row.name);card.title='Открыть оригинал портрета';card.onclick=()=>openPortrait(portrait,row.name);card.append(image);const stick=textEl('div','tarot-stick','');stick.append(card,cartographerMeta(row));if(row.role==='assistant')stick.append(textEl('div','tarot-constellation celestial-thread',''));rail.append(stick);rail.dataset.hash=portrait;el.prepend(rail);el.classList.add('has-portrait');
+ const rail=textEl('div','tarot-rail',''),card=textEl('button','tarot-card',''),image=document.createElement('img');image.className='message-portrait';image.alt='';image.src='/api/identity/asset/'+portrait;image.loading='lazy';image.decoding='async';card.type='button';card.setAttribute('aria-label','Открыть портрет '+row.name);card.title='Открыть оригинал портрета';card.onclick=()=>openPortrait(portrait,row.name);card.append(image);const stick=textEl('div','tarot-stick','');stick.append(card,cartographerMeta(row));if(row.role==='assistant'){
+  const constellation=textEl('div','tarot-constellation celestial-thread','');
+  if(working&&!row.temporary&&!row.error&&!row.assistantWelcome){
+   constellation.classList.add('memory-delivery-trigger');constellation.setAttribute('role','button');constellation.tabIndex=0;constellation.setAttribute('aria-label','Воспоминания этого сообщения');
+   const open=()=>working?.action('memory-delivery',cache.get(row.id)??row);
+   constellation.onclick=open;constellation.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}};
+  }
+  stick.append(constellation);
+ }rail.append(stick);rail.dataset.hash=portrait;el.prepend(rail);el.classList.add('has-portrait');
  }else if(meta)meta.prepend(cartographerMeta(row));
 
 }
@@ -293,6 +301,9 @@ function makeRow(row){
  if(dateLabel)meta.append(textEl('span','post-date','✧ '+dateLabel));
  const tokens=textEl('span','post-tokens',row.tokenLabel??'');tokens.title='Оценка по длине текста, не токенизатор модели';meta.append(tokens);
  if(row.model)meta.append(textEl('span','post-model',row.model));else if(row.role==='assistant')meta.append(textEl('span','post-model','Модель неизвестна'));
+ if(working&&row.role==='assistant'&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
+  const star=textEl('button','post-itemization','✧');star.type='button';star.title='Состав запроса · сообщение #'+(row.id+1);star.setAttribute('aria-label','Статистика запроса');star.onclick=()=>working?.action('itemization',row);meta.append(star);
+ }
  if(working&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
  const actions=textEl('div','post-actions',''),more=textEl('button','post-icon','⋯'),edit=textEl('button','post-icon','✎'),menu=textEl('div','post-menu','');
  postGlyph(more,'more');postGlyph(edit,'edit');more.type=edit.type='button';more.title='Действия сообщения';edit.title='Править текст';more.setAttribute('aria-label','Действия сообщения');more.setAttribute('aria-expanded','false');edit.setAttribute('aria-label','Править текст');edit.onclick=()=>startEdit(row);menu.hidden=true;
@@ -400,7 +411,7 @@ export function discardLive(restorePosition=true){
 // Track the native touch sequence, not the pointer sequence: Android may
 // cancel pointer events while a finger is still down. Preserve native pan-y.
 let swipeGesture=null,swipeClick=null;
-const swipeExcluded='button,a,input,textarea,select,label,summary,[contenteditable],.post-menu,.inline-editor,.margin-anchor';
+const swipeExcluded='button,[role=button],a,input,textarea,select,label,summary,[contenteditable],.post-menu,.inline-editor,.margin-anchor';
 const hasSelection=()=>{const s=document.getSelection();return !!s&&!s.isCollapsed};
 function clearSwipe(){if(swipeGesture)swipeGesture.node.removeAttribute('data-swipe-intent');swipeGesture=null}
 function swipeNode(g){

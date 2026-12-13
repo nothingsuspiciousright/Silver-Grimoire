@@ -1831,3 +1831,25 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
 }
 
 body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-note .paper-title{text-shadow:none}
+
+ /* Per-variant historical itemization. No composer shortcut. */
+ .post-meta .post-itemization{display:inline-grid;place-items:center;align-self:center;width:24px;height:24px;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;box-shadow:none;font-size:16px;line-height:1;color:var(--muted);cursor:pointer}
+ .post-meta .post-itemization:is(:hover,:focus-visible){color:var(--accent)}
+ #message-itemization[open]{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 20px));max-width:calc(100vw - 20px);max-height:90dvh;display:flex;flex-direction:column;overflow:hidden;border:1px solid #ffffff42;border-radius:12px;background:var(--glass-tint);backdrop-filter:blur(var(--panel-blur));color:var(--ink);box-shadow:0 8px 26px #0005;padding:0}
+ #message-itemization::backdrop{background:#0009}
+ #message-itemization .panel-top{flex:none;padding:8px 12px}
+ #message-itemization h2{flex:1;font:normal 19px Georgia,serif}
+ .message-itemization-body{overflow:auto;min-height:0;padding:10px 12px max(12px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+ .message-itemization-content{display:grid;gap:8px}
+ .itemization-bar{display:flex;overflow:hidden;height:14px;border-radius:5px;margin:10px 0}
+ .itemization-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:middle}
+ 
+ /* Existing constellation geometry, opacity, animation and image unchanged. */
+ .tarot-constellation.memory-delivery-trigger{pointer-events:auto;cursor:pointer}
+ #memory-delivery[open]{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 20px));max-width:calc(100vw - 20px);max-height:90dvh;display:flex;flex-direction:column;overflow:hidden;border:1px solid #ffffff42;border-radius:12px;background:var(--glass-tint);backdrop-filter:blur(var(--panel-blur));color:var(--ink);box-shadow:0 8px 26px #0005;padding:0}
+ #memory-delivery::backdrop{background:#0009}
+ #memory-delivery .panel-top{flex:none;padding:8px 12px}
+ #memory-delivery h2{flex:1;font:normal 19px Georgia,serif}
+ .memory-delivery-block summary{cursor:pointer;overflow-wrap:anywhere}
+ .memory-delivery-text{font:inherit;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}
+ 

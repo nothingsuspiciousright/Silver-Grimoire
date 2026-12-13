@@ -117,3 +117,27 @@ test('quick erase maps normal display spaces back to Braille source; editor rema
   await page.locator('#orbit-toggle').click();await page.locator('#narrative-undo').click();await expect.poll(()=>row.locator('.body').textContent()).toBe(original);
  }
 });
+
+test('historical itemization is available from a saved message without a fabricated context',async({page})=>{
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Itemization '+randomUUID());await page.locator('#narrative-text').fill('Imported opening');await page.locator('#narrative-confirm').click();
+ await expect(page.locator('#quick-replies-toggle')).toHaveCount(0);
+ const star=page.locator('.message[data-id="0"]').getByRole('button',{name:'Статистика запроса',exact:true});await star.click();
+ const dialog=page.getByRole('dialog',{name:'✧ Prompt Itemization'});await expect(dialog).toBeVisible();await expect(dialog).toContainText('Полный исторический снимок недоступен');await expect(dialog).not.toContainText('Максимальный вход');
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();await expect(dialog).toHaveCount(0);
+});
+test('historical itemization fetches the exact saved request, not the latest chat state',async({page})=>{
+ await page.goto('/');
+ const id='1797106557441-21db1794-3b58-4a59-9944-077f888236c4';
+ await page.route('**/api/observatory/record?audit='+id,route=>route.fulfill({json:{id,status:'saved',protocol:'gemini',usage:{prompt_tokens:84307,cached_tokens:15188},budget:{estimated:80000,available:84000,context:100000,output:16000,layers:{history:60000,archive:20000},kept:50,dropped:0}}}));
+ await page.evaluate(async id=>{const {openMessageItemization}=await import('/observatory.js');openMessageItemization({id:150,auditId:id,model:'gemini-4-neon',chosen:0,valid:[0]})},id);
+ const d=page.getByRole('dialog',{name:'✧ Prompt Itemization'});await expect(d).toContainText('Исторический снимок выбранного запроса');await expect(d).toContainText(/15\s188/);await expect(d).toContainText('История чата');await expect(d.locator('.itemization-bar span')).toHaveCount(2);
+});
+
+test('Memory Constellation displays immutable delivered blocks with honest attribution',async({page})=>{
+ await page.goto('/');
+ const story='a'.repeat(32),message='b'.repeat(32);
+ await page.route('**/api/memory-delivery?*',route=>{const q=new URL(route.request().url()).searchParams;expect(q.get('story')).toBe(story);expect(q.get('message')).toBe(message);expect(q.get('revision')).toBe('12');expect(q.get('variant')).toBe('1');return route.fulfill({json:{delivery:{mode:'chronicle',generationMode:'send',wireObserved:true,entries:[{source:'memory:verified',tokens:12,confirmed:true,text:'HIDDEN · James only'},{source:'memory:recall:volume:0',tokens:8,confirmed:false,text:'A letter at the window'}]}}})});
+ await page.evaluate(async ({story,message})=>{const {openMemoryDelivery}=await import('/observatory.js');openMemoryDelivery({id:story,revision:12},{id:150,chosen:1,valid:[0,1],model:'fixture'},message)},{story,message});
+ const d=page.getByRole('dialog',{name:'✧ Memory Constellation'});await expect(d).toBeVisible();await expect(d).toContainText('HIDDEN · James only');await expect(d).toContainText('A letter at the window');await expect(d).toContainText('Выбрано компилятором · точное присутствие не подтверждено');await expect(d).toContainText('не доказательство её влияния');await d.getByRole('button',{name:'Закрыть',exact:true}).click();await expect(d).toHaveCount(0);
+});

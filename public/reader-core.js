@@ -62,7 +62,8 @@ export function messageMeta(m,chosen,overridden,text){
  const generationMs=m.is_user||m.is_system?null:timing(info)??(overridden?null:timing(m));
  const p=extra.generation_preset;const generationPreset=!m.is_user&&!m.is_system&&p&&typeof p.name==='string'&&p.name.trim()?{name:p.name.slice(0,200),revision:Number.isSafeInteger(p.revision)&&p.revision>=0?p.revision:null,mode:extra.generation_mode==='continue'?'continue':null}:null;
  const gi=extra.generation_identity;const short=v=>typeof v==='string'?v.slice(0,200):null;const generationIdentity=generationPreset&&gi&&typeof gi==='object'?{persona:short(gi.persona),facet:short(gi.facet),user:short(gi.user)}:null;
- return {model,generationMs,generationPreset,generationIdentity,auditId:typeof extra.audit_id==='string'?extra.audit_id.slice(0,100):null,tokenLabel:'≈'+estimate(text)+'t'+(recap?' (recap: ≈'+estimate(recap)+'t)':'')};
+ const usage={};for(const key of ['prompt_tokens','completion_tokens','total_tokens','cached_tokens','cache_creation_tokens','reasoning_tokens','tool_input_tokens'])if(Number.isSafeInteger(extra.usage?.[key])&&extra.usage[key]>=0)usage[key]=extra.usage[key];
+ return {model,generationMs,generationPreset,generationIdentity,usage,finishReason:typeof extra.finish_reason==='string'?extra.finish_reason.slice(0,100):null,auditId:typeof extra.audit_id==='string'?extra.audit_id.slice(0,100):null,tokenLabel:'≈'+estimate(text)+'t'+(recap?' (recap: ≈'+estimate(recap)+'t)':'')};
 }
 // Temporary prose-test provenance: clipboard only, never story text or context.
 export function diagnosticCopy(row){
