@@ -109,6 +109,10 @@ export function auditShortcutState(pending,{busy=false,blocked=false,completed=f
  return {label:completed?'✓ Автоматическая проверка завершена':'✧ Нет записей для аудита',disabled:true,running:false};
 }
 
+export function recoveryShortcutState(pending,{resume=true,busy=false,blocked=false}={}){
+ return {label:(busy?'✧ Восстановление… · осталось ':resume?'✦ Продолжить восстановление · ':'✦ Восстановить карантин · ')+pending,disabled:!!(busy||blocked||pending<=0),running:!!busy};
+}
+
 // Browser-local paid-operation guard, scoped to a story and exact pending
 // work. Claim before sending; never clear merely because a request failed.
 // A different saved pending set is new work. Explicit user retries bypass

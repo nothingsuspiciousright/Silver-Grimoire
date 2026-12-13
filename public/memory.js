@@ -1,6 +1,6 @@
 import {panelPaint} from './loading.js';
 import {epochProtectionFor,epochProtectionVersion} from './epoch-protection.js';
-import {backgroundChronicleAllowed,createMemoryLive,memoryOperationStatus,memoryProgressText,memoryCheckpointAction,automaticAuditOffer,readyCheckpointRecovery,auditShortcutState,auditAwaitingConsent,holdAuditConsent,releaseAuditConsent,automaticAttemptSeen,claimAutomaticAttempt,nextAutomaticEvidence,readEvidenceResult,recoverMemorySnapshot,mountMemoryPages,whenMemoryOpen,mountRemoteMemoryPages,sortQuarantineNewest,captureMemoryView,restoreMemoryView} from './memory-live.js';
+import {backgroundChronicleAllowed,createMemoryLive,memoryOperationStatus,memoryProgressText,memoryCheckpointAction,automaticAuditOffer,readyCheckpointRecovery,auditShortcutState,recoveryShortcutState,auditAwaitingConsent,holdAuditConsent,releaseAuditConsent,automaticAttemptSeen,claimAutomaticAttempt,nextAutomaticEvidence,readEvidenceResult,recoverMemorySnapshot,mountMemoryPages,whenMemoryOpen,mountRemoteMemoryPages,sortQuarantineNewest,captureMemoryView,restoreMemoryView} from './memory-live.js';
 import {currentStory,saveMemory,adoptMemoryRevision,refreshMemoryStory} from './narrative.js';
 import {mountLinguisticInstall} from './linguistic-install.js';
 import {observePreview} from './observatory.js';
@@ -26,8 +26,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  const live=mode==='memory'?createMemoryLive():null;
  let serverAuditHeld=false;
  const needsAuditConsent=()=>serverAuditHeld||!!story&&auditAwaitingConsent(localStorage,story.id);
- let operation=null,outcome=null,overviewNode=null,storedStatus='',remoteStatus=null,remoteTimer=null,automaticClick=false,quickAuditButton=null,quickAuditPending=0,quickAuditBlocked=false,auditCompleted=false;
- function syncAuditShortcut(){if(!quickAuditButton?.isConnected)return;const v=auditShortcutState(quickAuditPending,{busy:busy||remoteStatus?.busy,blocked:quickAuditBlocked,completed:auditCompleted,awaitingConsent:needsAuditConsent()});quickAuditButton.textContent=v.label;quickAuditButton.disabled=v.disabled;quickAuditButton.setAttribute('aria-busy',String(v.running))}
+ let operation=null,outcome=null,overviewNode=null,storedStatus='',remoteStatus=null,remoteTimer=null,automaticClick=false,quickAuditButton=null,quickAuditPending=0,quickAuditBlocked=false,quickAuditRecovery=null,auditCompleted=false;
+ function syncAuditShortcut(){if(!quickAuditButton?.isConnected)return;const options={busy:busy||remoteStatus?.busy,blocked:quickAuditBlocked,completed:auditCompleted,awaitingConsent:needsAuditConsent()};const v=quickAuditRecovery?recoveryShortcutState(quickAuditPending,{...options,resume:quickAuditRecovery==='resume'}):auditShortcutState(quickAuditPending,options);quickAuditButton.textContent=v.label;quickAuditButton.disabled=v.disabled;quickAuditButton.setAttribute('aria-busy',String(v.running))}
  function syncOverview(){syncAuditShortcut();if(!overviewNode?.isConnected)return;const v=memoryOperationStatus({operation,busy,remote:remoteStatus,stored:storedStatus,outcome});if(background)onStatus(v.text);overviewNode.textContent=v.text;overviewNode.dataset.state=v.state;overviewNode.setAttribute('aria-busy',String(v.state==='running'))}
  function operationText(text){if(operation){operation.text=text;syncOverview()}}
  function remotePoll(){clearTimeout(remoteTimer);remoteTimer=null;if(remoteStatus?.busy&&!busy&&same())remoteTimer=setTimeout(()=>{remoteTimer=null;if(!busy&&same())run(()=>load(true))()},2000)}
@@ -181,7 +181,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  }
  async function fullExport(data){if(!data.pagedCollections)return data;const r=await fetch('/api/stories/'+data.story+'/memory?revision='+data.revision,{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Экспорт памяти · HTTP '+r.status);const full=await r.json();if(full.story!==data.story||full.revision!==data.revision||full.pagedCollections||!Array.isArray(full.memory?.evidenceAuditLog))throw Error('Неполный экспорт памяти');return full}
  function paint(data,jobState){
-  const s=data.memory;nextAutomatic=null;quickAuditButton=null;quickAuditPending=0;quickAuditBlocked=false;body.replaceChildren();note(body,(story.title.replace(/(?:\s+·\s+(?:история|ветка))+$/u,'').trim()||story.title)+' · '+data.messages+' сообщений');if(mode==='summary'){renderSummary(data,s);return}
+  const s=data.memory,pendingRecovery=s.candidates.filter(c=>c.origin==='model'&&!c.auditRestored&&c.recoveryPending===true);nextAutomatic=null;quickAuditButton=null;quickAuditPending=0;quickAuditBlocked=false;quickAuditRecovery=null;body.replaceChildren();note(body,(story.title.replace(/(?:\s+·\s+(?:история|ветка))+$/u,'').trim()||story.title)+' · '+data.messages+' сообщений');if(mode==='summary'){renderSummary(data,s);return}
   if(data.migrationMemory){const m=data.migrationMemory,d=details(body,'✧ Migration · '+(m.state==='review'?'память восстановлена':'память отложена'));note(d,'Тома: '+(m.imported??0)+' · пропущено: '+(m.skipped??0)+' · кандидаты Evidence: '+(m.evidenceCandidates??0));note(d,'Эпохи: '+(m.epochsImported??0)+' · пропущено: '+(m.epochsSkipped??0));note(d,m.reason);for(const v of m.volumeIssues??[])note(d,'Том #'+(v.from??'?')+'–'+(v.to??'?')+' · '+v.reason);for(const e of m.epochIssues??[])note(d,'Эпоха #'+e.index+' · '+e.reason);if(m.evidenceDeferred)note(d,'Не преобразовано: '+Object.entries(m.evidenceDeferred).map(([k,v])=>k+' '+v).join(' · '));note(d,'Исходный экспорт сохранён. Проверь память перед включением.');}
   const isBook=mode==='palimpest';let shared=null,settings,automation=null,volumeControls=null,quickVolume=null,epochOffer=null,activeEpochControls=null,epochReview=null,enableAutoEpoch=null,evidenceOffers=[],recoveryOffer=null,evidenceAutomation=()=>false,auditorSetting=()=> 'manual',dashboard=null,dashboardActions=null,prepareButton=null,extractButton=null,reviewButton=null,reviewShortcut=null,quarantineReview=null;
   if(isBook){
@@ -209,6 +209,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    else if(jobState?.error)overview.textContent='Не удалось получить состояние генерации. Обнови статус.';
    else if(remoteStatus?.busy)overview.textContent='Состояние памяти обновляется. Для проверки дождись окончания операции.';
    else if(jobState?.job?.orphan||s.chronicleStatus?.state==='stale-draft'||s.chronicleStatus?.state==='stale')overview.textContent='Источники изменились. Требуется проверка архива.';
+   else if(pendingRecovery.length)overview.textContent='✧ Astral Recovery · осталось '+pendingRecovery.length+' записей · продолжи восстановление по оригиналам.';
    else if(pending)overview.textContent=needsAuditConsent()?'✧ Аудит ожидает твоего разрешения на следующий запрос · осталось '+pending+' записей.':'Том сохранён. Осталось проверить '+pending+' записей памяти.';
    else if(data.evidenceAutoPlan)overview.textContent='Том сохранён. Дополнительные факты ещё не извлечены.';
    else if(jobState?.job?.status==='interrupted')overview.textContent='Запрос прерван · сохранено '+(jobState.job.text?.length??0).toLocaleString('ru-RU')+' символов.';
@@ -493,7 +494,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const pendingAudit=s.candidates.filter(c=>c.origin==='model'&&!c.auditRestored);
    const auditorPanel=details(evidence,'✧ Astral Auditor · '+s.facts.length+' verified','auditor');
    note(auditorPanel,'Independent semantic review uses compact recaps plus exact cited excerpts. Large batches are split locally, with no automatic paid retry. Quarantined and rejected records never enter the prompt. Exact duplicate Genesis assertions can be consolidated; historical Anima stays in storage.');
-   if(shared&&pendingAudit.length&&auditorSetting()!=='manual'){
+   if(shared&&pendingAudit.length&&!pendingRecovery.length&&auditorSetting()!=='manual'){
     const awaitingConsent=needsAuditConsent(),autoOffer=automaticAuditOffer(s,{awaitingConsent});
     if(awaitingConsent)note(auditorPanel,'Следующий платный запрос только с твоего разрешения. Все полученные решения уже сохранены; оставшиеся кандидаты не потеряны.');
     const executeAudit=async(automated,shortcut=false)=>{
@@ -533,7 +534,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    note(ledger,'Вердиктов в журнале: '+auditCount+' · Карантин: '+(s.evidenceQuarantine??[]).length);
    button(ledger,'Экспорт журнала и доказательств',run(async()=>{const full=await fullExport(data),m=full.memory;if(same())download({story:full.story,revision:full.revision,kind:'astral-ledger',facts:m.facts,candidates:m.candidates,quarantine:m.evidenceQuarantine,log:m.evidenceAuditLog,report:m.evidenceReport,checks:m.evidenceChecks})}));
    const quarantined=sortQuarantineNewest(s.evidenceQuarantine??[]);
-   const recoveryPending=pendingAudit.filter(c=>c.recoveryPending===true),recoverable=quarantined.filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima'].includes(c.kind)||c.kind==='entity'&&c.nominaProof));
+   const recoveryPending=pendingRecovery,recoverable=quarantined.filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima'].includes(c.kind)||c.kind==='entity'&&c.nominaProof));
    if(shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
     const recover=run(async()=>{
      const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Choose Chronicle API profile');
@@ -560,7 +561,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      }finally{setStream(null)}
     },{singleAudit:true});
     button(auditorPanel,'✦ '+(recoveryPending.length?'Продолжить Astral Recovery · '+recoveryPending.length:'Astral Recovery · проверить весь карантин · '+recoverable.length),recover);
-    if(dashboardActions){const b=button(dashboardActions,'✦ '+(recoveryPending.length?'Продолжить восстановление · '+recoveryPending.length:'Восстановить карантин · '+recoverable.length),recover);b.dataset.memoryCheckpoint='true';}
+    if(dashboardActions){quickAuditRecovery=recoveryPending.length?'resume':'start';quickAuditPending=recoveryPending.length||recoverable.length;quickAuditBlocked=!!jobState?.error;quickAuditButton=button(dashboardActions,'',recover);quickAuditButton.className='chronicle-audit-shortcut';quickAuditButton.dataset.memoryCheckpoint='true';quickAuditButton.title='Сверка по указанным оригиналам · следующие пакеты только при успешном прогрессе';syncAuditShortcut();}
    }
    if(quarantined.length){
     const q=details(auditorPanel,'✧ Карантин · '+quarantined.length,'quarantine');const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
@@ -676,11 +677,11 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      else proxy('✦ Применить готовую эпоху',epochReview.approve,{persistent:true});
     }
    }
-   if(s.mode==='chronicle'&&!s.memoryPaused&&(reviewShortcut||auditCompleted&&auditorSetting()!=='manual')){
+   if(!pendingRecovery.length&&!quickAuditRecovery&&s.mode==='chronicle'&&!s.memoryPaused&&(reviewShortcut||auditCompleted&&auditorSetting()!=='manual')){
     quickAuditBlocked=!!jobState?.error;quickAuditButton=button(dashboardActions,'',()=>{if(!quickAuditButton.disabled&&reviewShortcut)void reviewShortcut()});quickAuditButton.className='chronicle-audit-shortcut';quickAuditButton.title='Один запрос для всех помещающихся кандидатов · следующий запрос только с разрешения · расходует квоту API';syncAuditShortcut();
    }
    if(remoteStatus?.busy||jobState?.error||outcome?.state==='error'||outcome?.state==='stopped')button(dashboardActions,'Обновить состояние',run(async()=>{await load(true);outcome=null}));
-   else if(s.mode==='chronicle'){
+   else if(s.mode==='chronicle'&&!pendingRecovery.length&&!quickAuditRecovery){
     if(reviewButton){/* The top shortcut runs this audit without a second confirmation. */}
     else if(extractButton)proxy('✦ Извлечь недостающие факты',extractButton);
     else if(quickVolume&&!checkpoint)proxy(active?(completeJob(active)?'✦ Применить том':active.text?.trim()?'✦ Продолжить сжатие':'✦ Повторить запрос'):'✦ Сжать готовый том',quickVolume);
