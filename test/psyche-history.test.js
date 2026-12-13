@@ -28,3 +28,10 @@ test('Chronicle uses bounded optional historical context only for an active veri
  p=projectMemory({...s,budget:256},rows,'','Al Munich',null,measure);assert.equal(p.psyche.recall.selected,0);
  p=projectMemory(s,[row('a','changed','ordinary'),rows[1]],'','Al Munich',null,measure);assert.equal(p.psyche.recall.selected,0);assert.ok(!p.blocks.some(b=>b.source==='memory:psyche'));
 });
+
+test('observed scene owner can recall an attributed belief without topic cues, never certifying a current state',()=>{
+ const h=psycheHistory(records);
+ const x=selectPsyche(h,'tea and weather',{measure,budget:1500,sceneText:'Al sits at the table.'});
+ assert(x.selected.includes('b'));assert.match(x.content,/SUBJECTIVE BELIEF/);assert.match(x.content,/not established current states/);
+ assert.equal(selectPsyche(h,'tea and weather',{measure,budget:1500,sceneText:'Someone else sits at the table.'}).selected.length,0);
+});

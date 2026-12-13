@@ -77,3 +77,22 @@ test('Eternal Deck adapts old exact restricted lines with no invented topic, inc
  const y=fixture({change:s=>s.replace('HIDDEN CARD','HIDDEN').replace(' [TOPIC: "station inventory"]',''),query:'Ada arrived'});y.sealBudget=0;
  assert.equal(sealColdSecrets(y).indexedOnly,0);assert(y.blocks[0].content.includes(text));
 });
+
+test('unchanged reviewed restricted verdict can cool, but narrowed or altered audit cannot',()=>{
+ const same=fixture({extra:{auditRevision:{originalText:text,originalKnows:['Ada'],reason:'confirmed'}}});
+ same.sealBudget=0;assert.equal(sealColdSecrets(same).indexedOnly,1);
+ for(const auditRevision of [{originalText:'different',originalKnows:['Ada'],reason:'narrowed'},{originalText:text,originalKnows:['Ada','Bea'],reason:'changed audience'},{originalText:text,originalKnows:['Ada'],originalHidden:false,reason:'restricted'}]){
+  const x=fixture({extra:{auditRevision}});x.sealBudget=0;assert.equal(sealColdSecrets(x).indexedOnly,0);
+ }
+});
+test('scene holder and exact raw or synthesis copies prevent cooling even with unrelated query',()=>{
+ for(const configure of [
+  x=>{x.sceneText='Ada silently pours tea.'},
+  x=>{x.sceneText='Ада налила чай.';x.entities=[{id:'a',en:'Ada',ru:'Ада'}]},
+  x=>{x.rawContext=['Another perspective: '+text]},
+  x=>{x.blocks[0].content+='\nOther synthesis: '+text}
+ ]){
+  const x=fixture();x.sealBudget=0;configure(x);const p=sealColdSecrets(x);
+  assert.equal(p.indexedOnly,0);assert(p.sceneWarm+p.seamWarm>0);assert(x.records[0].line.includes(text));
+ }
+});
