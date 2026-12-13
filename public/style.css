@@ -597,7 +597,7 @@ body[data-ornaments=off] #panel button.arcana-primary::after{background-image:no
 #panel .chronicle-native .chronicle-status{border:1px solid var(--line);border-radius:6px;padding:8px 9px;font-size:11px;line-height:1.45;color:var(--ink);background:color-mix(in srgb,var(--ink) 3%,transparent);margin:7px 0}
 #panel .chronicle-native .chronicle-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 #panel .chronicle-native .chronicle-actions button{min-width:0;white-space:normal;min-height:36px;font-size:11px;padding:4px}
-#panel .chronicle-native .chronicle-actions .chronicle-audit-shortcut{grid-column:1/-1;min-height:42px;padding:8px 10px;font-size:12px;text-align:center}
+#panel .chronicle-native .chronicle-actions .chronicle-audit-shortcut,#panel .chronicle-native .chronicle-actions button[data-memory-stop]{grid-column:1/-1;min-height:42px;padding:8px 10px;font-size:12px;text-align:center}
 #panel .chronicle-native details>summary{cursor:pointer;font-size:12px;color:var(--ink);line-height:1.45;padding:3px 0}
 #panel .chronicle-native input[type=range]{accent-color:var(--accent);width:100%}
 #panel .chronicle-native textarea{min-height:95px;resize:vertical;line-height:1.45}
