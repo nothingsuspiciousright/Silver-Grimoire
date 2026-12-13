@@ -129,3 +129,16 @@ test('independent memory reasoning defaults migrate and custom preferences survi
  await createChronicleSettings(root).save({revision:0,settings:{...settings,memoryReasoning:{audit:'medium',epoch:'inherit'}}});
  assert.deepEqual((await createChronicleSettings(root).get()).settings.memoryReasoning,{chronicle:'medium',epoch:'inherit',extraction:'low',audit:'medium'});
 });
+
+test('Psyche preferences default on and shared choices persist across chats without modifying archives',async t=>{
+ const {validateChronicleSettings,createChronicleSettings,effectiveChronicle}=await import('../lib/chronicle-settings.js');
+ const root=await mkdtemp(join(tmpdir(),'starlight-psyche-settings-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const v=validateChronicleSettings(settings);assert.equal(v.psycheEnabled,true);assert.equal(v.psycheMotifsEnabled,true);assert.equal(v.psycheResonanceEnabled,true);
+ await createChronicleSettings(root).save({revision:0,settings:{...settings,psycheEnabled:false,psycheMotifsEnabled:false,psycheResonanceEnabled:false}});
+ const saved=await createChronicleSettings(root).get();
+ const memory={mode:'chronicle',volumes:[{id:'preserved'}],facts:[{id:'fact'}]};
+ const effective=effectiveChronicle(memory,saved);
+ for(const key of ['psycheEnabled','psycheMotifsEnabled','psycheResonanceEnabled'])assert.equal(effective[key],false);
+ assert.deepEqual(effective.volumes,memory.volumes);assert.deepEqual(effective.facts,memory.facts);
+ assert.equal(effectiveChronicle({...memory,mode:'palimpest'},saved).psycheEnabled,undefined);
+});
