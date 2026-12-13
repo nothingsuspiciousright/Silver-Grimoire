@@ -29,3 +29,19 @@ test('original Chronicle source keeps Psyche excerpts attributed to recap, with 
  const packet=JSON.parse(x.messages[1].content);const records=Array.isArray(packet)?packet:packet.records;
  assert.equal(records.length,1);assert.equal(records[0].sourceKind,'original');assert.ok(!records[0].text.includes(belief));assert.equal(records[0].psycheAnnotations[0].quote,belief);assert.equal(records[0].psycheAnnotations[0].sourceBasis,'recap');assert.match(x.messages[0].content,/not original-prose evidence/);assert.doesNotMatch(x.messages[1].content,/PROTECTED/);
 });
+
+test('Reader Veil separates revealed interiority, declared secrets and character permissions',()=>{
+ const row={mes:'<ru>He disliked the letter.</ru><en><details closed><summary>recap</summary>\n'+[
+  'INTERIOR [PRIVATE | owner: Ada | known: Ada]: He disliked the letter.',
+  'HIDDEN [BELIEF | owner: Ada | known: Ada]: Suspected a different sender.',
+  'HIDDEN [PRIVATE | owner: Ada | known: Ada]: He disliked the letter.',
+  'INTERIOR [RESIDUE | owner: Bea | known: none]: The coat recalled winter.'
+ ].join('\n')+'\n</details></en>'};
+ const {records,warnings}=parse(row);assert.equal(warnings.length,0);
+ assert.deepEqual(records.map(x=>x.readerVisibility),['revealed','withheld','revealed','revealed']);
+ assert.deepEqual(records.map(x=>x.visibilityBasis),['declared','declared','literal-match','declared']);
+ assert.ok(records.every(x=>x.hidden===true));
+ assert.deepEqual(records[3].declaredAudience,[]);
+ const legacy=readPsycheAnnotations(row,recapEnvelope(row.mes),{legacy:true});
+ assert.equal(legacy.records.length,2);assert.ok(legacy.records.every(x=>x.readerVisibility===undefined));
+});

@@ -12,7 +12,7 @@ test('volume apply persists source-bound Psyche metadata even if generated prose
  s=await memoryAction(s,{type:'volume-draft',from:1,to:2},r,read);
  s=await memoryAction(s,{type:'draft-edit',id:s.draft.id,text:'Only ordinary story remained.'},r,read);
  s=await memoryAction(s,{type:'volume-apply',id:s.draft.id},r,read);
- const p=s.volumes[0].psyche;assert.equal(p.schema,1);assert.equal(p.records.length,1);
+ const p=s.volumes[0].psyche;assert.equal(p.schema,2);assert.equal(p.records.length,1);
  assert.equal(p.records[0].kind,'belief');assert.equal(p.records[0].quote,line);assert.deepEqual(p.records[0].source,r[0]);assert.equal(p.records[0].status,'attributed');assert.deepEqual(p.records[0].confirmedKnows,[]);assert.equal(p.records[0].scope,'unknown');assert.equal(s.facts.length,0);
  const restored=JSON.parse(JSON.stringify(s));assert.equal(projectMemory(restored,rows).psyche.attributed,1);
  const edited=[row('a','changed','ordinary recap'),...rows.slice(1)];const result=projectMemory(restored,edited);assert.equal(result.psyche.attributed,0);assert.deepEqual(result.psyche.staleVolumes,[s.volumes[0].id]);
@@ -69,4 +69,15 @@ test('native story store applies ordinary and Psyche volumes with real checksum 
  m=await act({type:'volume-draft',from:2,to:2});m=await act({type:'volume-apply',id:m.draft.id});
  assert.equal(m.volumes[1].psyche,undefined);
  assert.equal(m.volumes.length,2);
+});
+
+test('Reader Veil preserves schema-1 volumes as visibility unspecified, without invalidating their source',async()=>{
+ const rows=setup(),source=refs(rows).slice(0,2),read=async ref=>rows.find(x=>x._memoryRef.id===ref.id);
+ const p=await collectVolumePsyche(source,read,recapEnvelope);
+ const legacy={schema:1,records:p.records.map(({readerVisibility,visibilityBasis,...r})=>r),warnings:p.warnings};
+ const v={id:'legacy',source,psyche:legacy};
+ const out=verifiedVolumePsyche([{v,start:0,end:2}],rows,recapEnvelope);
+ assert.deepEqual(out.invalidVolumes,[]);assert.equal(out.records[0].readerVisibility,'unspecified');
+ assert.deepEqual(out.records[0].confirmedKnows,[]);
+ assert.equal(out.records[0].hidden,true);
 });

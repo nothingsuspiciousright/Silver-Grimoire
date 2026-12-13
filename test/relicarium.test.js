@@ -1,17 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {protectedObjectHistory,objectSlot,relicariumProjection,RELICARIUM_RULES} from '../lib/relicarium.js';
+import {protectedObjectHistory,objectSlot,relicariumProjection,RELICARIUM_RULES,RELICARIUM_AUDIT} from '../lib/relicarium.js';
 import {eternalCore} from '../lib/eternal-memory.js';
 import {evidenceProjection} from '../lib/evidence-core.js';
 import {emptyMemory,projectMemory} from '../lib/memory-core.js';
 import {EVIDENCE_LAYER_RULES} from '../lib/memory-layers.js';
-import {AUDIT_INSTRUCTION} from '../lib/astral-auditor.js';
 const item=(id,kind,text,slot,extra={})=>({id,kind,category:'object',scope:'current',text,slot,hidden:false,knows:[],source:{id,hash:'h'+id},quote:text,...extra});
 test('Relicarium protects supported main-timeline object history without promoting reported or recap-only claims',()=>{
  const facts=[item('gift','genesis','The letter was given.'),item('rumor','genesis','Rumored theft.',null,{sourceMode:'reported'}),item('dream','genesis','The letter vanished in a dream.',null,{scope:'dream'}),item('recap','genesis','A recap mentioned a box.',null,{sourceBasis:'recap'}),item('move','anima','Letter in desk.','object:letter:location')];
  assert.deepEqual(facts.filter(protectedObjectHistory).map(x=>x.id),['gift']);
  assert.deepEqual([...eternalCore(facts).ids],['gift','move']);
- assert.ok(EVIDENCE_LAYER_RULES.includes(RELICARIUM_RULES));assert.match(AUDIT_INSTRUCTION,/Core Items/);
+ assert.ok(EVIDENCE_LAYER_RULES.includes(RELICARIUM_RULES));assert.match(RELICARIUM_AUDIT,/Core Items/);
 });
 test('Relicarium tracks separate facets and audience scopes using the existing Anima replay',()=>{
  const facts=[item('old','anima','Letter in kitchen.','object:letter:location'),item('owner','anima','Letter belongs to Ada.','object:letter:ownership'),item('move','anima','Letter in locked desk.','object:letter:location',{hidden:true,knows:['Ada']}),item('other','anima','Another letter in kitchen.','object:other-letter:location'),item('unknown','anima','Box whereabouts unknown.','object:box:location',{historyOnly:true,lifecycle:'unknown',uncertainty:'Whereabouts unknown'}),item('origin','genesis','Letter was given by Bea.')];
