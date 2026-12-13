@@ -34,3 +34,39 @@ test('ordinary legacy volumes are unaffected and malformed records stay diagnost
  assert.equal(await collectVolumePsyche(source.slice(1),read,recapEnvelope),null);
  assert.deepEqual(verifiedVolumePsyche([{v:{id:'legacy',source},start:0,end:2}],rows,recapEnvelope),{records:[],warnings:[],invalidVolumes:[]});
 });
+
+
+test('volume apply reads full object references, while persisting only source identity',async()=>{
+ const rows=setup(),r=refs(rows).map((ref,i)=>({...ref,bytes:Buffer.byteLength(rows[i].mes)+1,memoryKind:'recap'}));
+ const read=async ref=>{
+  const i=r.findIndex(x=>x.id===ref.id);
+  assert.ok(i>=0);
+  assert.deepEqual(ref,r[i],'read requires the complete storage reference');
+  return rows[i];
+ };
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:2},r,read);
+ assert.deepEqual(s.draft.source,refs(rows).slice(0,2));
+ s=await memoryAction(s,{type:'volume-apply',id:s.draft.id},r,read);
+ assert.deepEqual(s.volumes[0].psyche.records[0].source,refs(rows)[0]);
+ assert.equal(projectMemory(s,rows).psyche.attributed,1);
+});
+test('native story store applies ordinary and Psyche volumes with real checksum validation',async t=>{
+ const {mkdtemp,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {createLibrary}=await import('../lib/library-store.js');
+ const {createNarrative}=await import('../lib/narrative-store.js');
+ const {createIdentity}=await import('../lib/identity-store.js');
+ const root=await mkdtemp(join(tmpdir(),'starlight-psyche-store-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root),createIdentity(root));
+ let v=await n.create({title:'Psyche',text:setup()[0].mes});const id=v.id;
+ for(const text of ['Ordinary message without recap','Protected current'])v=await n.mutate(id,{revision:v.revision,op:'append',text});
+ const act=async action=>{v=await n.mutate(id,{revision:v.revision,op:'memory',action});return (await n.memory(id)).memory};
+ await act({type:'settings',mode:'chronicle',recent:1,budget:16000});
+ let m=await act({type:'volume-draft',from:1,to:1});m=await act({type:'volume-apply',id:m.draft.id});
+ assert.equal(m.volumes[0].psyche.records[0].quote,line);
+ m=await act({type:'volume-draft',from:2,to:2});m=await act({type:'volume-apply',id:m.draft.id});
+ assert.equal(m.volumes[1].psyche,undefined);
+ assert.equal(m.volumes.length,2);
+});
