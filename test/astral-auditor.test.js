@@ -494,3 +494,22 @@ test('audit diagnostics separate syntax from schema without leaking response tex
  assert.equal(issue(JSON.stringify({decisions:[{...a,id:'private identifier'}]})), 'schema · verdict #1 · unknown candidate ID');
  assert.equal(issue(JSON.stringify({decisions:[{...a,lifecycle:'fulfilled'}]})), 'schema · verdict #1 · lifecycle');
 });
+
+
+test('audit can retain invalid individual verdicts without dropping valid neighbors',()=>{
+ const a={id:'a',decision:'approve',privacy:'public',reason:'Supported event'};
+ const b={...a,id:'b',historyOnly:true,lifecycle:'unknown',uncertainty:'Later fate unknown'};
+ const c={...a,id:'c'};
+ const payload=JSON.stringify({decisions:[a,b,c]});
+ const issues=[];
+ assert.throws(()=>parseAuditResponse(payload,['a','b','c']));
+ assert.deepEqual(parseAuditResponse(payload,['a','b','c'],[],x=>issues.push(x)),[a,c]);
+ assert.deepEqual(issues,[{id:'b',index:2,field:'historyOnly'}]);
+ assert.deepEqual(parseLimitedAuditResponse(payload,['a','b','c'],[],()=>{}),[a,c]);
+});
+test('partial schema validation never accepts duplicate or unknown candidate IDs',()=>{
+ const a={id:'a',decision:'approve',reason:'Supported event'};
+ const b={...a,historyOnly:true};
+ assert.throws(()=>parseAuditResponse(JSON.stringify({decisions:[b,a]}),['a','b'],[],()=>{}));
+ assert.throws(()=>parseAuditResponse(JSON.stringify({decisions:[a,{...a,id:'unknown'}]}),['a','b'],[],()=>{}));
+});
