@@ -454,6 +454,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const ctx=field(extract,'Контекст',pref.context??100000,'number'),out=field(extract,'Max output',pref.output??8192,'number'),custom=field(extract,'Дополнительный промпт',pref.prompt||'','textarea');
    const mnemonic=field(extract,'Mnemonic Constellations · search hints',pref.mnemonic??true,'checkbox');
    note(extract,'До 200 сообщений за запрос, оригиналы с активными свайпами. Без RP-пресета. Отправка расходует квоту только после подтверждения. Результат сохраняется кандидатами и ASK, не фактами.');
+   note(extract,'Травмирующие события: сохраняются только нейтральные факты и подтверждённые последствия, без подробностей. Выбирай сообщения с неэксплицитным упоминанием события или его последствий. Отклонённые записи не восстанавливаются автоматически; проверка Astral Auditor сохраняется.');
    button(extract,'Извлечь кандидатов',run(async()=>{
     const connection=auxiliaryConnection(profile.value);if(!connection)throw Error('Выбери отдельный профиль');
     if(!confirm('Отправить выбранные оригиналы сообщений вспомогательной модели?'))return;
