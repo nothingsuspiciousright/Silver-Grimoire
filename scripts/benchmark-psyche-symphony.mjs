@@ -58,10 +58,13 @@ export async function runSymphonyCase(n){
  const delivery=createMemoryDelivery(compiled,'send');
  const psycheEntry=delivery?.entries.find(e=>e.source==='memory:psyche');
  // Exercise real adapters with a synthetic request body, never a fetch.
+ // Explicitly enable native system-role adaptation for interleaved archive
+ // blocks; the default rejection remains covered by gateway tests. This is
+ // solely a benchmark connection option, not a change to live profiles.
  const wire=[];
  for(const protocol of ['openai','gemini','anthropic']){
   const snapshot=structuredClone(delivery);
-  const payload=providerBody({protocol,model:'synthetic-model',params:{},geminiOptions:{},promptPostProcessing:'none',stream:false},compiled.messages,8000);
+  const payload=providerBody({protocol,model:'synthetic-model',params:{},geminiOptions:{},promptPostProcessing:'none',adaptSystem:protocol!=='openai',stream:false},compiled.messages,8000);
   confirmMemoryDelivery(snapshot,JSON.stringify(payload));
   const entry=snapshot.entries.find(e=>e.source==='memory:psyche');
   wire.push({protocol,observed:snapshot.wireObserved,confirmed:entry?.confirmed===true,exact:entry?.text===psycheEntry?.text});

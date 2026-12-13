@@ -50,3 +50,5 @@ Native revision tests cover reload, clone, prefix fork, edit, undo/redo and hist
 ## Final Symphony · combined acceptance suite
 
 Run `npm run psyche:symphony` for 1k, 3k and 10k synthetic messages (or supply an even message count after `--`). Includes actual compiler, Living Composer, verified object facets, an association that survives loss, repeated observations, restricted evidence, adversarial Mirror approval, branch isolation, disabled optional recall, and historical delivery confirmation using the OpenAI, Gemini and Anthropic payload constructors. No provider requests or real chats. All safety and functional criteria must pass; time and local token estimates are diagnostic, not phone latency or billed usage. The suite does not independently establish model prose quality or all possible semantic retrieval accuracy.
+
+The combined wire fixture explicitly opts into native system-role adaptation for interleaved Chronicle blocks on Gemini and Anthropic. OpenAI preserves its system roles. No live connection defaults are modified.
