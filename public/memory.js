@@ -537,7 +537,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
     const recover=run(async()=>{
      const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Choose Chronicle API profile');
-     if(!confirm('Astral Recovery: проверить '+(recoveryPending.length||recoverable.length)+' записей по архиву? Отправляется максимально большой пакет. Разрешить следующие платные пакеты только при успешном уменьшении числа оставшихся записей? Ошибка или отсутствие прогресса остановит проверку.'))return;
+     if(!confirm('Astral Recovery: сверить по указанным оригиналам '+(recoveryPending.length||recoverable.length)+' записей по архиву? Отправляется максимально большой пакет. Разрешить следующие платные пакеты только при успешном уменьшении числа оставшихся записей? Ошибка или отсутствие прогресса остановит проверку.'))return;
      if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
      let remaining=recoveryPending.length;
      if(!remaining){

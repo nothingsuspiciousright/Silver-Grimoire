@@ -545,15 +545,19 @@ test('old archived citations and recovery citations retain complete canonical or
 });
 
 
-test('archive recovery retrieves earlier original beyond recent timeline and supplies exact proof',async()=>{
+test('archive recovery sends only explicitly cited original messages, including old supporting sources',async()=>{
  const {buildAuditInput}=await import('../lib/evidence-service.js');
  const rows=Array.from({length:260},(_,i)=>({mes:'Unrelated passage '+(i+1),_memoryRef:{id:'r'+(i+1),hash:'h'+(i+1)}}));
  rows[4].mes='<ru>Original sapphire lantern agreement.</ru><en>Sapphire lantern agreement.</en>';
  rows[249].mes='<ru>She recalled the sapphire lantern agreement.</ru><en>The sapphire lantern agreement was mentioned.</en>';
  const c={id:'r',kind:'genesis',origin:'model',message:250,source:rows[249]._memoryRef,quote:'She recalled the sapphire lantern agreement.',text:'Sapphire lantern agreement',category:'event',scope:'current',slot:'',due:'',hidden:false,knows:[],recoveryPending:true,recoveryReason:'Missing prior source'};
+ c.support=[{message:5,source:rows[4]._memoryRef,quote:'Original sapphire lantern agreement.'}];
+ rows[248].mes='<ru>Uncited sapphire lantern agreement must not be uploaded.</ru>';
  const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async()=>1000},{revision:1,messages:260,memory:{candidates:[c],facts:[],entities:[]}});
  const packet=JSON.parse(p.messages[1].content);
- assert(packet.candidates[0].recoverySources.includes(5));
+ assert.deepEqual(packet.records,[]);assert.deepEqual(packet.evidence.map(e=>e.message),[5,250]);
+ assert(!p.messages[1].content.includes('must not be uploaded'));
+ assert.deepEqual(p.omitted,[[6,249],[251,260]]);
  assert.equal(packet.evidence.find(e=>e.message===5).original.text,'Original sapphire lantern agreement.');
  assert.equal(p.proofOriginals.get(5),'Original sapphire lantern agreement.');
 });
@@ -587,3 +591,12 @@ test('recovery retry reuses exact prepared packet and subsequent revisions reuse
  const altered=await buildAuditInput(n,{...body,maxOutput:2000},counter,next,null,'none',null,cache);
  assert.equal(altered.budget.preparationCache,'archive-hit');
 });
+
+ test('cited-only recovery fits a batch without uploading unrelated large Anima chronology',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=Array.from({length:100},(_,i)=>({mes:'<ru>'+('UNRELATED '.repeat(3000))+'</ru><en>'+('unrelated recap '.repeat(300))+'</en>',_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ rows[0].mes='<ru>Ada wore a blue coat.</ru><en>Ada wore a coat.</en>';
+ const c={id:'c',kind:'anima',origin:'model',message:1,source:rows[0]._memoryRef,quote:'Ada wore a blue coat.',text:'Ada wore a blue coat.',category:'object',scope:'current',slot:'object:coat',due:'',hidden:false,knows:[],recoveryPending:true,recoveryReason:'Missing state proof'};
+ const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:30000,maxOutput:1000},{method:'fixture',measure:async m=>JSON.stringify(m).length},{revision:1,messages:100,memory:{candidates:[c],facts:[],entities:[]}});
+ assert.equal(p.candidates.length,1);assert.deepEqual(p.omitted,[[2,100]]);assert(!p.messages[1].content.includes('UNRELATED'));assert.equal(JSON.parse(p.messages[1].content).evidence[0].original.text,'Ada wore a blue coat.');
+ });
