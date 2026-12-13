@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {secretRoutingIndex,groupDormantSeals} from '../lib/secret-routing.js';
+import {secretRoutingIndex,groupDormantSeals,compactAudienceHistory,reviewedRevealHistory} from '../lib/secret-routing.js';
 const rec=(id,index,text,knows=['Ada'],extra={})=>{
  const source={id:'r'+index,hash:'h'+index};
  return {id,index,linked:false,line:'GENESIS · HIDDEN · KNOWS: '+knows.join(', ')+' · SEAL '+id+' · m'+(index+1)+' · restricted topic "inventory"; full assertion archived, do not invent its content or infer disclosure.',f:{id,kind:'genesis',hidden:true,scope:'current',category:'secret',source,text,knows,permissionProof:knows.map(name=>({name,source,quote:'Proof'})),...extra}};
@@ -28,4 +28,23 @@ test('source changes and incomplete seal coverage cannot collapse records',()=>{
  assert.equal(groupDormantSeals(index,new Map([['A',card(a)]]),measure).groups,0);
  map.set('r1',{index:1,hash:'changed'});
  const changed=secretRoutingIndex(rs,map);assert.equal(changed.byId.has('B'),false);
+});
+
+test('Eclipse preserves separate dated audiences and exact assertion through a shared historical projection',()=>{
+ const text='The letter records the concealed route. '+('The original verified historical description contains further detail. '.repeat(12)).trim();
+ const a=rec('A',0,text,['Ada']),b=rec('B',2,text,['Ada','Bea']),rs=[a,b];
+ for(const r of rs){r.f.quote=text;r.line='GENESIS · HIDDEN · KNOWS: '+r.f.knows.join(', ')+' · secret · '+text}
+ const before=JSON.stringify(rs.map(r=>r.f)),p=compactAudienceHistory(rs,rowMap(rs),measure);
+ assert.equal(p.groups,1);assert.equal(p.records,2);assert(p.saved>0);
+ assert(a.line.includes(text));assert.match(a.line,/m1 · HIDDEN · KNOWS: Ada · AWARENESS EVIDENCE: Ada by m1/);
+ assert.match(a.line,/m3 · HIDDEN · KNOWS: Ada, Bea/);assert.equal(b.line,'');assert.equal(JSON.stringify(rs.map(r=>r.f)),before);
+});
+test('Eclipse reports only a fingerprint-bound explicit later reveal, never universal awareness',async()=>{
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const a=rec('A',0,'The letter records the route'),b=rec('B',2,a.f.text,[],{hidden:false,permissionProof:undefined});
+ const rs=[a,b],map=rowMap(rs),link={id:'reveal',kind:'reveals',from:'A',to:'B',evidence:'B',proof:{fromFingerprint:auditFingerprint(a.f),toFingerprint:auditFingerprint(b.f),evidenceFingerprint:auditFingerprint(b.f)}};
+ const p=reviewedRevealHistory(rs,[link],map);assert.equal(p.reviewedPublicAssertions,1);assert.match(p.lines[0],/not proof that every character knows/);
+ assert.equal(reviewedRevealHistory(rs,[{...link,proof:{}}],map).reviewedPublicAssertions,0);
+ assert.equal(reviewedRevealHistory(rs,[],map).reviewedPublicAssertions,0);
+ map.set('r2',{index:2,hash:'stale'});assert.equal(reviewedRevealHistory(rs,[link],map).reviewedPublicAssertions,0);
 });

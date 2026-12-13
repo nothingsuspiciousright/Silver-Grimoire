@@ -70,3 +70,10 @@ test('Obsidian keeps the dormant seal allowance bounded for a thousand independe
  const y=build('inventory 17',()=>[{volume:'card17',score:10}]),q=sealColdSecrets(y);
  assert(q.warm>=1);assert(y.records[17].line.includes(y.records[17].f.text));assert(y.blocks[0].content.includes(y.records[17].f.text));
 });
+
+test('Eternal Deck adapts old exact restricted lines with no invented topic, including Braille headings',()=>{
+ const x=fixture({change:s=>s.replace('Hidden Knowledge','Hidden⠀Knowledge').replace('HIDDEN CARD','HIDDEN').replace(' [TOPIC: "station inventory"]','')});
+ x.sealBudget=0;const p=sealColdSecrets(x);assert.equal(p.indexedOnly,1);assert.equal(p.legacy,1);assert(!x.blocks[0].content.includes(text));
+ const y=fixture({change:s=>s.replace('HIDDEN CARD','HIDDEN').replace(' [TOPIC: "station inventory"]',''),query:'Ada arrived'});y.sealBudget=0;
+ assert.equal(sealColdSecrets(y).indexedOnly,0);assert(y.blocks[0].content.includes(text));
+});

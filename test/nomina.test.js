@@ -108,3 +108,12 @@ test('explicit Nomina correction of a sourced name survives an earlier fork with
  assert.equal(branch.entities.length,1);assert.equal(branch.entities[0].ru,'Оминис Мракс');
  assert.doesNotMatch(nominaProjection(branch.entities),/Future alias/);
 });
+
+test('Nomina avoids paid backfill for wholly registered exact pairs, never for ambiguous or novel hints',async()=>{
+ const {onlyRegisteredNominaHints}=await import('../lib/nomina.js');
+ const hints=nominaHints(row),entities=[{en:pair.en,ru:pair.ru}];
+ assert.equal(onlyRegisteredNominaHints(hints,entities),true);
+ assert.equal(onlyRegisteredNominaHints({...hints,en:[...hints.en,'New Person']},entities),false);
+ assert.equal(onlyRegisteredNominaHints(hints,[...entities,{en:pair.en,ru:'Другой Человек'}]),false);
+ assert.equal(onlyRegisteredNominaHints(hints,[]),false);
+});
