@@ -43,3 +43,26 @@ test('existing Astral audit packet conditionally marks psychological citations a
  assert.deepEqual(body.candidates[0].psycheCitation.kinds,['belief']);assert.match(packet.messages[0].content,/Mirror: candidates/);
  assert.ok(body.evidence[0].original||body.records[0].original);
 });
+
+test('Canon guard refuses a changed durable psyche state without explicit transition proof',async()=>{
+ const old='Ada privately believed Bea had betrayed her.',next='Ada privately believed Bea was loyal to her.';
+ const rows=[old,next].map((mes,i)=>({mes:'<ru>'+mes+'</ru>',_memoryRef:{id:'cg'+i,hash:'h'+i}})),refs=rows.map(r=>r._memoryRef),read=async ref=>rows.find(r=>r._memoryRef.id===ref.id);
+ const make=(i,text)=>({kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:trust-bea',hidden:true,knows:['Ada'],text,quote:text,message:i+1});
+ let s=await memoryAction({...emptyMemory(),mode:'chronicle'},{type:'evidence-batch',origin:'model',from:1,to:2,items:[make(0,old),make(1,next)]},refs,read);
+ const candidates=[...s.candidates];
+ const v=(c,extra={})=>verdict(c,{confirmedKnows:['Ada'],permissionProof:[{name:'Ada',message:c.message,quote:c.quote}],...extra});
+ s=await memoryAction(s,{type:'evidence-audit',items:[v(candidates[0])]},refs,read);
+ assert.equal(s.facts.length,1);
+ const rejected=await memoryAction(s,{type:'evidence-audit',items:[v(candidates[1])]},refs,read);
+ assert.equal(rejected.facts.length,1);assert.match(rejected.evidenceQuarantine.at(-1).audit.reason,/Canon guard/);
+ const accepted=await memoryAction(s,{type:'evidence-audit',items:[v(candidates[1],{replacement:next,stateProof:{message:2,quote:next}})]},refs,read);
+ assert.equal(accepted.facts.length,2);
+});
+test('Canon guard quarantines an exact private proposition reintroduced as a public event',async()=>{
+ const text='The sealed letter described a private meeting.';
+ const rows=[0,1].map(i=>({mes:'<ru>'+text+'</ru>',_memoryRef:{id:'cg'+i,hash:'h'+i}})),refs=rows.map(r=>r._memoryRef),read=async ref=>rows.find(r=>r._memoryRef.id===ref.id);
+ let s=await memoryAction({...emptyMemory(),mode:'chronicle'},{type:'evidence-batch',origin:'model',from:1,to:2,items:[item(1,text,{hidden:true,knows:[]}),item(2,text,{hidden:false,knows:[]})]},refs,read);
+ const [a,b]=s.candidates;
+ s=await memoryAction(s,{type:'evidence-audit',items:[verdict(a,{confirmedKnows:[],permissionProof:[]}),verdict(b,{privacy:'public'})]},refs,read);
+ assert.equal(s.facts.length,1);assert.equal(s.facts[0].hidden,true);assert.match(s.evidenceQuarantine.at(-1).audit.reason,/Canon guard/);
+});
