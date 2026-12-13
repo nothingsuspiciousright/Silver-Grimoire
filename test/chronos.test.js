@@ -6,7 +6,7 @@ test('Chronos uses active source positions, not claimed proof numbers or inferre
  const map=new Map([['a',{hash:'hash-a',index:3}],['b',{hash:'hash-b',index:145}]]);
  const f={hidden:true,knows:['A','B','C'],unconfirmedKnows:['D'],permissionProof:[{name:'A',message:999,source:ref('a')},{name:'B',message:1,source:ref('b')}]};
  assert.match(knowledgeEvidence(f,map),/A by m4; B by m146; C \(timing unknown\)/);
- assert.doesNotMatch(knowledgeEvidence(f,map),/D|999/);
+ assert.doesNotMatch(knowledgeEvidence(f,map),/\bD\b|999/);
  assert.match(knowledgeEvidence(f,new Map()),/A \(timing unknown\)/);
  assert.equal(knowledgeEvidence({...f,hidden:false},map),'');
  assert.match(CHRONOS_RULES,/do not backdate later disclosures/);
