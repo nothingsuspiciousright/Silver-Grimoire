@@ -1,7 +1,8 @@
 // Literary acceptance: synthetic stories only. Real Spectrum, memory and gateway.
 // No real chat/profile store, no paid retries, no credentials written to disk.
-import {mkdir,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {mkdir,writeFile,readFile,readdir,copyFile,stat} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {join,basename} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
@@ -88,7 +89,29 @@ function preview(rows,state,draft,output,counter,mode='full'){
  return compile({rows:mode==='brief'?rows.slice(-14):rows,memory:mode==='brief'?{...emptyMemory(),mode:'off'}:state,preset:p,settings:{context:100000,output,regex:false},draft,seed:'literary-v1'},counter);
 }
 const json=x=>JSON.stringify(x,null,2)+'\n';
-export async function runLiterary({live=false,endpoint='',base='',protocol='gemini',model='gemini-4-neon',key='',output=48000,out,fetcher=fetch,mode='semi',profile=null,signal=null,onProgress=()=>{}}={}){
+// Only explicitly selected synthetic artifacts go into shared storage.
+// Keep original prompts, wire payloads and the blind key in the private run directory.
+export async function exportLiteraryDownloads(dir,{destinations=[join(homedir(),'storage','downloads'),'/storage/emulated/0/Download']}={}){
+ const tag='Starlight-Literary-'+basename(dir);
+ for(const destination of destinations){
+  try{
+   if(!(await stat(destination)).isDirectory())continue;
+   const reportPath=join(destination,tag+'-report.json');
+   await copyFile(join(dir,'report.json'),reportPath);
+   const files=await readdir(dir),answers={};
+   for(const name of files.filter(n=>/^(?:tea|thaw-\d+|pair-\d+-[AB]|audit)-answer\.json$/.test(n)).sort())answers[name]=JSON.parse(await readFile(join(dir,name),'utf8'));
+   const optional=async name=>files.includes(name)?JSON.parse(await readFile(join(dir,name),'utf8')):null;
+   let reviewPath=null;
+   if(Object.keys(answers).length){
+    reviewPath=join(destination,tag+'-review.json');
+    await writeFile(reviewPath,json({format:'Starlight Literary Review v1',answers,blind:await optional('blind-review.json'),audit:await optional('audit-result.json')}),{mode:0o600});
+   }
+   return {reportPath,reviewPath};
+  }catch{}
+ }
+ return null;
+}
+export async function runLiterary({live=false,endpoint='',base='',protocol='gemini',model='gemini-4-neon',key='',output=48000,out,fetcher=fetch,mode='semi',profile=null,signal=null,onProgress=()=>{},exportDownloads=out===undefined}={}){
  if(profile){model=profile.model;key=profile.key??'';}
  const check=()=>signal?.throwIfAborted();
  const callSignal=()=>signal?AbortSignal.any([signal,AbortSignal.timeout(600000)]):AbortSignal.timeout(600000);
@@ -96,6 +119,7 @@ export async function runLiterary({live=false,endpoint='',base='',protocol='gemi
  const dir=out??join('literary-reports',new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8));
  await mkdir(dir,{recursive:true,mode:0o700});
  const save=(name,value)=>writeFile(join(dir,name),json(value),{mode:0o600});
+ const share=async()=>{if(!exportDownloads)return null;const paths=await exportLiteraryDownloads(dir);if(paths)console.log('Downloads: '+paths.reportPath+(paths.reviewPath?' · '+paths.reviewPath:''));else console.log('Downloads unavailable. Original report retained. On Termux use termux-setup-storage.');return paths;};
  const tokenizer=createLocalTokenizer();let counter=null,config=null;
  const report={format:'Starlight Literary Benchmark v1',live,model,reasoning:'high',context:100000,output,maximumRequests:20,attempted:0,results:[],status:'running',limitations:['Synthetic narrative and preset, not your live profile or story.','No automated literary pass/fail; compare blind outputs.','No automatic retries; fixed per-call output cap includes provider-dependent reasoning.','Audit exercise is a deliberately injected conflict, not proof of all semantic leak detection.']};
  try{
@@ -162,8 +186,8 @@ export async function runLiterary({live=false,endpoint='',base='',protocol='gemi
    report.audit={verdicts,report:auditState.evidenceReport,priorBeliefRetained:auditState.facts.some(f=>f.id==='belief'),conflictApproved:auditState.facts.some(f=>f.text===conflict),usage:answer.usage};
    await save('audit-result.json',report.audit);
   }
-  report.status=live?'completed':'dry-run';await save('report.json',report);console.log('Report: '+dir);return {dir,report};
- }catch(e){report.status='stopped';report.error=String(e.message??e).split(key||'\u0000').join('[redacted]');await save('report.json',report);throw Error(report.error+'; partial report: '+dir)}
+  report.status=live?'completed':'dry-run';await save('report.json',report);console.log('Report: '+dir);const downloads=await share();return {dir,report,downloads};
+ }catch(e){report.status='stopped';report.error=String(e.message??e).split(key||'\u0000').join('[redacted]');await save('report.json',report);await share();throw Error(report.error+'; partial report: '+dir)}
  finally{tokenizer.close()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

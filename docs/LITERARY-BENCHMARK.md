@@ -18,3 +18,7 @@ Default model gemini-4-neon, protocol gemini, Semi-strict transport. Change STAR
 ## Reuse active profile without entering a key
 
 Restart Starlight after updating and refresh the browser. Open Connections and press Literary Benchmark · текущий профиль. Confirm the single paid run. The active saved profile supplies its actual model, endpoint, route and key binding; the server resolves the stored key internally. No reveal, export or credential report. Benchmark overrides High, stream and 48k output, disables media/search, and uses Semi-strict if profile inherits a preset (the fixture has its own preset). Progress appears in Connections and Termux; closing the request or Stop cancels further calls, with partial reports retained. Run only after dry-run/CI validation. The CLI remains available for explicit routes.
+
+## Android Downloads
+
+On Termux, grant storage access once with `termux-setup-storage`. Completed and stopped runs (including free dry runs) automatically copy a timestamped report JSON into `~/storage/downloads` or `/storage/emulated/0/Download` when available. Live runs also export a separate review JSON containing synthetic answers and audit verdicts. The blind mapping, raw wire and prompts stay in the private run directory. Failure to write shared storage never invalidates the private report. Explicit custom output directories used by tests do not export by default.

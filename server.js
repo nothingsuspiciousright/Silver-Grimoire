@@ -276,7 +276,7 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store, no-transform','X-Content-Type-Options':'nosniff'});res.flushHeaders();
       const emit=v=>{if(!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(v)+'\n')};
       const result=await runLiterary({live:true,profile,output:48000,signal:controller.signal,onProgress:v=>emit({type:'progress',...v})});
-      emit({type:'done',dir:result.dir,attempted:result.report.attempted,status:result.report.status});res.end();
+      emit({type:'done',dir:result.dir,downloads:result.downloads,attempted:result.report.attempted,status:result.report.status});res.end();
      }catch(e){
       const message=e instanceof LibraryError?e.message:'Literary benchmark stopped; see local literary-reports/report.json. No automatic retry.';
       if(!res.destroyed&&!res.writableEnded){if(!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:message});else res.end(JSON.stringify({type:'error',message})+'\n')}
