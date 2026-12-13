@@ -23,3 +23,9 @@ test('Momiji drifts slowly with limited rotation while Sakura keeps its own anim
  const profiles=await leaves.evaluateAll(nodes=>nodes.map(n=>({duration:parseFloat(n.style.animationDuration),sway:parseFloat(n.style.getPropertyValue('--leaf-sway')),name:getComputedStyle(n).animationName})));expect(profiles.every(p=>p.duration>=9&&Math.abs(p.sway)<=22&&p.name==='st-momiji-drift')).toBeTruthy();
  await select.selectOption('petals');await expect(page.locator('.atmosphere-weather-sample .petal').first()).toHaveCSS('animation-name','st-weather-fall');
 });
+
+test('chime description stays beneath its own heading after weather settings change',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="atmosphere"]').click();
+ const description=page.locator('.chime-description');await expect(description).toContainText('Тихий звон');await expect(description.locator('xpath=preceding-sibling::*[1]')).toHaveText('✧ Celestial Chime');
+ const weather=page.getByLabel('Погодные эффекты в заголовках',{exact:true});await weather.setChecked(false);await expect(description).toContainText('Тихий звон');await expect(page.locator('.atmosphere-save-status')).toHaveText('Настройки сохранены');
+});
