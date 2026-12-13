@@ -183,7 +183,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  function paint(data,jobState){
   const s=data.memory;nextAutomatic=null;quickAuditButton=null;quickAuditPending=0;quickAuditBlocked=false;body.replaceChildren();note(body,(story.title.replace(/(?:\s+·\s+(?:история|ветка))+$/u,'').trim()||story.title)+' · '+data.messages+' сообщений');if(mode==='summary'){renderSummary(data,s);return}
   if(data.migrationMemory){const m=data.migrationMemory,d=details(body,'✧ Migration · '+(m.state==='review'?'память восстановлена':'память отложена'));note(d,'Тома: '+(m.imported??0)+' · пропущено: '+(m.skipped??0)+' · кандидаты Evidence: '+(m.evidenceCandidates??0));note(d,'Эпохи: '+(m.epochsImported??0)+' · пропущено: '+(m.epochsSkipped??0));note(d,m.reason);for(const v of m.volumeIssues??[])note(d,'Том #'+(v.from??'?')+'–'+(v.to??'?')+' · '+v.reason);for(const e of m.epochIssues??[])note(d,'Эпоха #'+e.index+' · '+e.reason);if(m.evidenceDeferred)note(d,'Не преобразовано: '+Object.entries(m.evidenceDeferred).map(([k,v])=>k+' '+v).join(' · '));note(d,'Исходный экспорт сохранён. Проверь память перед включением.');}
-  const isBook=mode==='palimpest';let shared=null,settings,automation=null,volumeControls=null,quickVolume=null,epochOffer=null,activeEpochControls=null,epochReview=null,enableAutoEpoch=null,evidenceOffers=[],recoveryOffer=null,evidenceAutomation=()=>false,auditorSetting=()=> 'manual',dashboard=null,dashboardActions=null,prepareButton=null,extractButton=null,reviewButton=null,reviewShortcut=null;
+  const isBook=mode==='palimpest';let shared=null,settings,automation=null,volumeControls=null,quickVolume=null,epochOffer=null,activeEpochControls=null,epochReview=null,enableAutoEpoch=null,evidenceOffers=[],recoveryOffer=null,evidenceAutomation=()=>false,auditorSetting=()=> 'manual',dashboard=null,dashboardActions=null,prepareButton=null,extractButton=null,reviewButton=null,reviewShortcut=null,quarantineReview=null;
   if(isBook){
    settings=section(body,'✧ Источник памяти');const source=select(settings,'Режим',[['off','Выключена'],['chronicle','Chronicle'],['palimpest','Palimpest']],s.mode),recent=field(settings,'Защищённые последние сообщения',s.recent,'number'),budget=field(settings,'Бюджет памяти (оценка)',s.budget,'number');
    button(settings,'Сохранить настройки',()=>action({type:'settings',mode:source.value,recent:Number(recent.value),budget:Number(budget.value)})());
@@ -534,9 +534,20 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    button(ledger,'Экспорт журнала и доказательств',run(async()=>{const full=await fullExport(data),m=full.memory;if(same())download({story:full.story,revision:full.revision,kind:'astral-ledger',facts:m.facts,candidates:m.candidates,quarantine:m.evidenceQuarantine,log:m.evidenceAuditLog,report:m.evidenceReport,checks:m.evidenceChecks})}));
    const quarantined=s.evidenceQuarantine??[];
    if(quarantined.length){
-    const q=details(auditorPanel,'Quarantine · '+quarantined.length);note(q,'Deferred records stay outside the prompt. No review is required to continue the story.');
+    const q=details(auditorPanel,'✧ Карантин · '+quarantined.length);const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
+    if(ready)quarantineReview=q;
+    note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');
     if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
-    mountMemoryPages(q,quarantined,(c,page)=>{const d=details(page,c.audit.status+' · '+c.text.slice(0,80));note(d,c.text);note(d,c.audit.reason);note(d,c.quote);button(d,'Restore for manual review',action({type:'evidence-quarantine-restore',id:c.id}));button(d,'Dismiss · без API',action({type:'evidence-dismiss-quarantine',id:c.id}))})
+    const decide=(c,decision)=>run(async()=>{
+     if(remoteStatus?.busy)return;
+     if(!confirm(decision==='approve'?'Подтвердить сохранённую запись, её смысл и права осведомлённости?':'Отклонить эту запись? История и журнал аудита сохранятся.'))return;
+     story=await saveMemory(story,{type:'evidence-quarantine-review',items:[{id:c.id,decision}]});if(!same())return;
+     const fresh=await load();const result=fresh?.memory?.evidenceReport?.results?.find(x=>x.id===c.id);
+     status.textContent=result?.status==='error'?'✧ Запись осталась в карантине · '+result.reason:result?.status===decision?'✧ '+(decision==='approve'?'Подтверждено вручную':'Отклонено вручную'):'✧ Проверь сохранённое решение в отчёте';
+    });
+    mountMemoryPages(q,quarantined,(c,page)=>{const d=details(page,(c.audit?.status==='reject'?'Отклонено аудитором':'На ручной проверке')+' · '+c.text.slice(0,80));note(d,c.text);note(d,'Вердикт: '+(c.audit?.reason??'—'));note(d,'Источник: #'+(c.message??'—')+' · '+c.quote);note(d,'Модуль: '+c.kind+' · '+c.scope+(c.slot?' · '+c.slot:''));if(c.hidden)note(d,'HIDDEN · '+(c.knows?.join(', ')||'NONE CONFIRMED'));for(const x of c.support??[])note(d,'Доп. источник #'+x.message+' · '+x.quote);
+     if(ready){if(c.audit?.status==='quarantine')button(d,'Подтвердить',decide(c,'approve'));button(d,'Отклонить',decide(c,'reject'));button(d,'Вернуть для редактирования',action({type:'evidence-quarantine-restore',id:c.id}));}
+    })
    }
    const auditLog=details(auditorPanel,'Audit history · '+auditCount),renderAudit=(x,page)=>note(page,x.status+' · '+x.reason);
    if(data.pagedCollections)mountRemoteMemoryPages(auditLog,{story:data.story,revision:data.revision,collection:'evidenceAuditLog',count:auditCount},async offset=>{const r=await fetch('/api/stories/'+data.story+'/memory-page?revision='+data.revision+'&collection=evidenceAuditLog&offset='+offset+'&limit=40',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()},renderAudit,{current:()=>same()&&auditLog.isConnected&&currentStory()?.revision===data.revision});else mountMemoryPages(auditLog,s.evidenceAuditLog??[],renderAudit);
@@ -640,6 +651,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     else if(s.draft?.generationJob)button(dashboardActions,'Открыть черновик',()=>{const d=body.querySelector('.memory-draft-panel');if(d){settings.open=true;d.open=true;d.scrollIntoView({block:'start',behavior:'smooth'})}});
     else if(!s.volumes.length&&s.chronicleStatus?.state!=='waiting'&&!s.draft)proxy('Подготовить первый том',prepareButton);
    }
+   if(quarantineReview){const b=button(dashboardActions,'✦ Разобрать карантин · '+s.evidenceQuarantine.length,()=>{if(busy||remoteStatus?.busy)return;for(let d=quarantineReview;d;d=d.parentElement?.closest('details'))d.open=true;quarantineReview.scrollIntoView({block:'start',behavior:'smooth'})});b.dataset.memoryCheckpoint='true';}
    stopButton(dashboardActions,'Остановить запрос');
   }
   if(dashboard&&settings){
