@@ -213,3 +213,11 @@ test('same section icon across shortcuts, Astral Orbit, desktop and Control Atla
  for(const row of result){expect(row.count,row.key).toBeGreaterThanOrEqual(2);expect(row.unique,row.key).toBe(1)}
  await expect(page.locator('#preset-shortcut [data-menu-icon="prompt"] svg')).toHaveCount(1);await expect(page.locator('.header-actions [data-panel="providers"] [data-menu-icon="providers"] svg')).toHaveCount(1);
 });
+
+
+test('Connection Profiles opens with legacy preset transport settings and no detached controls',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({selected:'fixture',profiles:[{id:'fixture',name:'Fixture',endpoint:'https://example.test',model:'gemini-fixture',keyless:true,stream:false,selection:{id:'gemini-fixture',name:'Fixture',protocol:'gemini',base:'https://example.test',label:'Native',route:'gemini',key:'fixture'}}]})));
+ await page.route('**/api/models/health',r=>r.fulfill({json:{status:'unsupported',rows:[],local:[]}}));
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="providers"]').click();
+ await expect(page.getByLabel('ID модели',{exact:true})).toHaveValue('gemini-fixture');await expect(page.getByLabel('ID модели',{exact:true})).toBeVisible();await expect(page.locator('#panel-content')).not.toHaveAttribute('aria-busy','true');await expect(page.locator('.model-selection')).toContainText('/models/gemini-fixture');await expect(page.getByLabel('Потоковая генерация',{exact:true})).toHaveCount(0);
+});

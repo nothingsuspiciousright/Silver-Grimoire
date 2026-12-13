@@ -174,20 +174,20 @@ function show(id,remember=true,diagnostic=null){
  if(id!=='appearance'&&!catalog[id])return;if(remember&&!panel.open)lastTrigger=document.activeElement;const switching=panel.open&&panel.dataset.section!==id,opening=!panel.open,previousScroll=!opening&&!switching?content.scrollTop:0;panelEpoch++;panelMotion?.cancel();panelMotion=null;
  if(!panel.open)panelTrail.length=0;else if(switching&&!returningPanel&&panelDescriptor){panelTrail.push({...panelDescriptor,scroll:content.scrollTop});if(panelTrail.length>12)panelTrail.shift()}panelDescriptor={id,diagnostic};
  delete content.dataset.velvetScroll;delete content.dataset.panelPending;content.removeAttribute('aria-busy');content.replaceChildren();panel.dataset.section=id;$('panel-kicker').textContent=id==='appearance'?'APPEARANCE STUDIO':'STARLIGHT CONSTELLATIONS';$('panel-title').textContent=id==='appearance'?'Appearance Studio':catalog[id];$('panel-title').title=$('panel-title').textContent;
- const staged=['regex','prompt','observatory','providers','migration'].includes(id);const ready=[];let placeholder=null;
+ const staged=['regex','prompt','observatory','providers','migration'].includes(id);const ready=[];let placeholder=null;const stage=fn=>{try{ready.push(Promise.resolve(fn()))}catch(error){ready.push(Promise.reject(error))}};
  if(staged){content.dataset.panelPending='true';content.setAttribute('aria-busy','true');placeholder=el('p','panel-note panel-loading-label','Загрузка…');placeholder.setAttribute('role','status');content.append(placeholder)}
  if(id==='appearance')appearance();else{
  
  if(id==='chatLore')mountIdentity(content,'lore',{chatOnly:true});
  if(['character','persona','gallery','lore'].includes(id))mountIdentity(content,id,id==='character'?{...(diagnostic??{}),selectedCharacterId:currentStory()?.identity?.character??selectedCharacter?.id??null}:{});
  if(id==='characterChats'){if(diagnostic?.characterId===ASSISTANT_SCOPE){$('panel-title').textContent='Чаты Assistant';$('panel-title').title='Чаты Assistant';content.append(button('‹ Профиль Assistant',()=>show('character',false,{characterId:ASSISTANT_SCOPE})))}mountCharacterChats(content,diagnostic?.characterId,()=>panel.close())}
- if(id==='regex'){ready.push(mountRegexStudio(content,diagnostic));const drawer=el('details','panel-card');drawer.append(el('summary','','Переменные и автоматизация'));content.append(drawer);ready.push(mountVariables(drawer));mountQuickReplies(drawer,currentStory)}
- if(id==='prompt')ready.push(mountSpectrum(content));
+ if(id==='regex'){stage(()=>mountRegexStudio(content,diagnostic));const drawer=el('details','panel-card');drawer.append(el('summary','','Переменные и автоматизация'));content.append(drawer);stage(()=>mountVariables(drawer));mountQuickReplies(drawer,currentStory)}
+ if(id==='prompt')stage(()=>mountSpectrum(content));
  if(id==='memory'||id==='palimpest')mountMemory(content,id);
  if(id==='summary')mountSummary(content,()=>show('providers',false),()=>show('palimpest',false));
- if(id==='providers')ready.push(mountConnections(content,currentStory()));
- if(id==='observatory'){ready.push(mountObservatory(content,currentStory()));const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
- if(id==='migration')ready.push(mountMigration(content));
+ if(id==='providers')stage(()=>mountConnections(content,currentStory()));
+ if(id==='observatory'){stage(()=>mountObservatory(content,currentStory()));const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
+ if(id==='migration')stage(()=>mountMigration(content));
  if(id==='backup'){mountSettingsCheckpoint(content,{currentStory,saveSpectrum,saveMemory,flushIdentityEdits});mountBackups(content,()=>show('migration',false))}
  if(id==='recovery')mountRecoveryVault(content,()=>panel.close());
  if(id==='search')mountSceneFinder(content,()=>panel.close());
@@ -209,7 +209,7 @@ function show(id,remember=true,diagnostic=null){
  }
  }
  if(opening)panel.showModal();content.scrollTop=previousScroll;
- if(staged){const ticket=panelEpoch;Promise.allSettled(ready).then(()=>{if(ticket!==panelEpoch||!panel.open||panel.dataset.section!==id)return;placeholder?.remove();delete content.dataset.panelPending;content.removeAttribute('aria-busy');if(!restorePanelPosition(content))content.scrollTop=previousScroll;const target=id==='regex'?content.querySelector('.regex-diagnostic-target'):null;if(diagnostic?.length&&target)target.scrollIntoView({block:'center',behavior:'instant'})})}
+ if(staged){const ticket=panelEpoch;Promise.allSettled(ready).then(results=>{if(ticket!==panelEpoch||!panel.open||panel.dataset.section!==id)return;placeholder?.remove();delete content.dataset.panelPending;content.removeAttribute('aria-busy');if(results.some(r=>r.status==='rejected')){const error=el('section','panel-card');const message=el('p','panel-note','Не удалось загрузить раздел.');message.setAttribute('role','alert');error.append(message,button('Повторить загрузку',()=>show(id,false,diagnostic)));content.replaceChildren(error);return}if(!restorePanelPosition(content))content.scrollTop=previousScroll;const target=id==='regex'?content.querySelector('.regex-diagnostic-target'):null;if(diagnostic?.length&&target)target.scrollIntoView({block:'center',behavior:'instant'})})}
  if(switching||opening){$('panel-title').focus({preventScroll:true});if(!['character','persona','gallery','lore','memory','palimpest','summary','regex','observatory','characterChats','luminance','prompt','providers','migration'].includes(id)&&document.body.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&typeof content.animate==='function'){const a=content.animate([{opacity:.64},{opacity:1}],{duration:180,easing:'cubic-bezier(.18,.78,.28,1)'});panelMotion=a;a.onfinish=()=>{if(panelMotion===a)panelMotion=null}}}
 }
 for(const event of ['pointerdown','wheel','touchstart','keydown'])content.addEventListener(event,()=>{delete content.dataset.velvetScroll},{passive:true});

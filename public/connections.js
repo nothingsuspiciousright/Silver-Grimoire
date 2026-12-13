@@ -169,13 +169,11 @@ export function mountConnections(parent,story){
     try{
      const u=new URL(selection?.base??endpoint.value.trim()),p=u.pathname.replace(/\/+$/,'');
      u.username='';u.password='';u.search='';u.hash='';
-     u.pathname=protocol==='gemini'?p+'/models/'+encodeURIComponent(model.value)+':'+(stream.checked?'streamGenerateContent':'generateContent'):protocol==='anthropic'?p+'/messages':p.endsWith('/chat/completions')?p:p+'/chat/completions';
-     if(protocol==='gemini'&&stream.checked)u.searchParams.set('alt','sse');
+     u.pathname=protocol==='gemini'?p+'/models/'+encodeURIComponent(model.value):protocol==='anthropic'?p+'/messages':p.endsWith('/chat/completions')?p:p+'/chat/completions';
      url=u.href;
     }catch{}
-    badge.textContent=(selection?'Выбрано: '+selection.name+' · '+selection.label:'Ручной ID')+' · '+routeProtocol(selection)+(url?' · '+url:'');
+    badge.textContent=(selection?'Выбрано: '+selection.name+' · '+selection.label:'Ручной ID')+' · '+routeProtocol(selection)+(url?' · '+url:'')+(protocol==='gemini'?' · метод генерации определяется пресетом':'');
    }
-   stream.addEventListener('change',showSelection);
   function invalidate(){health=null;healthTicket++;pulse.disabled=false;selection=null;group='all';limit=60;showSelection();paint()}
   endpoint.addEventListener('input',()=>{invalidate();checkKey()});discovery.onchange=invalidate;
   search.oninput=()=>{limit=60;list.scrollTop=0;paint()};key.addEventListener('input',()=>{health=null;healthTicket++;pulse.disabled=false;paint()});
@@ -223,7 +221,7 @@ export function mountConnections(parent,story){
   key.addEventListener('change',()=>changed(true));
   model.addEventListener('change',()=>changed(true));
   if(profile.id){const remove=button('Удалить профиль',async()=>{if(saving||autosave.dirty||!confirm('Удалить профиль «'+profile.name+'» ? Ключ останется в зашифрованном пуле.'))return;saving=true;remove.disabled=true;try{await credential('clear',profile.id);const stories={...state.stories};for(const k of Object.keys(stories))if(stories[k]===profile.id)stories[k]=null;persist({...state,profiles:state.profiles.filter(p=>p.id!==profile.id),selected:state.selected===profile.id?null:state.selected,lastEdited:state.lastEdited===profile.id?null:state.lastEdited,stories});render('');say('Профиль удалён')}catch(e){say(e.message)}finally{saving=false;remove.disabled=false}});const danger=el('div','connection-delete-actions');danger.append(remove);card.append(danger)}
-  finish();return checkKey();
+  finish();void checkKey();
  }
  return render();
 }
