@@ -205,3 +205,27 @@ test('shared display-space resolver preserves punctuation, offsets and ambiguity
  assert.equal(restoreDisplayQuote(raw,'Ada read!',{normalized:true}),null);
  assert.equal(restoreDisplayQuote(raw+' Ada read.','Ada read.',{normalized:true}),null);
 });
+
+test('localized quotation failure retries only its source, preserving unaffected extracted range',async()=>{
+ const {planEvidenceExtractions}=await import('../lib/evidence-core.js');
+ const refs=Array.from({length:10},(_,i)=>({id:'r'+i,hash:'h'+i}));
+ const sig=(a,b)=>createHash('sha256').update(JSON.stringify(refs.slice(a-1,b).map(r=>[r.id,r.hash]))).digest('hex');
+ const s={mode:'chronicle',recent:2,volumes:[{id:'v',source:refs.slice(0,8)}],evidenceConfig:{genesis:true,anima:true},evidenceChecks:[
+  {volumeId:'v',from:1,to:6,kind:'both',signature:sig(1,6),incomplete:true,extractionResults:[{status:'candidate',kind:'genesis',message:1},{status:'rejected',kind:'anima',message:4,reason:'Exact quote absent from source'}]}
+ ]};
+ assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.from,p.to,!!p.manualOnly]),[[4,4,true],[7,8,false]]);
+ s.evidenceChecks.push({volumeId:'v',from:4,to:4,kind:'both',signature:sig(4,4)});
+ assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.from,p.to]),[[7,8]]);
+ s.evidenceChecks.pop();s.evidenceChecks[0].extractionResults[1].reason='Exact supporting quote absent from source';
+ assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.from,p.to,!!p.manualOnly]),[[1,6,true],[7,8,false]]);
+});
+test('ordinary duplicate coverage only offers structurally matching reviewed public assertions',async()=>{
+ const {coveredEvidencePair}=await import('../lib/evidence-core.js');
+ const c={id:'new',origin:'model',kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],source:{id:'r',hash:'h'},text:'A lantern was lit.'};
+ const f={...c,id:'old',text:'Someone lit the lantern.'};
+ assert(coveredEvidencePair(c,f));
+ for(const patch of [{hidden:true},{knows:['Ada']},{scope:'dream'},{category:'quote'},{source:{id:'r',hash:'changed'}},{historyOnly:true},{uncertainty:'Unknown'}])assert(!coveredEvidencePair(c,{...f,...patch}));
+ const a={...c,kind:'anima',category:'relationship',slot:'relationship:ada_bob'};
+ assert(coveredEvidencePair(a,{...a,id:'old',text:'Equivalent wording'}));
+ assert(!coveredEvidencePair(a,{...a,id:'old',slot:'relationship:ada_other'}));
+});

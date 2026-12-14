@@ -623,3 +623,17 @@ test('normalized audit rejects a collision and a passage outside the transmitted
  assert.equal(resolveAuditProof(packet,{message:1,quote:'Ada read.'},originals,{normalized:true}),null);
  assert.equal(resolveAuditProof(packet,{message:1,quote:'A hidden detail.'},originals,{normalized:true}),null);
 });
+
+test('ordinary audit offers same-source public semantic coverage without restricting later chronology',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const ref={id:'r',hash:'h'},later={id:'later',hash:'j'};
+ const c={...candidate(1,'The lantern was lit.','A lantern was lit.'),id:'new',origin:'model',source:ref,hidden:false,knows:[]};
+ const old={...c,id:'old',text:'Someone lit the lantern.'};
+ const record={revision:1,messages:2,memory:{candidates:[c],facts:[old],entities:[]}};
+ const n={async *contextRows(){yield {mes:'The lantern was lit.',_memoryRef:ref};yield {mes:'Then the door opened.',_memoryRef:later}}};
+ const p=await buildAuditInput(n,{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async m=>JSON.stringify(m).length},record);
+ const packet=JSON.parse(p.messages[1].content);
+ assert.deepEqual(packet.candidates[0].coveredOptions,['old']);
+ assert.equal(packet.existing.find(f=>f.id==='old').quote,old.quote);
+ assert.equal(packet.records.some(r=>r.message===2),true);
+});
