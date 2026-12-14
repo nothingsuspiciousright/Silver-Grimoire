@@ -77,3 +77,28 @@ test('entirely rejected bundled extraction retains diagnostics and incomplete co
  assert.equal(s.evidenceChecks[0].extractionResults[0].status,'rejected');
  assert.equal(planEvidenceExtraction(s,refs).manualOnly,true);
 });
+
+test('full volume evidence reset removes approved owned records but retains the volume and independent memory',async()=>{
+ const {planEvidenceExtractions,planNominaBackfill}=await import('../lib/evidence-core.js');
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
+ const id=s.draft.id;
+ s=await memoryAction(s,{type:'volume-generated-apply',id,jobId:'fixture',finish:'stop',text:'History',bundledEvidence:{kind:'both',items:[item,{...item,text:'Another observation.'}],questions:[{message:1,text:'Where?'}]}},refs,read);
+ const approved=s.candidates[0].id;
+ s=await memoryAction(s,{type:'approve',id:approved},refs,read);
+ s=await memoryAction(s,{type:'evidence-batch',origin:'manual',kind:'both',from:1,to:1,items:[{...item,text:'Independent observation.'}]},refs,read);
+ const manual=s.candidates.find(c=>c.origin==='manual');
+ s=await memoryAction(s,{type:'approve',id:manual.id},refs,read);
+ const pending=s.candidates.find(c=>c.volumeId===id);
+ s.evidenceQuarantine.push({...pending,id:'quarantine'});
+ s.entities.push({id:'owned-name',en:'Ada',ru:'Ада',volumeId:id,origin:'model'},{id:'independent-name',en:'Bea',ru:'Беа'});
+ s.memoryLinks.push({from:approved,to:manual.id,evidence:approved});
+ const original=structuredClone(s.volumes[0]);
+ s=await memoryAction(s,{type:'volume-evidence-reset',id,resetApproved:true},refs,read);
+ assert.equal(s.volumes.length,1);assert.equal(s.volumes[0].text,original.text);assert.deepEqual(s.volumes[0].source,original.source);
+ assert.deepEqual(s.facts.map(f=>f.id),[manual.id]);assert.deepEqual(s.entities.map(e=>e.id),['independent-name']);
+ assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.questions.length,0);assert.equal(s.memoryLinks.length,0);
+ assert.equal(s.evidenceChecks.some(c=>c.volumeId===id),false);
+ assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.volume,p.from,p.to,p.manualOnly]),[[id,1,1,true]]);
+ assert.equal(planNominaBackfill(s,refs).ranges[0].volume,id);
+});
