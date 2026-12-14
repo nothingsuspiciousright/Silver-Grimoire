@@ -70,7 +70,7 @@ test('entirely rejected bundled extraction retains diagnostics and incomplete co
  let s={...emptyMemory(),mode:'chronicle',recent:1};
  s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
  const id=s.draft.id;
- s=await memoryAction(s,{type:'volume-generated-apply',id,jobId:'fixture',finish:'stop',text:'History',bundledEvidence:{kind:'both',items:[{...item,quote:'Invented source'}],questions:[]}},refs,read);
+ s=await memoryAction(s,{type:'volume-generated-apply',id,jobId:'fixture',finish:'stop',text:'History',bundledEvidence:{kind:'both',items:[{...item,message:99,quote:'Invented source'}],questions:[]}},refs,read);
  assert.equal(s.volumes[0].text,'History');
  assert.equal(s.candidates.length,0);
  assert.equal(s.evidenceChecks[0].incomplete,true);
@@ -101,4 +101,21 @@ test('full volume evidence reset removes approved owned records but retains the 
  assert.equal(s.evidenceChecks.some(c=>c.volumeId===id),false);
  assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.volume,p.from,p.to,p.manualOnly]),[[id,1,1,true]]);
  assert.equal(planNominaBackfill(s,refs).ranges[0].volume,id);
+});
+
+test('owned extraction retains invalid primary and supporting citations for the same independent audit',async()=>{
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const {planEvidenceExtraction}=await import('../lib/evidence-core.js');
+ const source=[...refs,{id:'three',hash:'c'}],readRow=async r=>({mes:r.id==='one'?'A blue lantern was found.':'Ada took the lantern.'});
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:2},source,readRow);
+ const id=s.draft.id;
+ s=await memoryAction(s,{type:'volume-generated-apply',id,jobId:'fixture',finish:'stop',text:'History',bundledEvidence:{kind:'both',items:[{...item,message:2,quote:'Ada took a lamp.',text:'Ada took the lantern.',support:[{message:1,quote:'A blue lamp was found.'}]}],questions:[]}},source,readRow);
+ const c=s.candidates[0];assert.deepEqual(new Set(c.citationRepair),new Set(['one','two']));
+ assert.equal(s.facts.length,0);assert.equal(s.evidenceChecks[0].incomplete,undefined);assert.equal(planEvidenceExtraction(s,source),null);
+ const verdict={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Original confirms the event',privacy:'public'};
+ const denied=await memoryAction(s,{type:'evidence-audit',items:[verdict]},source,readRow);
+ assert.equal(denied.facts.length,0);assert.equal(denied.evidenceQuarantine.length,1);
+ const good=await memoryAction(s,{type:'evidence-audit',items:[{...verdict,citationProofs:[{message:2,quote:'Ada took the lantern.'},{message:1,quote:'A blue lantern was found.'}]}]},source,readRow);
+ assert.equal(good.facts.length,1);assert.equal(good.facts[0].quote,'Ada took the lantern.');assert.equal(good.facts[0].support[0].quote,'A blue lantern was found.');assert.equal(good.facts[0].citationRepair,undefined);
 });

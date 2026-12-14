@@ -251,3 +251,16 @@ test('sparse checkpoint does not mark omitted messages as covered',async()=>{
  const s={mode:'chronicle',recent:1,volumes:[{id:'v',source:refs.slice(0,7)}],evidenceConfig:{genesis:true,anima:true},evidenceChecks:[{volumeId:'v',from:2,to:7,kind:'both',signature:sig(2,7),selectedMessages:[2,4,6,7]}]};
  assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.from,p.to]),[[1,1],[3,3],[5,5]]);
 });
+
+test('ordinary audit sends complete originals for unverified volume citations and resolves them in the same request',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const {verifyEvidenceBundle}=await import('../lib/evidence-sources.js');
+ const ref={id:'r',hash:'h'},row={mes:'<ru>Ada took the lantern.</ru><en>Ada left.</en>',_memoryRef:ref};
+ const c={...candidate(1,'Ada took a lamp.','Ada took the lantern.'),id:'c',origin:'model',source:ref,hidden:false,knows:[],citationRepair:['r']};
+ const map=new Map([['r',{index:0,hash:'h',row}]]);
+ assert.equal(verifyEvidenceBundle(c,map),null);assert(verifyEvidenceBundle(c,map,{allowCitationRepair:true}));
+ const record={revision:1,messages:1,memory:{candidates:[c],facts:[],entities:[]}};
+ const input=await buildAuditInput({async *contextRows(){yield row}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async m=>JSON.stringify(m).length},record);
+ const packet=JSON.parse(input.messages[1].content);
+ assert.deepEqual(packet.candidates[0].citationRepair,[1]);assert.equal(packet.evidence[0].original.text,'Ada took the lantern.');assert.match(input.messages[0].content,/CITATION REPAIR/);
+});
