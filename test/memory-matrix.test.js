@@ -61,7 +61,8 @@ test('single injected counter governs prompt, archive, evidence, summary and sav
  assert(!p.blocked,p.warnings.join('; '));assert.equal(p.budget.estimated,p.messages.reduce((n,m)=>n+measure(m.content),0));// The configured input budget has no implicit percentage reserve (13ed124).
  assert.equal(p.budget.available,48000-4096);assert.equal(p.budget.safety,0);assert.equal(p.budget.tokenizer,'fixture');
  assert(p.messages.some(m=>m.content.includes('SENTINEL SECRET')));assert(p.messages.some(m=>m.content.includes('OVERVIEW SENTINEL')));assert.equal(p.memory.covered,f.end);
- assert.equal(p.budget.layers.archive,p.trace.filter(m=>/^memory:v\d+$/.test(m.source)).reduce((n,m)=>n+m.estimatedTokens,0));assert(p.savings.archive.estimated>0);
+ assert.equal(p.budget.layers.archive,p.trace.filter(m=>/^memory:v\d+$/.test(m.source)).reduce((n,m)=>n+m.estimatedTokens,0));
+ const guidance=p.trace.filter(m=>['memory:echoes-instruction','memory:divergence-instruction'].includes(m.source));assert.equal(guidance.length,2);assert(p.budget.layers.other>=guidance.reduce((n,m)=>n+m.estimatedTokens,0));assert(p.savings.archive.estimated>0);
 });
 
 function livingPressureFixture(){
