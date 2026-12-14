@@ -173,3 +173,19 @@ test('Observatory records request-bound preset identity and wire output cap, not
  const legacy=await o.begin({...ctx,preview:{budget:{estimated:1}}},JSON.stringify({messages:[]}));
  assert.equal(legacy.preset,undefined);
 });
+
+test('bounded journal reads preserve order, story totals and unreadable record handling',async t=>{
+ const {mkdir,writeFile}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'starlight-obs-batch-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const dir=join(root,'observatory');await mkdir(dir);
+ const story='a'.repeat(32),other='b'.repeat(32);
+ for(let i=0;i<40;i++){
+  const id=String(1700000000000+i)+'-00000000-0000-0000-0000-000000000000';
+  await writeFile(join(dir,id+'.json'),i===19?'invalid JSON':JSON.stringify({id,story:i%2?other:story,protocol:'openai',status:'saved',usage:{prompt_tokens:i}}));
+ }
+ const o=createObservatory(root),all=await o.list(),selected=await o.list(story);
+ assert.equal(all.retained,39);assert.equal(selected.retained,20);
+ assert.equal(selected.latest.usage.prompt_tokens,38);
+ assert.deepEqual(selected.rows.map(r=>r.usage.prompt_tokens),Array.from({length:20},(_,i)=>38-2*i));
+ assert.equal(selected.totals.openai.fields.prompt_tokens.sum,380);
+});

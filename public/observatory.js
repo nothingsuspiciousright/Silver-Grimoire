@@ -233,7 +233,15 @@ export function mountObservatory(parent,story){
  const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'));root.append(bar,status,body,exports);parent.append(root);
  const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Enable Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Enable Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики.'),traceStatus);root.insertBefore(trace,body);
  toggle.onchange=()=>{try{setConsoleTrace(toggle.checked);traceStatus.textContent=toggle.checked?'✧ Console Trace включён для подключений':'Console Trace выключен'}catch(error){toggle.checked=consoleTraceEnabled();traceStatus.textContent=error.message}};
- let all=false,seq=0;
+ let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false;
+ function paintLocalContext(){
+  if(!contextHost?.isConnected||all||!story)return;
+  const finish=panelPaint(contextHost);contextHost.replaceChildren();
+  const matching=current?.id===story.id&&current?.revision===story.revision&&local;
+  if(matching){budgetCard(contextHost,local.budget,local.savings,'Текущий локальный контекст',{preset:local.preset??{name:null}});if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));let mounted=false;t.ontoggle=()=>{if(t.open&&!mounted){mounted=true;tokenizerAudit(t,matching.tokenization,null)}};contextHost.append(t)}}
+  else {const card=el('section','panel-card');card.append(el('h3','','Текущий локальный контекст'),el('p','panel-note',contextBusy?'Локальный расчёт…':'Нет снимка запроса. Нажми «Рассчитать контекст».'));contextHost.append(card)}
+  finish();
+ }
  const refresh=async()=>{const n=++seq;status.textContent='Чтение локального журнала…';try{
  const data=await get('',all?null:story?.id);if(!root.isConnected||n!==seq)return;
  const finish=panelPaint(body);status.textContent='Последние '+data.retained+' записей · максимум 500 на сервере';body.replaceChildren();
@@ -254,7 +262,7 @@ export function mountObservatory(parent,story){
  group.append(show,result,feedback);body.append(group);
  const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
  const latestAudit=data.rows.find(r=>r.mode==='memory-auditor');
- if(!all&&local&&current?.id===story?.id){budgetCard(body,local.budget,local.savings,'Текущий локальный контекст',{preset:local.preset??{name:null}});if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));tokenizerAudit(t,local.tokenization,null);body.append(t)}}else if(story&&!all)budgetCard(body,null,null,'Текущий локальный контекст');
+ contextHost=null;if(story&&!all){contextHost=el('div','obs-local-context');body.append(contextHost);paintLocalContext();}
  if(latestNarrative)rowCard(latestNarrative,body,{label:'Последний ответ'});
  if(latestAudit&&latestAudit.id!==latestNarrative?.id)rowCard(latestAudit,body,{label:'Последний аудит памяти'});
  const totals=el('details','panel-card');totals.append(el('summary','','Расход токенов · '+data.retained+' записей'));
@@ -311,8 +319,18 @@ export function mountObservatory(parent,story){
     status.textContent='Структура экспортирована · '+(source==='sent-http'?'отправленный HTTP':'локальный свайп, без отправки');
    }catch(e){status.textContent=e.message}
  }));
- if(story)bar.append(button('Рассчитать контекст',async()=>{try{const response=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:selectedConnection(story.id)?.model??null,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});const v=await response.json();if(!response.ok)throw Error(v.error||'Ошибка компиляции');observePreview(v);refresh()}catch(e){status.textContent=e.message}}));
- return (async()=>{if(story&&current?.id===story.id&&!local)await refreshOrbitContext();if(root.isConnected)await refresh()})();
+ async function calculateContext(){
+  if(!root.isConnected||!story||current?.id!==story.id||current?.revision!==story.revision||contextBusy)return;
+  const ticket=++contextTicket;contextBusy=true;contextButton.disabled=true;paintLocalContext();
+  try{await refreshOrbitContext()}finally{
+   if(ticket===contextTicket){contextBusy=false;contextButton.disabled=false;if(root.isConnected)paintLocalContext()}
+  }
+ }
+ const contextButton=button('Рассчитать контекст',()=>void calculateContext());
+ if(story)bar.append(contextButton);
+ // The journal and panel loader must never wait for a full compiler/tokenizer pass.
+ // Repaint just the context section when the local calculation is ready.
+ return (async()=>{await refresh();if(root.isConnected&&story&&current?.id===story.id&&current?.revision===story.revision&&!local)void calculateContext()})();
 }
 
 // Read-only, local inspection; never calls the provider or changes the story.
