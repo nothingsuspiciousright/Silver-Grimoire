@@ -7,6 +7,16 @@ export function splitLiveVolume(raw){
  return {chronicle:raw.slice(0,at).trimEnd(),candidates:(end<0?tail:tail.slice(0,end)).trimStart()};
 }
 const labels={chronicle:'Том',epoch:'Эпоха',candidates:'Кандидаты',audit:'Аудит'};
+const stageNames={chronicle:'Сжатие тома',epoch:'Эпоха',candidates:'Извлечение кандидатов',audit:'Аудит'};
+export function memoryStreamPresentation({active=null,selected='chronicle',lastStage=null,phase='',metricStage=selected}={}){
+ const current=stageNames[active],view=stageNames[selected],last=stageNames[lastStage];
+ return {
+  summary:active?'✧ Живой поток · '+current:'✧ Последний запрос'+(last?' · '+last:''),
+  status:active===selected||!active&&lastStage===selected?(phase||view):'Архив ответа · '+view+' (не текущий этап)',
+  metricsPrefix:'Метрики · '+stageNames[metricStage]+': ',
+  foot:active?'Показан текст этапа «'+view+'». Текущий этап: '+current+'. До сохранения результат предварительный.':'Запрос не выполняется. Это сохранённое отображение последнего текста, а не текущий статус памяти.'
+ };
+}
 export function memoryMetricsText(metric,elapsed=metric?.elapsedMs){
  const number=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('ru-RU'):'—';
  const duration=Number.isFinite(elapsed)&&elapsed>=0?(elapsed/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' с':'—';
@@ -21,26 +31,26 @@ export function createMemoryLive(){
  const output=document.createElement('pre');output.className='memory-live-output';output.tabIndex=0;output.setAttribute('aria-label','Полученный текст модели');
  const foot=document.createElement('p');foot.className='panel-note';foot.textContent='Текст поступает от модели. Кандидаты и решения до сохранения предварительные.';
  root.append(summary,metrics,label,tabs,output,foot);
- let streams={},measurements={},selected='chronicle',active=null,phase='',started=false,lastText=null,timer=null;
+ let streams={},measurements={},selected='chronicle',active=null,lastStage=null,phase='',started=false,lastText=null,timer=null;
  function stopClock(){if(timer!==null){clearInterval(timer);timer=null}}
- function paintMetrics(){const m=measurements[selected]??(selected==='candidates'&&!measurements.candidates?measurements.chronicle:null);const elapsed=m&&!m.done?m.elapsedMs+Math.max(0,performance.now()-m.receivedAt):m?.elapsedMs;metrics.textContent=memoryMetricsText(m,elapsed);}
+ function paintMetrics(){const metricStage=selected==='candidates'&&!measurements.candidates&&measurements.chronicle?'chronicle':selected,m=measurements[metricStage];const elapsed=m&&!m.done?m.elapsedMs+Math.max(0,performance.now()-m.receivedAt):m?.elapsedMs;metrics.textContent=memoryStreamPresentation({selected,metricStage}).metricsPrefix+memoryMetricsText(m,elapsed);}
  function updateClock(){stopClock();if(Object.values(measurements).some(m=>!m.done))timer=setInterval(()=>{if(!root.isConnected){stopClock();return}paintMetrics()},250);}
  function metric(key,value){if(!value)return;measurements[key]={...value,elapsedMs:Number.isFinite(value.elapsedMs)?value.elapsedMs:0,receivedAt:performance.now()};paintMetrics();updateClock();}
  const buttons={};
  for(const [key,title] of Object.entries(labels)){const b=document.createElement('button');b.type='button';b.textContent=title;b.onclick=()=>{selected=key;render(true)};buttons[key]=b;tabs.append(b)}
  function render(force=false){
   root.hidden=!started;if(!started)return;
-  label.textContent=phase||'Последний полученный текст';paintMetrics();
+  const presentation=memoryStreamPresentation({active,selected,lastStage,phase});label.textContent=presentation.status;foot.textContent=presentation.foot;paintMetrics();
   for(const [key,b] of Object.entries(buttons)){b.hidden=!(key in streams);b.setAttribute('aria-pressed',String(key===selected));}
   const text=streams[selected]??'',empty=active===selected?'Ожидание первого символа…':'Нет полученного текста.';
   const display=text||empty;
   const bottom=output.scrollHeight-output.scrollTop-output.clientHeight<48;
   if(force||lastText!==display){output.textContent=display;lastText=display;if(force||bottom)output.scrollTop=output.scrollHeight}
-  summary.textContent='✧ Живой поток памяти'+(active?' · '+labels[active]:'');
+  summary.textContent=presentation.summary;
  }
  function begin(key,initial='',reset=false){
   if(reset){streams={};measurements={};stopClock()}else{delete measurements[key];if(key==='candidates')delete measurements.chronicle;stopClock();}
-  foot.textContent='Текст поступает от модели. Кандидаты и решения до сохранения предварительные.';streams[key]=initial;selected=active=key;started=true;phase=labels[key]+' · '+(initial?'продолжение':'подготовка запроса');root.open=true;render(true);
+  foot.textContent='Текст поступает от модели. Кандидаты и решения до сохранения предварительные.';streams[key]=initial;selected=active=lastStage=key;started=true;phase=labels[key]+' · '+(initial?'продолжение':'подготовка запроса');root.open=true;render(true);
  }
  function stage(key,state,characters=0){
   if(active!==key){begin(key)}
@@ -50,7 +60,7 @@ export function createMemoryLive(){
   if(!started)begin(key);
   if(key==='chronicle'){
    const split=splitLiveVolume(value);streams.chronicle=split.chronicle;
-   if(split.candidates!==null){streams.candidates=split.candidates;if(active!=='candidates'){active=selected='candidates';root.open=true}}
+   if(split.candidates!==null){streams.candidates=split.candidates;if(active!=='candidates'){active=selected=lastStage='candidates';root.open=true}}
    const k=split.candidates===null?'chronicle':'candidates';
    phase=memoryProgressText(k,'receiving',streams[k].length);
   }else{streams[key]=value;phase=memoryProgressText(key,'receiving',value.length)}
@@ -60,10 +70,10 @@ export function createMemoryLive(){
   if(!job||started)return;
   const key=job.kind==='epoch'?'epoch':'chronicle';begin(key,job.text??'',true);text(key,job.text??'');
   if(job.metrics)metric(key,{...job.metrics,done:true});
-  active=null;
+  lastStage=active??key;active=null;root.open=false;
   phase=(job.status==='interrupted'?'Прервано':'Сохранённый checkpoint')+' · '+(job.text?.length??0).toLocaleString('ru-RU')+' символов';render();
  }
- function finish(message){stopClock();for(const m of Object.values(measurements))if(!m.done){m.elapsedMs+=Math.max(0,performance.now()-m.receivedAt);m.done=true}if(!started)return;active=null;phase=message;foot.textContent='Последний полученный текст. Итог сохранения указан в карточке памяти.';render()}
+ function finish(message){stopClock();for(const m of Object.values(measurements))if(!m.done){m.elapsedMs+=Math.max(0,performance.now()-m.receivedAt);m.done=true}if(!started)return;lastStage=active??lastStage;active=null;selected=lastStage??selected;phase=message;root.open=false;render(true)}
  return {root,begin,stage,text,restore,finish,metric,dispose:stopClock};
 }
 

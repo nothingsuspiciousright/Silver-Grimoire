@@ -146,3 +146,20 @@ test('recovery shortcut explicitly resumes the remaining archive pass and disabl
  assert.equal(recoveryShortcutState(51,{blocked:true}).disabled,true);
  assert.equal(recoveryShortcutState(0).disabled,true);
 });
+
+test('last extraction output is not presented as an active or pending audit',async()=>{
+ const {memoryStreamPresentation}=await import('../public/memory-live.js');
+ const done=memoryStreamPresentation({selected:'candidates',lastStage:'candidates',phase:'Извлечение завершено с замечаниями'});
+ assert.match(done.summary,/Последний запрос.*Извлечение кандидатов/);
+ assert.match(done.metricsPrefix,/Извлечение кандидатов/);
+ assert.match(done.foot,/Запрос не выполняется/);
+ const old=memoryStreamPresentation({active:'audit',selected:'candidates',lastStage:'audit',phase:'Аудит · ожидание'});
+ assert.match(old.summary,/Живой поток.*Аудит/);
+ assert.match(old.status,/Архив ответа.*не текущий этап/);
+ assert.match(old.metricsPrefix,/Извлечение кандидатов/);
+ const audit=memoryStreamPresentation({active:'audit',selected:'audit',phase:'Аудит · ожидание'});
+ assert.match(audit.status,/Аудит · ожидание/);
+ assert.match(audit.metricsPrefix,/Аудит/);
+ const bundled=memoryStreamPresentation({active:'candidates',selected:'candidates',metricStage:'chronicle'});
+ assert.match(bundled.metricsPrefix,/Сжатие тома/);
+});
