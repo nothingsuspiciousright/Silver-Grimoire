@@ -637,3 +637,29 @@ test('ordinary audit offers same-source public semantic coverage without restric
  assert.equal(packet.existing.find(f=>f.id==='old').quote,old.quote);
  assert.equal(packet.records.some(r=>r.message===2),true);
 });
+
+test('bundled recap candidate is independently approved only with an exact original anchor',async()=>{
+ const row={mes:'<ru>Ада открыла дверь.</ru><en>Ada opened the door.</en>'};
+ const readRow=async()=>row;
+ let s={...emptyMemory(),mode:'chronicle'};
+ s=await memoryAction(s,{type:'evidence-batch',origin:'model',bundled:true,from:1,to:1,items:[candidate(1,'Ada opened the door.','Ada opened the door.')]},refs,readRow);
+ const c=s.candidates[0];
+ const verdict={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Verified',privacy:'public'};
+ const bad=await memoryAction(s,{type:'evidence-audit',items:[verdict]},refs,readRow);
+ assert.equal(bad.facts.length,0);
+ assert.match(bad.evidenceQuarantine[0].audit.reason,/recap locator requires original/);
+ const good=await memoryAction(s,{type:'evidence-audit',items:[{...verdict,originalProof:{message:1,quote:'Ада открыла дверь.'}}]},refs,readRow);
+ assert.equal(good.facts.length,1);
+ assert.equal(good.facts[0].quote,'Ада открыла дверь.');
+});
+test('bundled recap audit supplies full original primary even for public Genesis',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const ref={id:'r',hash:'h'},row={mes:'<ru>Ада открыла дверь.</ru><en>Ada opened the door.</en>',_memoryRef:ref};
+ const c={...candidate(1,'Ada opened the door.','Ada opened the door.'),id:'c',origin:'model',bundled:true,source:ref,hidden:false,knows:[]};
+ const record={revision:1,messages:1,memory:{candidates:[c],facts:[],entities:[]}};
+ const input=await buildAuditInput({async *contextRows(){yield row}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async m=>JSON.stringify(m).length},record);
+ const packet=JSON.parse(input.messages[1].content);
+ assert.equal(packet.candidates[0].recapLocator,true);
+ assert.equal(packet.evidence[0].original.text,'Ада открыла дверь.');
+ assert.equal(packet.evidence[0].original.complete,true);
+});

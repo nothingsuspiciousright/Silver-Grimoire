@@ -25,3 +25,12 @@ test('auxiliary normalizes selected source before token measurement without touc
  assert(measured);assert.match(x.messages[1].content,/SHORT RECAP/);
  assert(raw.includes('\u2800'));
 });
+
+test('combined Chronicle labels recap source and does not require absent original wording',async()=>{
+ const {combinedInstruction}=await import('../lib/chronicle-evidence.js');
+ const x=await buildAuxiliaryInput(narrative,{...body,kind:'chronicle',includeEvidence:true});
+ const record=JSON.parse(x.messages[1].content)[0];
+ assert.equal(record.sourceKind,'recap');
+ assert.equal(record.text,'SHORT RECAP');
+ assert.match(combinedInstruction('both'),/source locator/);
+});
