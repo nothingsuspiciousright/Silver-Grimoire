@@ -64,3 +64,16 @@ test('resetting candidates retains the selected volume and approved memory, reop
  assert.deepEqual(planEvidenceExtractions(s,source),[]);
  await assert.rejects(()=>memoryAction(s,{type:'volume-evidence-reset',id:first},[{...source[0],hash:'changed'},...source.slice(1)],read),/Источник тома изменился/);
 });
+
+test('entirely rejected bundled extraction retains diagnostics and incomplete coverage',async()=>{
+ const {planEvidenceExtraction}=await import('../lib/evidence-core.js');
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
+ const id=s.draft.id;
+ s=await memoryAction(s,{type:'volume-generated-apply',id,jobId:'fixture',finish:'stop',text:'History',bundledEvidence:{kind:'both',items:[{...item,quote:'Invented source'}],questions:[]}},refs,read);
+ assert.equal(s.volumes[0].text,'History');
+ assert.equal(s.candidates.length,0);
+ assert.equal(s.evidenceChecks[0].incomplete,true);
+ assert.equal(s.evidenceChecks[0].extractionResults[0].status,'rejected');
+ assert.equal(planEvidenceExtraction(s,refs).manualOnly,true);
+});

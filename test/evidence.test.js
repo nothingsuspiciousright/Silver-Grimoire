@@ -179,3 +179,20 @@ test('incomplete source checkpoints stop automatic re-extraction without marking
  s.evidenceChecks.push({volumeId:'v',from:1,to:22,kind:'both',signature:sig(1,22)});
  assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.from,p.to,p.manualOnly??false]),[[23,39,false]]);
 });
+
+test('extraction preserves exact display-space proof and durable diagnostics after review',async t=>{
+ const x=await setup(t,['A\u2800blue\u2800key.','The\u2800gate\u2800opened.','A\u2800red key. A red\u2800key.']);
+ let m=await x.act({type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[
+  candidate(2,'The gate opened.','Gate opened',{support:[{message:1,quote:'A blue key.'}]}),
+  candidate(3,'A red key.','Ambiguous'),
+  candidate(1,'A green key.','Invented')]});
+ assert.equal(m.candidates.length,1);
+ assert.equal(m.candidates[0].quote,'The\u2800gate\u2800opened.');
+ assert.equal(m.candidates[0].support[0].quote,'A\u2800blue\u2800key.');
+ const check=m.evidenceChecks[0];
+ assert.equal(check.incomplete,true);
+ assert.deepEqual(check.extractionResults.map(r=>[r.kind,r.message,r.status]),[['genesis',2,'candidate'],['genesis',3,'rejected'],['genesis',1,'rejected']]);
+ m=await x.act({type:'evidence-review',items:[{id:m.candidates[0].id,decision:'approve'}]});
+ assert.equal(m.evidenceReport.kind,'review');
+ assert.deepEqual(m.evidenceChecks[0].extractionResults,check.extractionResults);
+});
