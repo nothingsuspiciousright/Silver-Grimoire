@@ -663,3 +663,20 @@ test('bundled recap audit supplies full original primary even for public Genesis
  assert.equal(packet.evidence[0].original.text,'Ада открыла дверь.');
  assert.equal(packet.evidence[0].original.complete,true);
 });
+
+test('parallel obligation closes with exact later evidence and unchanged restricted audience',async()=>{
+ const {evidenceProjection}=await import('../lib/evidence-core.js');
+ const {animaStateKey}=await import('../lib/evidence-sources.js');
+ const localRead=async r=>({mes:r.id==='one'?'A promised B to return the ring.':'A returned the ring to B in private.'});
+ let s={...emptyMemory(),mode:'chronicle'};
+ s=await memoryAction(s,{type:'evidence-batch',origin:'model',from:1,to:1,items:[candidate(1,'A promised B to return the ring.','A owes B the ring.',{kind:'anima',category:'obligation',scope:'meanwhile',slot:'obligation:ring',hidden:true,knows:['A','B']})]},refs,localRead);
+ const c=s.candidates[0],proof={message:2,quote:'A returned the ring to B in private.'};
+ const d={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Returned',privacy:'restricted',replacement:'A returned the ring to B.',historyOnly:true,lifecycle:'fulfilled',stateProof:proof,confirmedKnows:['A','B'],permissionProof:[{name:'A',...proof},{name:'B',...proof}]};
+ const wrong=await memoryAction(s,{type:'evidence-audit',items:[{...d,stateProof:{...proof,quote:'Invented return'}}]},refs,localRead);assert.equal(wrong.facts.length,0);
+ const extra=await memoryAction(s,{type:'evidence-audit',items:[{...d,confirmedKnows:['A','B','C'],permissionProof:[...d.permissionProof,{name:'C',...proof}]}]},refs,localRead);assert.equal(extra.facts.length,0);
+ const good=await memoryAction(s,{type:'evidence-audit',items:[d]},refs,localRead);
+ const f=good.facts[0];assert.equal(f.scope,'meanwhile');assert.equal(f.historyOnly,true);assert.equal(f.lifecycle,'fulfilled');assert.deepEqual(f.knows,['A','B']);assert.equal(f.source.id,'two');assert.equal(f.support[0].source.id,'one');
+ for(const scope of ['dream','alternate','flashback'])assert.equal(animaStateKey({...c,scope}),null);
+ const p=evidenceProjection([{...c,id:'old'},f],new Map([['one',{index:0}],['two',{index:1}]]));
+ assert.equal(p.active.length,0);assert.deepEqual(p.closed.map(x=>x.id),[f.id]);
+});
