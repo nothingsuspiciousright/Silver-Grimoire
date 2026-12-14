@@ -196,3 +196,12 @@ test('extraction preserves exact display-space proof and durable diagnostics aft
  assert.equal(m.evidenceReport.kind,'review');
  assert.deepEqual(m.evidenceChecks[0].extractionResults,check.extractionResults);
 });
+
+test('shared display-space resolver preserves punctuation, offsets and ambiguity checks',async()=>{
+ const {auxiliaryData,restoreDisplayQuote}=await import('../lib/auxiliary-display-spaces.js');
+ const raw='Ada\u2800read.\nNext\u2800line.';
+ assert.equal(JSON.parse(auxiliaryData({text:raw})).text,'Ada read.\nNext line.');
+ assert.equal(restoreDisplayQuote(raw,'Ada read.',{normalized:true}),'Ada\u2800read.');
+ assert.equal(restoreDisplayQuote(raw,'Ada read!',{normalized:true}),null);
+ assert.equal(restoreDisplayQuote(raw+' Ada read.','Ada read.',{normalized:true}),null);
+});

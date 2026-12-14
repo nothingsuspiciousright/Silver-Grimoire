@@ -42,7 +42,8 @@ test('Nomina backfill uses an archived source only, preserves exact hints, and r
  const body={story:'s',revision:1,nominaVolume:'old',from:1,to:1,context:20000,maxOutput:1000};
  const p=await buildNominaBackfillInput(n,body);
  assert.equal(p.kind,'nomina');assert.equal(p.volumeId,'old');assert.equal(p.noHints,false);
- assert.deepEqual(JSON.parse(p.messages[1].content).records[0].nameHints,nominaHints(row));
+ assert.deepEqual(JSON.parse(p.messages[1].content).records[0].nameHints,{en:['Ominis Gaunt'],ru:['Оминис Мракс']});
+ assert(!p.messages[1].content.includes('\u2800'));
  assert.equal(memory.volumes[0].text,'Do not rewrite this volume');
  await assert.rejects(buildNominaBackfillInput(n,{...body,to:2}));
  await assert.rejects(buildNominaBackfillInput({...n,async *contextRows(){yield {...row,_memoryRef:{...ref,hash:'changed'}};yield {mes:'Recent',_memoryRef:second}}},body),/source changed/);
@@ -116,4 +117,14 @@ test('Nomina avoids paid backfill for wholly registered exact pairs, never for a
  assert.equal(onlyRegisteredNominaHints({...hints,en:[...hints.en,'New Person']},entities),false);
  assert.equal(onlyRegisteredNominaHints(hints,[...entities,{en:pair.en,ru:'Другой Человек'}]),false);
  assert.equal(onlyRegisteredNominaHints(hints,[]),false);
+});
+
+test('normalized model name pairs restore both original language citations before audit',async()=>{
+ const rows=[ref,{id:'recent',hash:'b'}],read=async r=>r.id==='one'?row:{mes:'Latest'};
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:1},rows,read);
+ s=await memoryAction(s,{type:'volume-generated-apply',id:s.draft.id,text:'History [m1]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],names:[{...pair,quote:'Ominis Gaunt',ruQuote:'Оминис Мракс'}]}},rows,read);
+ assert.equal(s.candidates.length,1);
+ assert.equal(s.candidates[0].quote,pair.quote);
+ assert.equal(s.candidates[0].nominaProof.ruQuote,pair.ruQuote);
 });

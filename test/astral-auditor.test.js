@@ -413,7 +413,7 @@ test('lean audit removes duplicate source text without dropping exact proofs or 
  assert.equal(p.budget.sectionBytes.records,Buffer.byteLength(JSON.stringify(packet.records),'utf8'));
 });
 
-test('audit normalizes Braille blanks only in contextual recaps and retains exact cited source bytes',async()=>{
+test('audit normalizes transport fields and retains exact local evidence for restoration',async()=>{
  const {buildAuditInput}=await import('../lib/evidence-service.js');
  const quote='A\u2800silver\u2800key\u2800was\u2800found.';
  const original='A\u2800silver\u2800key\u2800was\u2800found\u2800beside\u2800the\u2800door.';
@@ -425,11 +425,15 @@ test('audit normalizes Braille blanks only in contextual recaps and retains exac
  const packet=JSON.parse(p.messages[1].content);
  assert.equal(packet.records[0].text,'A silver key was found.');
  assert.equal(packet.records[0].sourceKind,'recap');
- assert.equal(packet.candidates[0].quote,quote);
- assert.deepEqual(packet.evidence[0].recapQuotes,[quote]);
- assert.equal(packet.evidence[0].original.text,original);
+ assert.equal(packet.candidates[0].quote,'A silver key was found.');
+ assert.deepEqual(packet.evidence[0].recapQuotes,['A silver key was found.']);
+ assert.equal(packet.evidence[0].original.text,'A silver key was found beside the door.');
+ assert.equal(p.proofPacket.evidence[0].original.text,original);
+ assert(!p.messages[1].content.includes('\u2800'));
  assert.equal(packet.evidence[0].original.complete,true);
- assert(packet.evidence[0].excerpts.some(x=>x.text.includes(quote)));
+ assert(p.proofPacket.evidence[0].excerpts.some(x=>x.text.includes(quote)));
+ const {resolveAuditProof}=await import('../lib/audit-source-packet.js');
+ assert.equal(resolveAuditProof(p.proofPacket,{message:1,quote:'A silver key was found'},p.proofOriginals,{normalized:true}).quote,'A\u2800silver\u2800key\u2800was\u2800found');
  assert.equal(c.quote,quote);
 });
 
@@ -609,4 +613,13 @@ test('covered verdict is compact and rejects missing proofs or unrelated revisio
  const a={id:'a',decision:'covered',coveredBy:'old',reason:'Equivalent assertion',proof:{message:2,quote:'The lantern was lit.'}};
  const parse=v=>parseAuditResponse(JSON.stringify({decisions:[v]}),['a']);
  assert.deepEqual(parse(a),[a]);assert.throws(()=>parse({...a,proof:null}));assert.throws(()=>parse({...a,privacy:'public'}));
+});
+
+test('normalized audit rejects a collision and a passage outside the transmitted proof',async()=>{
+ const {resolveAuditProof}=await import('../lib/audit-source-packet.js');
+ const original='Ada\u2800read. Ada read. A hidden detail.';
+ const packet={records:[],evidence:[{message:1,original:{text:'Ada\u2800read. Ada read.',complete:false}}]};
+ const originals=new Map([[1,original]]);
+ assert.equal(resolveAuditProof(packet,{message:1,quote:'Ada read.'},originals,{normalized:true}),null);
+ assert.equal(resolveAuditProof(packet,{message:1,quote:'A hidden detail.'},originals,{normalized:true}),null);
 });

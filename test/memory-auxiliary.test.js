@@ -15,3 +15,13 @@ test('auxiliary provider returns review text without any narrative writes',async
  const generate=createMemoryAuxiliary(narrative,null,async(url,options)=>{calls++;const payload=JSON.parse(options.body);assert.equal(payload.stream,false);assert.equal(payload.verbosity,undefined);assert.equal(payload.tools,undefined);assert.equal(payload.max_tokens,1000);return Response.json({model:'test-model',choices:[{message:{content:'REVIEW TEXT'},finish_reason:'stop'}],usage:{prompt_tokens:100,completion_tokens:10}})});
  const r=await generate(body,new AbortController().signal);assert.equal(r.text,'REVIEW TEXT');assert.equal(r.draftId,'d');assert.equal(calls,1);
 });
+
+test('auxiliary normalizes selected source before token measurement without touching stored row',async()=>{
+ const raw='<ru>Длинный\u2800текст.</ru><en>SHORT\u2800RECAP</en>';
+ const n={...narrative,async *contextRows(){yield {mes:raw,_memoryRef:ref};yield {mes:'PROTECTED SECRET',_memoryRef:{id:'b',hash:'j'}}}};
+ let measured=false;
+ const counter={local:true,method:'fixture',measure:async messages=>{assert(!messages[1].content.includes('\u2800'));measured=true;return 100;}};
+ const x=await buildAuxiliaryInput(n,body,counter);
+ assert(measured);assert.match(x.messages[1].content,/SHORT RECAP/);
+ assert(raw.includes('\u2800'));
+});
