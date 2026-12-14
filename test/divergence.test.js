@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DIVERGENCE_GENERATION_RULES,DIVERGENCE_EXTRACT_RULES,DIVERGENCE_AUDIT_RULES,protectedDivergence,validDivergenceSource,divergenceCatalog} from '../lib/divergence.js';
+import {eternalCore} from '../lib/eternal-memory.js';
+import {evidenceAction} from '../lib/evidence-core.js';
+import {verifyEvidenceBundle,evidenceRowMap} from '../lib/evidence-sources.js';
+import {emptyMemory,projectMemory} from '../lib/memory-core.js';
+import {compile} from '../lib/spectrum-core.js';
+import {EVIDENCE_LAYER_RULES} from '../lib/memory-layers.js';
+import {combinedInstruction} from '../lib/chronicle-evidence.js';
+const row=(id,mes,is_user=false)=>({mes,is_user,_memoryRef:{id,hash:'h'+id}});
+const original='The council dissolved the old order. Its compulsory oath ceased to apply.';
+const change='The council dissolved the old order, ending its compulsory oath.';
+const r=row('a','<ru>'+original+'</ru><en>The order changed.</en>');
+const f={id:'change',kind:'genesis',category:'divergence',scope:'current',text:change,quote:original,slot:'',due:'',hidden:false,knows:[],source:r._memoryRef};
+test('Divergence protects only actual main timeline history, not reports, alternate scenes or mutable states',()=>{
+ assert.ok(protectedDivergence(f));assert.ok(validDivergenceSource(f,r));
+ for(const extra of [{scope:'dream'},{scope:'alternate'},{sourceMode:'reported'},{sourceBasis:'recap'},{kind:'anima'},{historyOnly:true},{due:'tomorrow'}])assert.equal(protectedDivergence({...f,...extra}),false);
+ assert.equal(validDivergenceSource({...f,quote:'The order changed.'},r),false);
+ assert.deepEqual([...eternalCore([f,{...f,id:'other',category:'event'}]).ids],['change']);
+ assert.match(DIVERGENCE_GENERATION_RULES,/must not erase previous development/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/betray/);
+ assert.match(DIVERGENCE_AUDIT_RULES,/future behavior/);
+ assert.ok(EVIDENCE_LAYER_RULES.includes(DIVERGENCE_EXTRACT_RULES));
+ assert.match(combinedInstruction('genesis'),/condition\/quote\/divergence\/other/);
+});
+test('candidate extraction validates primary and supporting original evidence before review',async()=>{
+ const earlier=row('b','<ru>The oath bound every member.</ru><en>Earlier recap.</en>');
+ const rows=[earlier,r],refs=rows.map(x=>x._memoryRef),read=async ref=>rows.find(x=>x._memoryRef.id===ref.id);
+ const s={...emptyMemory(),mode:'chronicle'};
+ const c={...f,message:2,support:[{message:1,quote:'The oath bound every member.'}]};
+ await evidenceAction(s,{type:'evidence-batch',from:1,to:2,origin:'manual',items:[c,{...c,quote:'The order changed.'},{...c,support:[{message:1,quote:'Earlier recap.'}]},{...c,scope:'dream'}]},refs,read);
+ assert.deepEqual(s.evidenceReport.results.map(x=>x.status),['candidate','rejected','rejected','rejected']);
+ assert.equal(s.facts.length,0);
+ await evidenceAction(s,{type:'evidence-review',items:[{id:s.candidates[0].id,decision:'approve'}]},refs,read);
+ assert.equal(s.facts.length,1);assert.ok(verifyEvidenceBundle(s.facts[0],evidenceRowMap(rows)));
+ const changed=[{...earlier,mes:'<ru>Different past.</ru><en>Earlier recap.</en>'},r];
+ assert.equal(verifyEvidenceBundle(s.facts[0],evidenceRowMap(changed)),null);
+});
+test('verified turning point survives unrelated scenes and budgeted retrieval; stale source cannot inject it',()=>{
+ const tail=row('tail','A quiet walk in the rain.',true),rows=[r,tail];
+ const s={...emptyMemory(),mode:'chronicle',recent:1,budget:16000,facts:[f],stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0}};
+ const p=projectMemory(s,rows,'','unrelated rain');
+ assert.equal(p.blocked,false);assert.equal(p.divergence.total,1);assert.ok(p.evidence.core.protected>=1);
+ assert.equal(p.blocks.filter(b=>b.content.includes(change)).length,1);
+ assert.equal(divergenceCatalog([f,{...f,id:'private',hidden:true}],new Map([['a',{index:0}]])).total,1);
+ const stale=projectMemory(s,[{...r,_memoryRef:{id:'a',hash:'edited'}},tail],'','rain');
+ assert.equal(stale.divergence.total,0);assert.ok(!stale.blocks.some(b=>b.content.includes(change)));
+});
+test('generation gets continuity guidance even before divergence extraction, but not in off or paused mode',()=>{
+ const rows=[row('b','The road is open.',true)],memory={...emptyMemory(),mode:'chronicle',recent:1};
+ const input={rows,settings:{context:32000,output:2048},memory};
+ const p=compile(input);
+ assert.equal(p.blocked,false);
+ assert.ok(p.messages.some(m=>m.content.includes(DIVERGENCE_GENERATION_RULES)));
+ for(const disabled of [{...memory,mode:'off'},{...memory,memoryPaused:true}])assert.ok(!compile({...input,memory:disabled}).messages.some(m=>m.content.includes(DIVERGENCE_GENERATION_RULES)));
+});

@@ -276,7 +276,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const r=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:expected.id,revision:expected.revision})});
     const v=await r.json();if(!r.ok)throw Error(v.error||'Preview failed');
     if(!same()||!psycheResult.isConnected||currentStory()?.revision!==expected.revision)return;
-    psycheResult.replaceChildren();const p=v.memory?.psyche,o=v.memory?.relicarium,e=v.memory?.echoes;
+    psycheResult.replaceChildren();const p=v.memory?.psyche,o=v.memory?.relicarium,e=v.memory?.echoes,a=v.memory?.divergence;
+    if(a){const d=details(psycheResult,'✧ Divergence · '+a.total+' переломных событий');for(const q of a.records){note(d,'#'+q.message);d.append(el('p','navigator-hit-text',q.text))}if(a.partial)note(d,'Остальные записи доступны в Semantic Navigator, категория divergence.');}
     if(e){const d=details(psycheResult,'✧ Echoes · '+e.total+' значимых цитат');for(const q of e.records){note(d,'#'+q.message+' · '+q.text);d.append(el('p','navigator-hit-text',q.quote))}if(e.partial)note(d,'Остальные записи доступны в Semantic Navigator, категория quote.');}
     if(p){note(psycheResult,'Psyche · '+p.attributed+' наблюдений · '+(p.recall?.selected??0)+' извлечено · '+(p.recall?.tokens??0)+' токенов');note(psycheResult,'Lacuna: '+(p.lacuna?.questions??0)+' вопросов · Metamorphosis: '+(p.metamorphosis?.arcs??0)+' линий · Palimpsest: '+(p.palimpsest?.anchored??0)+' связанных ассоциаций');if(p.invalidVolumes?.length||p.staleVolumes?.length||p.malformed)note(psycheResult,'Диагностика: '+(p.malformed??0)+' некорректных меток · '+(p.invalidVolumes?.length??0)+' неподтверждённых томов · '+(p.staleVolumes?.length??0)+' изменённых томов');}
     else note(psycheResult,'Психологических наблюдений в проверенных томах пока нет.');
@@ -289,7 +290,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    }));psycheDetails.append(psycheResult);
    mountLinguisticInstall(eternal);
    const nav=details(eternal,'✧ Astral Index · Semantic Navigator'),navQuery=field(nav,'Search memory by meaning','','textarea'),navScope=select(nav,'Narrative scope',[['all','All scopes'],['current','Current timeline'],['flashback','Flashback'],['dream','Dream'],['meanwhile','Meanwhile'],['interlude','Interlude'],['alternate','Alternate'],['unknown','Unclassified volume excerpts']],'all');
-   const navCategory=select(nav,'Verified record category',[['all','All records / passages'],...['event','relationship','obligation','object','secret','world','location','time','weather','atmosphere','scene','condition','quote','other'].map(x=>[x,x])],'all');
+   const navCategory=select(nav,'Verified record category',[['all','All records / passages'],...['event','relationship','obligation','object','secret','world','location','time','weather','atmosphere','scene','condition','quote','divergence','other'].map(x=>[x,x])],'all');
    navQuery.rows=2;navQuery.maxLength=4000;navQuery.placeholder='A familiar gesture, a lost object, a promise…';
    note(nav,'Local read-only search of approved facts and source-validated volumes. A → B: trust searches explicitly reviewed relationship direction or matching reviewed emotional search hints, with unique confirmed names. Unclassified excerpts are not assumed to be current events. HIDDEN results are author-only; no NPC knowledge is granted.');
    const indexStatus=el('p','panel-note','✧ Astral Index · local cache builds on search; server verifies results'),navResults=el('div','navigator-results');nav.append(indexStatus,navResults);
@@ -473,7 +474,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     }finally{setStream(null)}
    }));
    stopButton(extract,'Остановить запрос');
-   const categories=['event','relationship','obligation','object','secret','world','location','time','weather','atmosphere','scene','condition','quote','other'];
+   const categories=['event','relationship','obligation','object','secret','world','location','time','weather','atmosphere','scene','condition','quote','divergence','other'];
    const scopes=['current','flashback','dream','meanwhile','interlude','alternate','unknown'];
    const names=t=>t.split(',').map(x=>x.trim()).filter(Boolean);
    function mnemonicEditor(host,c){const d=details(host,'✧ Mnemonic Constellations · search hints');note(d,'Optional bilingual JSON metadata. Search hints only. refs must contain the parent message number, not other messages. No knowledge or state changes.');const input=field(d,'Resonance metadata',c?.resonance?JSON.stringify(c.resonance,null,2):'','textarea');input.rows=4;for(const warning of c?.resonanceWarnings??[])note(d,warning);return {d,collect:()=>{const t=input.value.trim();if(!t)return null;try{const v=JSON.parse(t);if(!v||typeof v!=='object'||Array.isArray(v))throw Error();return v}catch{throw Error('Invalid resonance JSON')}}}}
