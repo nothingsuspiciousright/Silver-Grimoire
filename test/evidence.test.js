@@ -230,3 +230,24 @@ test('ordinary duplicate coverage only offers structurally matching reviewed pub
  assert(coveredEvidencePair(a,{...a,id:'old',text:'Equivalent wording'}));
  assert(!coveredEvidencePair(a,{...a,id:'old',slot:'relationship:ada_other'}));
 });
+
+test('sparse recovery includes all remaining ranges and keeps recap input small',async()=>{
+ const {buildEvidenceInput}=await import('../lib/evidence-service.js');
+ const refs=Array.from({length:8},(_,i)=>({id:'r'+i,hash:'h'+i}));
+ const plans=[{volume:'v',from:2,to:2,signature:'a',kind:'both'},{volume:'v',from:4,to:4,signature:'b',kind:'both'},{volume:'v',from:6,to:7,signature:'c',kind:'both'}];
+ const memory={mode:'chronicle',volumes:[{id:'v',source:refs}],entities:[],facts:[],candidates:[]};
+ const narrative={async snapshot(){return {id:'s',revision:1,messages:8,rowIds:refs.map(r=>r.id)}},async memory(){return {memory,evidencePlans:plans}},async *contextRows(){for(const [i,r] of refs.entries())yield {mes:'<ru>"Line '+(i+1)+'." Long original prose.</ru><en>Recap '+(i+1)+'.</en>',_memoryRef:r}}};
+ const input=await buildEvidenceInput(narrative,{story:'s',revision:1,kind:'both',from:2,to:2,signature:'a',batchRecovery:true,context:100000,maxOutput:32000},{measure:async m=>JSON.stringify(m).length});
+ assert.deepEqual(input.selectedMessages,[2,4,6,7]);assert.equal(input.to,7);assert.equal(input.recapExtraction,true);
+ const records=JSON.parse(input.messages[1].content).records;
+ assert.deepEqual(records.map(r=>r.message),[2,4,6,7]);
+ assert.equal(records[0].text,'Recap 2.');assert.deepEqual(records[0].originalDialogueHints,['Line 2.']);
+ assert(!JSON.stringify(records).includes('Long original prose'));
+});
+test('sparse checkpoint does not mark omitted messages as covered',async()=>{
+ const {planEvidenceExtractions}=await import('../lib/evidence-core.js');
+ const refs=Array.from({length:8},(_,i)=>({id:'r'+i,hash:'h'+i}));
+ const sig=(a,b)=>createHash('sha256').update(JSON.stringify(refs.slice(a-1,b).map(r=>[r.id,r.hash]))).digest('hex');
+ const s={mode:'chronicle',recent:1,volumes:[{id:'v',source:refs.slice(0,7)}],evidenceConfig:{genesis:true,anima:true},evidenceChecks:[{volumeId:'v',from:2,to:7,kind:'both',signature:sig(2,7),selectedMessages:[2,4,6,7]}]};
+ assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.from,p.to]),[[1,1],[3,3],[5,5]]);
+});
