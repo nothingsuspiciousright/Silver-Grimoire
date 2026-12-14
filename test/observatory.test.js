@@ -160,3 +160,16 @@ test('Orbit counts only assembled epoch and standalone volume representations, n
  const counts=appliedArchiveUnits(trace,state);assert.deepEqual(counts,{epochs:1,volumes:1});assert.equal(appliedArchiveLabel(counts),'1 эпоха · 1 том');
  assert.equal(appliedArchiveLabel({epochs:2,volumes:14}),'2 эпохи · 14 томов');assert.equal(appliedArchiveLabel({epochs:0,volumes:0}),'0 эпох · 0 томов');assert.equal(appliedArchiveLabel(undefined),null);
 });
+
+test('Observatory records request-bound preset identity and wire output cap, not later selection',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-preset-audit-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const o=createObservatory(root),ctx={config:{url:new URL('https://proxy.invalid/v1/chat/completions'),model:'fixture',key:'SECRET_KEY'},story:'a'.repeat(32),revision:1,mode:'regenerate',mediaCount:0,preview:{budget:{estimated:100,output:8000},generationPreset:{id:'preset1',name:'Kindling',revision:4},generationPresetHash:'a'.repeat(64)}};
+ const row=await o.begin(ctx,JSON.stringify({max_completion_tokens:4096,messages:[{role:'system',content:'PRIVATE_CONTENT'}]}));
+ ctx.preview.generationPreset.name='Nocturne';ctx.preview.generationPresetHash='b'.repeat(64);
+ await o.finish(row,'saved',{}, {finish:'stop'});
+ const saved=await createObservatory(root).record(row.id);
+ assert.equal(saved.preset.name,'Kindling');assert.equal(saved.preset.revision,4);assert.equal(saved.preset.sha256,'a'.repeat(64));assert.equal(saved.shape.parameters.max_completion_tokens,4096);
+ assert(!JSON.stringify(saved).includes('PRIVATE_CONTENT'));assert(!JSON.stringify(saved).includes('SECRET_KEY'));
+ const legacy=await o.begin({...ctx,preview:{budget:{estimated:1}}},JSON.stringify({messages:[]}));
+ assert.equal(legacy.preset,undefined);
+});

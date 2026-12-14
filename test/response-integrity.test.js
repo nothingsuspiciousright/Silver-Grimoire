@@ -31,3 +31,15 @@ test('metadata distinguishes silent reasoning and alternate text events without 
  assert.equal(r.transportMetrics.alternateTextEvents,1);assert.equal(r.transportMetrics.alternateTextChars,14);
  assert(r.transportMetrics.lastReasoningMs>=r.transportMetrics.lastTextMs);assert(r.transportMetrics.lastEventMs>=r.transportMetrics.finishMs);assert(!JSON.stringify(r.transportMetrics).includes('private reasoning'));
 });
+
+test('structure diagnostics distinguish truncated prose, missing recap, empty recap and both complete layouts',()=>{
+ const check=s=>responseShape(s).structure;
+ assert.equal(check(full).status,'complete');
+ assert.equal(check('<ru><statblock>Header</statblock>Prose<statblock>Pose</statblock></ru><en><details closed><summary>recap</summary>Recap.</details></en>').status,'complete');
+ assert.deepEqual(check('<mobile_header/><ru>Unfinished').missing,['</ru>','<en>','</en>']);
+ assert.equal(check('<ru>Prose</ru>').status,'incomplete');
+ assert.equal(check('<ru>Prose</ru><en><details closed><summary>recap</summary></details></en>').status,'incomplete');
+ assert.equal(check('<ru>Prose<en>Recap</en></ru>').status,'malformed');
+ assert.equal(check('Plain text').status,'not-tagged');
+ assert(!JSON.stringify(check(full)).includes('Цветы'));
+});
