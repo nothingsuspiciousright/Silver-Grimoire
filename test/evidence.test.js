@@ -264,3 +264,36 @@ test('ordinary audit sends complete originals for unverified volume citations an
  const packet=JSON.parse(input.messages[1].content);
  assert.deepEqual(packet.candidates[0].citationRepair,[1]);assert.equal(packet.evidence[0].original.text,'Ada took the lantern.');assert.match(input.messages[0].content,/CITATION REPAIR/);
 });
+
+test('legacy mixed extraction with rejected Divergence does not reopen an already scanned volume',async()=>{
+ const {planEvidenceExtractions}=await import('../lib/evidence-core.js');
+ const refs=Array.from({length:75},(_,i)=>({id:'r'+i,hash:'h'+i}));
+ const sig=(a,b)=>createHash('sha256').update(JSON.stringify(refs.slice(a-1,b).map(r=>[r.id,r.hash]))).digest('hex');
+ const selectedMessages=Array.from({length:59},(_,i)=>i+1);
+ const checkpoint={volumeId:'v',from:1,to:59,kind:'both',signature:sig(1,59),selectedMessages,incomplete:true,extractionResults:[
+  {status:'candidate',kind:'genesis',message:48},
+  {status:'rejected',kind:'genesis',message:59,reason:'Divergence requires an established main-timeline historical change with original evidence'},
+  {status:'candidate',kind:'anima',message:59}
+ ]};
+ const s={mode:'chronicle',recent:14,volumes:[{id:'v',source:refs.slice(0,59),evidenceRetry:true}],evidenceConfig:{genesis:true,anima:true},evidenceChecks:[checkpoint]};
+ assert.deepEqual(planEvidenceExtractions(s,refs),[]);
+ assert.deepEqual(planEvidenceExtractions({...s,evidenceChecks:[{...checkpoint,bundled:true}]},refs),[]);
+ const partial={...checkpoint,to:50,signature:sig(1,50),selectedMessages:selectedMessages.slice(0,50),extractionResults:[{status:'candidate',kind:'genesis',message:48},{status:'rejected',kind:'genesis',message:50,reason:'Echo requires exact short original words, not recap or metadata'}]};
+ assert.deepEqual(planEvidenceExtractions({...s,evidenceChecks:[partial]},refs).map(p=>[p.from,p.to]),[[51,59]]);
+ const mixed={...checkpoint,extractionResults:[...checkpoint.extractionResults,{status:'rejected',kind:'anima',message:27,reason:'Exact quote absent from source'}]};
+ assert.deepEqual(planEvidenceExtractions({...s,evidenceChecks:[mixed]},refs).map(p=>[p.from,p.to]),[[27,27]]);
+ const allRejected={...checkpoint,extractionResults:checkpoint.extractionResults.filter(r=>r.status==='rejected')};
+ assert.deepEqual(planEvidenceExtractions({...s,evidenceChecks:[allRejected]},refs).map(p=>[p.from,p.to]),[[1,59]]);
+ assert.deepEqual(planEvidenceExtractions({...s,evidenceChecks:[{...checkpoint,signature:'stale'}]},refs).map(p=>[p.from,p.to]),[[1,59]]);
+});
+test('mixed extraction retains Divergence rejection diagnostics without setting incomplete',async t=>{
+ const x=await setup(t,['Ada opened the door.','Next scene.']);
+ const m=await x.act({type:'evidence-batch',origin:'model',kind:'both',from:1,to:1,items:[
+  candidate(1,'Ada opened the door.','Ada opened the door.'),
+  candidate(1,'Ada opened the door.','Alternate outcome',{category:'divergence',scope:'alternate'})
+ ]});
+ assert.equal(m.candidates.length,1);
+ assert.equal(m.evidenceChecks[0].incomplete,undefined);
+ assert.equal(m.evidenceReport.rejectedProposals,1);
+ assert.equal(m.evidenceChecks[0].extractionResults[1].status,'rejected');
+});
