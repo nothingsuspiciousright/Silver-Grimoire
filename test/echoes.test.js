@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES} from '../lib/echoes.js';
+import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints} from '../lib/echoes.js';
 import {verifyEvidenceBundle,evidenceRowMap} from '../lib/evidence-sources.js';
 const marker=(q,extra={})=>'ECHO '+JSON.stringify({source:'self',quote:q,speaker:'Ada',addressee:'Bea',context:'Winter farewell',significance:'A defining promise',scope:'current',hidden:false,knows:[],...extra});
 const row=(mes,id='a',is_user=false)=>({mes,is_user,_memoryRef:{id,hash:'h'+id}});
@@ -28,4 +28,18 @@ test('Echoes projection preserves exact original words and excludes private reco
  assert.match(echoText(f),/EXACT WORDS: "Stay\."/);
  assert.equal(echoCatalog([f,{...f,id:'b',hidden:true}],new Map([['a',{index:0}]])).total,1);
  assert.equal(echoText({...f,category:'object'}),f.text);
+});
+
+test('recap-mode literary hints are literal dialogue from original, not translated recap or display metadata',()=>{
+ const r=row('<mobile_header atmosphere="Not dialogue"/><ru>"Я⠀бы⠀выбрала⠀рябину." — сказала она. «Помни меня.»</ru><en>She said "I would choose the rowan."</en>');
+ assert.deepEqual(originalDialogueHints(r),['Я⠀бы⠀выбрала⠀рябину.','Помни меня.']);
+ assert.deepEqual(originalDialogueHints(r,{max:1}),['Я⠀бы⠀выбрала⠀рябину.']);
+ assert.deepEqual(originalDialogueHints({...r,extra:{excludeFromContext:true}}),[]);
+});
+test('Braille ECHO delimiter is accepted without relaxing the original quote check',()=>{
+ const q='Я⠀вернусь.';
+ const r=row('<ru>'+q+'</ru><en>Recap.\n'+marker(q).replace('ECHO ','ECHO⠀')+'</en>');
+ assert.equal(collectEchoCandidates([{message:1,row:r}])[0].quote,q);
+ const bad=row('<ru>'+q+'</ru><en>'+marker('Я вернусь.').replace('ECHO ','ECHO⠀')+'</en>');
+ assert.deepEqual(collectEchoCandidates([{message:1,row:bad}]),[]);
 });

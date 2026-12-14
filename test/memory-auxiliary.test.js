@@ -34,3 +34,14 @@ test('combined Chronicle labels recap source and does not require absent origina
  assert.equal(record.text,'SHORT RECAP');
  assert.match(combinedInstruction('both'),/source locator/);
 });
+
+test('combined Chronicle recap input carries bounded original dialogue separately from recap',async()=>{
+ const raw='<ru>"Я⠀бы⠀выбрала⠀рябину."</ru><en>She preferred the rowan.</en>';
+ const n={...narrative,async *contextRows(){yield {mes:raw,_memoryRef:ref};yield {mes:'PROTECTED SECRET',_memoryRef:{id:'b',hash:'j'}}}};
+ const x=await buildAuxiliaryInput(n,{...body,kind:'chronicle',includeEvidence:true,context:100000});
+ const record=JSON.parse(x.messages[1].content)[0];
+ assert.equal(record.text,'She preferred the rowan.');
+ assert.deepEqual(record.originalDialogueHints,['Я бы выбрала рябину.']);
+ assert.equal(record.sourceKind,'recap');
+ assert(raw.includes('\u2800'));
+});
