@@ -75,3 +75,21 @@ test('Astral Ledger index is local, source-bound, checksummed and contains no ra
  assert.equal(JSON.parse(readFileSync(path,'utf8')).snapshot.facts.length,0);
  assert.equal(persistLedgerIndex(snapshot,{root,story:'../bad'}).state,'not-configured');
 });
+
+test('branch memory never delivers unverified future audit commentary in either composer mode',()=>{
+ const history=[row(0,'Ada plans to visit the library.'),row(1,'Current scene.')];
+ const fact={id:'plan',kind:'anima',scope:'current',category:'obligation',slot:'obligation:ada_library',text:history[0].mes,quote:history[0].mes,message:1,source:ref(0),hidden:true,knows:['Ada'],historyOnly:true,lifecycle:'unknown',uncertainty:'Message 272 says the library burned down.',auditRevision:{reason:'Future review commentary'}};
+ const genesis={id:'gift',kind:'genesis',scope:'current',category:'event',text:'Ada plans to visit the library.',quote:history[0].mes,message:1,source:ref(0),hidden:false,knows:[],uncertainty:'Message 264 says the library vanished.'};
+ for(const living of [false,true]){
+  const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living,recallBudget:0,maxRecall:0},facts:[fact,genesis]};
+  const before=JSON.stringify(state),branch=inheritStableMemory(state,history.map(r=>r._memoryRef)),branchBefore=JSON.stringify(branch);
+  const projection=projectMemory(branch,history,'','library');
+  const text=projection.blocks.map(b=>b.content).join('\n');
+  assert.match(text,/UNKNOWN STATE/);assert.match(text,/obligation:ada_library/);
+  assert.match(text,/Subsequent state is not established by verified evidence/i);
+  assert.match(text,/UNKNOWN AS OF REVIEW/);
+  assert.doesNotMatch(text,/Message 27[2]|Message 264|burned down|vanished|Future review commentary/);
+  assert.equal(JSON.stringify(state),before);assert.equal(JSON.stringify(branch),branchBefore);
+  assert.equal(branch.facts.length,2);
+ }
+});
