@@ -136,4 +136,14 @@ test('24k Living hand stays bounded when protected history alone exceeds target 
  assert(a.blocks.some(x=>x.content.includes(sectionA)));
  assert(b.blocks.some(x=>x.content.includes(sectionB)));
  assert.equal(JSON.stringify(state),before);
+ // Run the actual compiler as well: large enough to exceed 24k with its
+ // normal token estimator, even though the overall 100k context can fit it.
+ const large={...state,volumes:[{...archive,text:['# Entities',sectionA.repeat(3),'# Narrative Chronicle',sectionB.repeat(3),'# Hidden Knowledge',telescope+' '+compass].join('\n')}]};
+ const input={rows:rs,memory:large,settings:{context:100000,output:16000},preset:defaultPreset(),draft:'silver telescope'};
+ const compiled=compile(input);
+ assert.equal(compiled.blocked,false,compiled.warnings.join(' / '));
+ assert.equal(compiled.budget.memoryBudget.effective,24000);
+ const layers=compiled.budget.layers;
+ assert(layers.archive+layers.verified+layers.recall+layers.worldPulse+layers.psyche<=24000);
+ assert(compiled.memory.evidence.hand.archiveCandidates>=3);
 });
