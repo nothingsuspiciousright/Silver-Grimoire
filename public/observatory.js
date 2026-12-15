@@ -486,6 +486,8 @@ export function openMessageItemization(row,story=null){
    const copyAll=memoryCopyIcon('Копировать весь снимок памяти',()=>JSON.stringify({story:story.id,revision:story.revision,message,variant:row.chosen??0,delivery},null,2),feedback);top.insertBefore(copyAll,close);
    if(!entries.length){content.append(el('p','panel-note','Для этого запроса не было отдельных блоков памяти.'));}
    const relevance=delivery.relevance;
+   if(delivery.awakening?.version===1)paintAwakening(content,delivery.awakening,relevance);
+   else content.append(el('p','panel-note','Awakening · диагностика этого исторического запроса не сохранена.'));
    if(relevance?.version===1)paintRelevance(content,relevance,entries.some(e=>e.source==='memory:verified'),entries.some(e=>e.source==='memory:verified'&&e.confirmed));
    else content.append(el('p','panel-note','Диагностика Astral Relevance для этого исторического запроса не сохранена.')); 
    if(!entries.length)return;
@@ -533,4 +535,51 @@ function paintRelevance(host,snapshot,blockSelected,blockConfirmed){
  select.onchange=()=>{limit=20;render()};panel.append(select,list,more);
  if(snapshot.truncated)panel.append(el('p','panel-note','Показаны до 240 решений из '+fmt(snapshot.total)+'. Суммарные счётчики полные.'));
  render();host.append(panel);
+}
+
+ // Historic local search report. Rank is not proof of attention or delivery.
+function paintAwakening(host,d,relevance){
+ const panel=el('details','panel-card');panel.append(el('summary','','✧ Astral Awakening · диагностика поиска'));
+ const states={'local-synergy':'E5 + BGE / Synergy','local-e5':'E5 · смысловой поиск','fallback':'Обычная память · резервный режим','inactive':'Не запускалась','no-cue':'Нет сигнала сцены'};
+ const reasons={'disabled':'Выключена','assistant-only':'Режим ассистента','utility':'Служебный запрос','memory-paused':'Память приостановлена','chronicle-off':'Хроника выключена','living-off':'Умный контекст выключен','no-facts':'Нет записей','no-cue':'Нет сигнала сцены','deadline':'Истекло окно поиска','local-error':'Ошибка локального этапа','model-identity-unavailable':'Не удалось подтвердить локальную модель BGE','evaluation-failed':'Ошибка оценки BGE','no-primary':'Нет основного сигнала','no-candidates':'Нет кандидатов','time-budget':'Не осталось времени для BGE','long-query':'Слишком длинный сигнал для BGE','no-eligible-pairs':'Нет допустимых пар','abstained':'BGE не нашла уверенных совпадений','not-attempted':'Не запускалась'};
+ line(panel,'Результат',states[d.status]??'Неизвестно');
+ if(Number.isFinite(d.ms))line(panel,'Время Awakening',fmt(d.ms)+' ms');
+ if(d.reason)line(panel,'Причина',reasons[d.reason]??'Неизвестно');
+ if(d.stage)line(panel,'Этап сбоя',String(d.stage));
+ if(Number.isFinite(d.indexed))line(panel,'Проверенных записей в индексе E5',fmt(d.indexed));
+ if(Number.isFinite(d.hits))line(panel,'Допущено смысловым поиском',fmt(d.hits));
+ if(d.rerankState)line(panel,'BGE',d.rerankState==='synergy'?'Synergy · применена':d.rerankState==='fallback'?'Результат E5 сохранён':'Не применена');
+ if(d.rerankReason)line(panel,'Причина BGE',reasons[d.rerankReason]??'Неизвестно');
+ if(d.cacheState)line(panel,'Кеш E5',String(d.cacheState));
+ if(d.passages)line(panel,'E5 · из кеша / новые',fmt(d.passages.hits)+' / '+fmt(d.passages.misses));
+ if(d.pairs)line(panel,'BGE · из кеша / рассчитано',fmt(d.pairs.hits)+' / '+fmt(d.pairs.evaluated));
+ const items=Array.isArray(d.ranking?.items)?d.ranking.items:[];
+ if(items.length){
+  panel.append(el('p','panel-note','E5: косинусное сходство основного сигнала, а для дополнительных совпадений — их собственное сходство. BGE: сырая оценка модели, не вероятность. Допуск в поиск не гарантирует попадание в промпт.'));
+  const decisions=new Map((relevance?.items??[]).map(x=>[x.id,x]));
+  const filter=el('select','');filter.setAttribute('aria-label','Фильтр Awakening');
+  for(const [v,t] of [['admitted','Допущенные совпадения'],['all','Все сохранённые оценки'],['cross','Оценённые BGE']]){const option=el('option','',t);option.value=v;filter.append(option)}
+  const list=el('div','');let limit=20;
+  const more=button('Показать ещё',()=>{limit+=20;render()});
+  function render(){
+   list.replaceChildren();const filtered=items.filter(x=>filter.value==='all'||(filter.value==='cross'?Number.isFinite(x.bgeScore):x.admitted));
+   for(const x of filtered.slice(0,limit)){
+    const row=el('section','panel-card'),decision=decisions.get(x.id);
+    row.append(el('p','', (x.admitted?'✓ ':'○ ')+(decision?.restricted?'Ограниченная запись':decision?.preview??'Запись '+x.id)));
+    if(Number.isFinite(x.e5Rank))line(row,'E5 · место',fmt(x.e5Rank));
+    if(Number.isFinite(x.similarity))line(row,'E5 · сходство',x.similarity.toFixed(4));
+    if(Number.isFinite(x.bgeRank))line(row,'BGE · место',fmt(x.bgeRank));
+    if(Number.isFinite(x.bgeScore))line(row,'BGE · оценка',x.bgeScore.toFixed(4));
+    if(Number.isFinite(x.score))line(row,'Итоговый сигнал поиска',fmt(x.score));
+    if(x.lane)line(row,'Сигнал',x.lane==='primary'?'Основной':'Фоновый');
+    if(decision)line(row,'Выбор компилятора',decision.chosen?'Выбрано · '+decision.reason:'Отложено · '+decision.reason);
+    row.append(el('p','panel-note',String(x.id??'')));list.append(row);
+   }
+   if(!filtered.length)list.append(el('p','panel-note','Нет записей в этой категории.'));
+   more.hidden=filtered.length<=limit;
+  }
+  filter.onchange=()=>{limit=20;render()};panel.append(filter,list,more);render();
+  if(d.ranking.truncated)panel.append(el('p','panel-note','Сохранено до 240 оценок из '+fmt(d.ranking.total)+'.'));
+ }
+ host.append(panel);
 }
