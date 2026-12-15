@@ -93,3 +93,21 @@ test('branch memory never delivers unverified future audit commentary in either 
   assert.equal(branch.facts.length,2);
  }
 });
+
+test('Foundation emphasis reorders exact selected lines without extra tokens or changes to membership',async()=>{
+ const {livingFoundation,focusFoundation}=await import('../lib/eternal-memory.js');
+ const make=(id,index,text,hidden=false)=>({id,index,line:'GENESIS · world · '+text,f:{id,kind:'genesis',category:'world',scope:'current',text,hidden,knows:hidden?['Ada']:[]}});
+ const records=[make('flying',0,'Ada won a flying trophy.'),make('garden',1,'Ada tends a garden.'),make('private',2,'Secret archive.',true),make('music',3,'Ada plays piano.')];
+ const before=JSON.stringify(records),measure=s=>s.length;
+ const base=livingFoundation(records,measure,24000);
+ const focused=focusFoundation(base,records,new Map([['flying',5],['private',9]]),measure);
+ assert.deepEqual([...focused.ids],[...base.ids]);
+ assert.deepEqual(focused.diagnostics.sceneFocusedIds,['flying']);
+ assert(focused.content.indexOf(records[0].line)>focused.content.indexOf(records[3].line));
+ assert.equal(focused.content.split(records[0].line).length-1,1);
+ assert(!focused.content.includes('Secret archive.'));
+ assert(focused.diagnostics.tokens<=base.diagnostics.tokens);
+ assert.equal(JSON.stringify(records),before);
+ assert.equal(focusFoundation(base,records,new Map([['flying',5]]),measure,{fits:()=>false}),base);
+ assert.equal(focusFoundation(base,records,new Map(),measure),base);
+});
