@@ -86,14 +86,26 @@ test('Living memory yields optional history to actual preset, summary, draft and
  assert.equal(Object.values(tight.budget.layers).reduce((n,v)=>n+v,0),tight.budget.estimated);
  assert.deepEqual(f,before);
 });
-test('Living context pressure never trims a private record to make an impossible request fit',()=>{
+test('Living context pressure never trims an uncertain private record to make an impossible request fit',()=>{
  const f=livingPressureFixture(),counter={estimate:s=>s.length,method:'fixture'};
  f.memory.facts[0].text='PRIVATE OATH '+('exact secret '.repeat(400));
+ f.memory.facts[0].uncertainty='The current status of the oath is unknown.';
  const p=compile(f,counter);
  assert(p.blocked);assert(p.memory.budgetAllocation.contextOverflow>0);
  assert(p.messages.some(m=>m.content.includes(f.memory.facts[0].text)));
  assert(p.messages.some(m=>m.content.includes('SUMMARY SENTINEL')));
  assert.equal(p.budget.layers.recall,0);
+});
+
+test('Living context pressure defers an independent unrelated private card whole without expanding or deleting it',()=>{
+ const f=livingPressureFixture(),counter={estimate:s=>s.length,method:'fixture'};
+ f.memory.facts[0].text='PRIVATE OATH '+('exact secret '.repeat(400));
+ const before=structuredClone(f),p=compile(f,counter),a=p.memory.budgetAllocation;
+ assert(!p.blocked,p.warnings.join('; '));assert.equal(a.expanded,false);assert.equal(a.contextOverflow,0);
+ assert(p.memory.evidence.composer.deferredIds.includes(f.memory.facts[0].id));
+ assert(!p.messages.some(m=>m.content.includes('PRIVATE OATH')));
+ assert(p.messages.some(m=>m.content.includes('SUMMARY SENTINEL')));
+ assert.deepEqual(f,before);assert(p.budget.estimated<=p.budget.available);
 });
 
 test('Summary macro is charged once during Living context pressure and diagnostics match actual allocation',()=>{
