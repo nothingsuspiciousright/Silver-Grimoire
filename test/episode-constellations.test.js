@@ -34,3 +34,33 @@ test('archive episode and its whole parent are mutually exclusive inside the sam
  const reversed=balanceLivingMemory({...options,optionalRecords:[{...child,score:11},{...parent,score:12}]});
  assert.deepEqual(reversed.diagnostics.selectedIds,[parent.id]);
 });
+
+const episode=(id,archiveGroup,index,text,sourceRanges=[[index+1,index+1]])=>({id,archiveCard:true,episodeCard:true,parentCard:archiveGroup+':section',archiveGroup,index,sourceRanges,f:{kind:'archive',category:'event',text,hidden:true,knows:[]}});
+test('cross-epoch recall uses rare content plus confirmed identity, not names or dates alone',()=>{
+ const seed=episode('new','epoch:new',999,'Raven examined the amber lantern, a brass compass and the ivory telescope.');
+ const old=episode('old','epoch:old',9,'Raven repaired the amber lantern and brass compass.');
+ const nameOnly=episode('name-only','epoch:other',19,'Raven walked through the garden.');
+ const motifOnly=episode('motif-only','epoch:other',29,'Morgan repaired the amber lantern and brass compass.');
+ const entities=[{id:'raven',en:'Raven'},{id:'morgan',en:'Morgan'}];
+ const result=episodeConstellations([seed,old,nameOnly,motifOnly],[],{cues:['ivory telescope'],entities});
+ assert(result.episodes.has(seed.id));
+ assert(result.episodes.has(old.id));
+ assert(result.links.some(x=>x.from===seed.id&&x.to===old.id&&x.kind==='cross-archive-motif'));
+ assert(!result.episodes.has(nameOnly.id));
+ assert(!result.episodes.has(motifOnly.id));
+ const ambiguous=episodeConstellations([seed,old],[],{cues:['ivory telescope'],entities:[...entities,{id:'another-raven',en:'Raven'}]});
+ assert(!ambiguous.episodes.has(old.id));
+});
+test('large archives retain early source-linked episodes beyond former 2000 and 4000 limits',()=>{
+ const decoys=Array.from({length:2100},(_,i)=>episode('decoy-'+i,'epoch:late-'+Math.floor(i/40),100+i,'The ordinary wooden table stood beside the doorway.'));
+ const otherFacts=Array.from({length:4100},(_,i)=>({id:'other-'+i,index:3000+i,f:{kind:'genesis',scope:'current',category:'world',hidden:false,knows:[],text:'The ordinary wooden table stood beside the doorway.'}}));
+ const first=cards.find(c=>c.episodeCard&&c.f.text.includes('Arithmancy Gallery'));
+ const second=cards.find(c=>c.episodeCard&&c.f.text.includes('Trophy Room'));
+ const result=episodeConstellations([...decoys,...cards],[...otherFacts,fact],{cues:['Thursday flying inspection, crosswind, broom selection']});
+ assert(result.episodes.has(first.id));
+ assert(result.episodes.has(second.id));
+ assert(result.facts.has(fact.id));
+ assert(result.episodes.size<=6);
+ assert(result.links.length<=32);
+ assert(!result.facts.has(otherFacts[0].id));
+});
