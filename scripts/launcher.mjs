@@ -11,12 +11,7 @@ if(flags.length)console.log('✧ V8 Compatibility Guard · WASM code GC disabled
 try{session=await registerUpdaterSession(cwd)}catch(e){console.error('Starlight launcher:',e.public?e.message:'Could not register launcher');process.exit(1)}
 const stop=signal=>{stopping=true;dependencyAbort.abort();try{child?.kill(signal)}catch{}};
 process.on('SIGINT',()=>stop('SIGINT'));process.on('SIGTERM',()=>stop('SIGTERM'));
-let awakeningModels;
 try{
- if(process.env.STARLIGHT_AWAKENING==='1')try{
-  const {startAwakeningModels}=await import('../lib/awakening-models.js');
-  awakeningModels=await startAwakeningModels({signal:dependencyAbort.signal});
- }catch{console.warn('✧ Awakening unavailable; ordinary memory remains available.')}
  while(!stopping){
   try{await ensureRuntimeDependencies(cwd,{signal:dependencyAbort.signal})}catch{console.warn('✧ Runtime dependency check failed; portable fallback remains available.')}
   if(stopping)break;
@@ -43,4 +38,4 @@ try{
   }
   process.exitCode=result.code??1;break;
  }
-}finally{awakeningModels?.stop();await session?.close()}
+}finally{await session?.close()}
