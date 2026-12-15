@@ -170,3 +170,24 @@ test('reviewed same-day obligation survives zero lexical overlap in both normal 
  }
  assert.equal(JSON.stringify(state),before);
 });
+
+test('reviewed extraction receipts survive forks, including empty successful scans; changed or reset sources do not',async()=>{
+ const {createHash}=await import('node:crypto');
+ const {inheritedEvidenceChecks}=await import('../lib/stable-memory.js');
+ const {planEvidenceExtractions,planNominaBackfill}=await import('../lib/evidence-core.js');
+ const rs=[ref(0),ref(1),ref(2),ref(3)];
+ const signature=(from,to)=>createHash('sha256').update(JSON.stringify(rs.slice(from-1,to).map(r=>[r.id,r.hash]))).digest('hex');
+ const fact={id:'approved',kind:'genesis',text:'A fact.',source:rs[0],volumeId:'one'};
+ const receipt=(id,volumeId,from,to,kind='both',candidateIds=[])=>({id,volumeId,from,to,kind,signature:signature(from,to),candidateIds,reviewed:true,origin:'model'});
+ const parent={...emptyMemory(),mode:'chronicle',recent:1,volumes:[vol('one',0,'A fact.'),vol('two',1,'No new facts.'),vol('future',2,'Future.')],facts:[fact],evidenceConfig:{genesis:true,anima:true},evidenceChecks:[receipt('first','one',1,1,'both',['approved']),receipt('empty','two',2,2),receipt('nomina','one',1,1,'nomina'),receipt('future','future',3,3)]};
+ const before=JSON.stringify(parent),branch=inheritStableMemory(parent,rs.slice(0,3));
+ assert.deepEqual(branch.evidenceChecks.map(c=>c.id),['first','empty','nomina']);
+ assert.equal(planEvidenceExtractions(branch,rs.slice(0,3)).length,0);
+ assert.deepEqual(planNominaBackfill(branch,rs.slice(0,3)).ranges.map(r=>r.volume),['two']);
+ const legacy={...branch,evidenceChecks:[]};
+ assert.deepEqual(inheritedEvidenceChecks(parent,legacy,rs.slice(0,3)).map(c=>c.id),['first','empty','nomina']);
+ assert.deepEqual(inheritedEvidenceChecks(parent,{...legacy,volumes:legacy.volumes.map(v=>v.id==='one'?{...v,evidenceRetry:true}:v)},rs.slice(0,3)).map(c=>c.id),['empty']);
+ assert.deepEqual(inheritedEvidenceChecks(parent,{...legacy,facts:[]},rs.slice(0,3)).map(c=>c.id),['empty']);
+ assert.deepEqual(inheritedEvidenceChecks(parent,legacy,[{...rs[0],hash:'changed'},rs[1],rs[2]]).map(c=>c.id),['empty']);
+ assert.equal(JSON.stringify(parent),before);
+});
