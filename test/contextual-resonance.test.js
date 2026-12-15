@@ -6,13 +6,15 @@ const entities=[{id:'ada',en:'Ada Vale',ru:'Ада Вейл'},{id:'noah',en:'Noa
 const sources=records=>new Map(records.map(({f})=>[f.source.id,{hash:f.source.hash,row:{is_user:true,mes:f.quote}}]));
 test('contextual resonance uses original cues and one bounded identity/content hop without changing evidence',()=>{
  const rs=[record('seed','Ada Vale observed an amber telescope with a cedar tripod.'),record('target','Ada Vale repaired the cedar tripod.'),record('other','Noah Reed repaired the cedar tripod.'),record('chain','Ada Vale stored a wooden cabinet.'),record('private','Ada Vale concealed the cedar tripod.',undefined,{hidden:true,knows:['Ada Vale']})];
+ // The shared cues must actually be rare in the corpus, not in three of four records.
+ rs.push(...Array.from({length:36},(_,i)=>record('unrelated-'+i,'Morgan catalogued a porcelain vessel.')));
  const before=JSON.stringify(rs),map=sources(rs);
  const result=contextualResonance(rs,entities,map,['amber telescope'],{targetIds:new Set(['target','other','chain','private'])});
  assert.equal(result.scores.get('target')?.family,'contextual-bridge');
  assert(!result.scores.has('other'));assert(!result.scores.has('chain'));assert(!result.scores.has('private'));
  assert.equal(JSON.stringify(rs),before);
  const again=contextualResonance(rs,entities,map,['amber telescope'],{targetIds:new Set(['target'])});
- assert.equal(again.diagnostics.reused,4);
+ assert.equal(again.diagnostics.reused,40);
  assert.equal(again.scores.get('target')?.family,'contextual-bridge');
 });
 test('original source words can retrieve a paraphrased record; stale and recap-only quotes cannot seed it',()=>{
