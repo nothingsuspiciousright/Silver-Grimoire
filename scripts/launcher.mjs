@@ -1,6 +1,5 @@
 // Persistent parent for graceful server restart; works on Windows and Termux.
 import {spawn} from 'node:child_process';
-import {startAwakeningModels} from '../lib/awakening-models.js';
 import {fileURLToPath} from 'node:url';
 import {registerUpdaterSession} from '../lib/updater.js';
 import {ensureRuntimeDependencies} from '../lib/runtime-dependencies.js';
@@ -14,7 +13,10 @@ const stop=signal=>{stopping=true;dependencyAbort.abort();try{child?.kill(signal
 process.on('SIGINT',()=>stop('SIGINT'));process.on('SIGTERM',()=>stop('SIGTERM'));
 let awakeningModels;
 try{
- awakeningModels=await startAwakeningModels({signal:dependencyAbort.signal});
+ if(process.env.STARLIGHT_AWAKENING==='1')try{
+  const {startAwakeningModels}=await import('../lib/awakening-models.js');
+  awakeningModels=await startAwakeningModels({signal:dependencyAbort.signal});
+ }catch{console.warn('✧ Awakening unavailable; ordinary memory remains available.')}
  while(!stopping){
   try{await ensureRuntimeDependencies(cwd,{signal:dependencyAbort.signal})}catch{console.warn('✧ Runtime dependency check failed; portable fallback remains available.')}
   if(stopping)break;
