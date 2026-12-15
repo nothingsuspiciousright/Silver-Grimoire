@@ -732,11 +732,13 @@ test('memory delivery is saved per generation variant and remains immutable afte
 test('memory delivery snapshots relevance independently of later compiler changes',async t=>{
  const {n,story}=await setup(t);
  const preview={memory:{mode:'chronicle',evidence:{relevanceSnapshot:{version:1,counts:{'direct-history':1},total:1,items:[{id:'f1',reason:'direct-history',chosen:true}],truncated:false}}},messages:[{role:'system',content:'A lantern was found.'}],trace:[{source:'memory:verified',role:'system'}]};
- const d=createMemoryDelivery(preview,'send');preview.memory.evidence.relevanceSnapshot.items[0].reason='budget';
+ preview.memory.awakening={version:1,status:'local-e5',ms:125,ranking:{items:[{id:'f1',e5Rank:1,similarity:.8,admitted:true}]}};
+ const d=createMemoryDelivery(preview,'send');preview.memory.evidence.relevanceSnapshot.items[0].reason='budget';preview.memory.awakening.ranking.items[0].similarity=.1;
+ assert.equal(d.awakening.ranking.items[0].similarity,.8);
  assert.equal(d.relevance.items[0].reason,'direct-history');
  confirmMemoryDelivery(d,JSON.stringify({messages:[{role:'system',content:'A lantern was found.'}]}));
  const ref=await n.saveMemoryDelivery(d);assert(ref?.hash);
  const saved=await n.commitGeneration(story.id,{revision:story.revision,mode:'send',draft:'Hello',result:{text:'A reply.',model:'fixture',memoryTraceRef:ref}});
  const snap=await n.snapshot(story.id),loaded=await n.readMemoryDelivery(story.id,snap.rowIds.at(-1),saved.revision,0);
- assert.deepEqual(loaded.relevance,d.relevance);assert.equal(loaded.entries[0].confirmed,true);
+ assert.deepEqual(loaded.relevance,d.relevance);assert.deepEqual(loaded.awakening,d.awakening);assert.equal(loaded.entries[0].confirmed,true);
 });
