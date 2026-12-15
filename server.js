@@ -1,3 +1,4 @@
+import {startAwakeningModels} from './lib/awakening-models.js';
 import {createQuickReplyStore} from './lib/quick-reply-store.js';
 import {runScriptPreview} from './lib/stscript-service.js';
 import {createScriptDialogs} from './lib/stscript-dialog.js';
@@ -54,6 +55,20 @@ const drafts=createDraftStore(root),draftScope=createHash('sha256').update(root)
 const library=createLibrary(root),identity=createIdentity(root),narrative=createNarrative(root,library,identity);
 const sceneFinder=createSceneFinder(narrative,root),luminance=createLuminance(root,narrative);
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
+// Local model services follow the persisted shared switch, not story revisions.
+let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve();
+function syncAwakening(settings){
+ const desired=settings?.awakeningEnabled??(process.env.STARLIGHT_AWAKENING==='1');
+ const task=awakeningQueue.catch(()=>{}).then(async()=>{
+  if(desired===awakeningDesired)return;
+  awakeningDesired=desired;
+  if(!desired){awakeningModels?.stop();awakeningModels=null;return;}
+  try{awakeningModels=await startAwakeningModels({enabled:true});}catch{awakeningModels=null;awakeningDesired=false;}
+ });
+ awakeningQueue=task;return task;
+}
+process.once('exit',()=>awakeningModels?.stop());
+await syncAwakening((await narrative.chronicleSettings.get()).settings).catch(()=>{});
 const spectrum=createSpectrum(root,narrative,identity);
 const scriptDialogs=createScriptDialogs();
 const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variableStore,quickReplies,runScriptPreview,spectrum);
@@ -328,7 +343,7 @@ const server=createServer(async(req,res)=>{
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>128*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid request');
-      json(res,200,await narrative.chronicleSettings.save(body));
+      const saved=await narrative.chronicleSettings.save(body);await syncAwakening(saved.settings);json(res,200,saved);
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Shared Chronicle settings unavailable'})}return;
     }
     if(url.pathname==='/api/summary'||url.pathname==='/api/chronicle'){
