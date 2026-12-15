@@ -1,0 +1,69 @@
+// Offline benchmark with independently authored cases. No paid API, story
+// mutations or story text in reports. Case manifests stay on the user's device.
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+import {performance} from 'node:perf_hooks';
+import {createLibrarySelection} from '../lib/library-selection.js';
+import {createLibrary} from '../lib/library-store.js';
+import {createIdentity} from '../lib/identity-store.js';
+import {createNarrative} from '../lib/narrative-store.js';
+import {projectMemory} from '../lib/memory-core.js';
+import {buildAstralFocus} from '../lib/astral-focus.js';
+import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
+import {createLocalTokenizer} from '../lib/local-tokenizer.js';
+import {createLocalLinguistics} from '../lib/linguistic-local.js';
+import {lexicalTerms,lexicalForms} from '../lib/linguistic-precision.js';
+
+const args=process.argv.slice(2),arg=k=>args.find(s=>s.startsWith('--'+k+'='))?.slice(k.length+3);
+if(!arg('cases'))throw Error('Use --cases=/path/to/astral-resonance-cases.json');
+const manifest=JSON.parse(await readFile(arg('cases'),'utf8')),story=arg('story')??manifest.story;
+if(manifest.schema!==1||!/^[a-f0-9]{32}$/.test(story??'')||story!==manifest.story||!Array.isArray(manifest.cases)||!manifest.cases.length||manifest.cases.length>100||!Array.isArray(manifest.controls)||!manifest.controls.length||manifest.controls.length>10)throw Error('Invalid case manifest');
+const seen=new Set();for(const c of manifest.cases){if(!c||typeof c.id!=='string'||seen.has(c.id)||typeof c.factId!=='string'||typeof c.query!=='string'||!c.query.trim()||c.query.length>2000||! /^[a-f0-9]{64}$/.test(c.sha256??''))throw Error('Invalid or duplicate case');seen.add(c.id);}
+if(manifest.controls.some(q=>typeof q!=='string'||!q.trim()||q.length>2000))throw Error('Invalid control query');
+const selector=await createLibrarySelection(arg('data')??process.env.STARLIGHT_DATA??fileURLToPath(new URL('../.starlight-data/',import.meta.url)));
+const {root}=await selector.current({ignore:process.env.STARLIGHT_LIBRARY_BASE_ONLY==='1'});
+const narrative=createNarrative(root,createLibrary(root),createIdentity(root));
+const snap=await narrative.snapshot(story),state=(await narrative.memory(story,snap.revision)).memory,rows=[];
+for await(const row of narrative.contextRows(story,snap.revision))rows.push(row);
+const sha=s=>createHash('sha256').update(s).digest('hex'),hash=x=>sha(JSON.stringify(x)),original=hash({state,rows});
+const tokenizer=createLocalTokenizer(),linguistics=createLocalLinguistics();
+const words=s=>new Set(lexicalTerms(s).flatMap(lexicalForms));
+const overlap=(a,b)=>{const x=words(a),y=words(b);return [...x].filter(w=>y.has(w)).length};
+const byId=new Map(state.facts.map(f=>[f.id,f]));
+const body=p=>[...p.blocks,...p.optional].map(b=>b.content).join('\n');
+const found=(p,f)=>body(p).includes(f.text);
+const recordSelected=(p,f)=>[...(p.evidence?.composer?.selectedIds??[]),...(p.evidence?.foundation?.selectedIds??[]),...(p.evidence?.graph?.selectedFactIds??[])].includes(f.id);
+try{
+ let counter=null;
+ if(arg('model')){const engine=await tokenizer.prepare(arg('model'));if(!engine)throw Error('Requested local tokenizer unavailable');counter={name:engine.name,estimate:s=>engine.count(s)+6,method:engine.name+' + 6 per block'};}
+ const measure=counter?.estimate??estimate;
+ const run=async(q,{semantic=true,scene=false}={})=>{
+  const t=performance.now(),focus=scene?buildAstralFocus(rows,q,state):null,query=focus?.query??q;
+  const linguistic=semantic?await linguistics.prepare(query):null;
+  const p=projectMemory(state,rows,'',query,linguistic,measure,null,{adaptiveMandatoryBudget:true,...(focus?{continuity:focus.continuity,sceneText:focus.sceneText,calendar:focus.calendar}:{})});
+  return {p,query,ms:Math.round(performance.now()-t),linguistic};
+ };
+ const stats=r=>({ms:r.ms,tokens:r.p.tokens+r.p.optional.reduce((n,b)=>n+measure(b.content),0),blocked:r.p.blocked,expanded:r.p.budgetAllocation?.expanded===true,covered:r.p.covered.length,archiveIssues:r.p.archiveIssues.length,anchors:r.linguistic?.anchors?.length??0});
+ const baseline=await run('',{scene:true});
+ const controls=[];for(const q of manifest.controls)controls.push(await run(q));
+ const cases=[];
+ for(const c of manifest.cases){
+  const f=byId.get(c.factId);
+  if(!f||sha(f.text)!==c.sha256){cases.push({id:c.id,kind:c.kind,skipped:'target absent or changed'});continue;}
+  // A direct positive control establishes that the target is still retrievable.
+  // The independent indirect query is never rewritten from the answer.
+  const direct=await run(f.text,{semantic:false}),lexical=await run(c.query,{semantic:false}),semantic=await run(c.query),scene=await run(c.query,{scene:true});
+  const exactOverlap=overlap(c.query,f.text),already=found(baseline.p,f),controlHits=controls.filter(r=>found(r.p,f)).length;
+  const final=compile({rows,memory:state,preset:defaultPreset(),settings:{context:100000,output:16000},draft:c.query,linguistic:scene.linguistic},counter);
+  const delivered=final.budget.memoryBudget?.delivered??null;
+  const finalMemory=final.trace.filter(m=>String(m.source).startsWith('memory:')).map(m=>m.content??'').join('\n');
+  // Trace implementations may omit content: use projected source records as
+  // the retrieval result, and report final compile budget separately.
+  cases.push({id:c.id,kind:c.kind,sourceMessage:f.message??null,lexicalOverlap:exactOverlap,baselinePresent:already,controlHits,direct:{returned:found(direct.p,f),...stats(direct)},lexical:{returned:found(lexical.p,f),recordSelected:recordSelected(lexical.p,f),...stats(lexical)},semantic:{returned:found(semantic.p,f),recordSelected:recordSelected(semantic.p,f),...stats(semantic)},scene:{returned:found(scene.p,f),recordSelected:recordSelected(scene.p,f),...stats(scene)},compiled:{blocked:final.blocked,delivered,expansion:final.budget.memoryBudget?.expansion??null}});
+ }
+ const tested=cases.filter(c=>!c.skipped),eligible=tested.filter(c=>!c.baselinePresent&&c.controlHits===0&&c.direct.returned&&c.lexicalOverlap===0);
+ const measurements=[stats(baseline),...controls.map(stats),...tested.flatMap(c=>[c.direct,c.lexical,c.semantic,c.scene])];
+ const now=await narrative.snapshot(story);
+ console.log(JSON.stringify({benchmark:'Astral Resonance',revision:snap.revision,manifestRevision:manifest.revision,messages:rows.length,facts:state.facts.length,configuredBudget:state.budget,method:counter?.method??'compiler estimate',linguisticStatus:linguistics.status(),summary:{cases:cases.length,tested:tested.length,zeroOverlap:tested.filter(c=>c.lexicalOverlap===0).length,eligible:eligible.length,lexicalRecovered:eligible.filter(c=>c.lexical.returned).length,semanticRecovered:eligible.filter(c=>c.semantic.returned).length,semanticGain:eligible.filter(c=>c.semantic.returned&&!c.lexical.returned).length,sceneRecovered:eligible.filter(c=>c.scene.returned).length,baselinePresent:tested.filter(c=>c.baselinePresent).length,controlHits:tested.filter(c=>c.controlHits>0).length,directMisses:tested.filter(c=>!c.direct.returned).length},checks:{budget:measurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.compiled.delivered!==null&&c.compiled.delivered<=state.budget&&c.compiled.expansion===0),unblocked:measurements.every(x=>!x.blocked)&&tested.every(c=>!c.compiled.blocked),sourceCoverage:measurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0),inputUnchanged:hash({state,rows})===original,storyRevisionUnchanged:now.revision===snap.revision},baseline:stats(baseline),controls:controls.map(stats),cases,note:'Zero-overlap, absent baseline/control, direct-positive cases are the strict denominator. Lexical and semantic results are compared independently; this is not a model quality or NPC knowledge test.'},null,2));
+}finally{tokenizer.close();}
