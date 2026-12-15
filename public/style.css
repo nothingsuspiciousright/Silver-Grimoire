@@ -1932,3 +1932,12 @@ body[data-incognito="on"] .portrait-crop-preview{filter:grayscale(100%) blur(22p
 #panel .lore-tools>button:disabled{opacity:.4}
 #panel .chronicle-automation-switches{border-top:1px solid var(--line);padding-top:5px;display:grid;gap:3px}
 #panel .chronicle-automation-switches .panel-note{margin:0 0 3px}
+
+/* Memory Constellation copy actions */
+#memory-delivery .memory-copy-icon{display:inline-grid;place-items:center;flex:0 0 34px;width:34px;height:34px;min-width:34px;min-height:34px;padding:0;margin:0;border:0;background:transparent;box-shadow:none;color:var(--muted);cursor:pointer}
+#memory-delivery .memory-copy-icon svg{width:18px;height:18px;pointer-events:none}
+#memory-delivery .memory-copy-icon:is(:hover,:focus-visible,.is-copied){color:var(--accent)}
+#memory-delivery .memory-copy-heading{display:inline-flex;align-items:center;justify-content:space-between;gap:5px;width:calc(100% - 20px);vertical-align:middle}
+#memory-delivery .memory-copy-feedback{flex:none;margin:0;padding:0 12px;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+#memory-delivery .memory-copy-feedback:empty{display:none}
+#memory-delivery .memory-copy-fallback{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
