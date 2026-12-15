@@ -211,7 +211,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    else if(jobState?.job?.orphan||s.chronicleStatus?.state==='stale-draft'||s.chronicleStatus?.state==='stale')overview.textContent='Источники изменились. Требуется проверка архива.';
    else if(pendingRecovery.length)overview.textContent='✧ Astral Recovery · осталось '+pendingRecovery.length+' записей · продолжи восстановление по оригиналам.';
    else if(pending)overview.textContent=needsAuditConsent()?'✧ Следующий этап — аудит · ожидает разрешения · осталось '+pending+' записей. Запрос сейчас не выполняется.':'✧ Следующий этап — аудит · осталось '+pending+' записей памяти.';
-   else if(data.evidenceAutoPlan)overview.textContent='Том сохранён. Дополнительные факты ещё не извлечены.';
+   else if(data.evidenceAutoPlan){const p=data.evidenceAutoPlan,ranges=(data.evidencePlans??[p]).filter(x=>x.volume===p.volume&&x.kind===p.kind&&x.from>=p.from&&x.to-p.from<200),count=ranges.reduce((n,x)=>n+x.to-x.from+1,0);overview.textContent=p.manualOnly?'Том сохранён. Извлечение уже выполнялось · '+count+' сообщ. требуют проверки источников. Принятые факты сохранены.':'Том сохранён. Дополнительные факты ещё не извлечены.';}
    else if(jobState?.job?.status==='interrupted')overview.textContent='Запрос прерван · сохранено '+(jobState.job.text?.length??0).toLocaleString('ru-RU')+' символов.';
    else if(s.draft||jobState?.job)overview.textContent=jobState?.job?.kind==='epoch'?'Есть подготовленная эпоха. Сжатие ещё не завершено.':'Есть подготовленный том. Сжатие ещё не завершено.';
    else if(s.chronicleStatus?.state==='error'||s.chronicleStatus?.state==='limit')overview.textContent='Память сохранена. Подготовка нового тома остановлена.';
@@ -695,7 +695,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    }
    const remainingExtraction=data.evidencePlans?.[0]??data.evidenceAutoPlan;
    if(remainingExtraction&&extractButton&&!reviewButton&&!pendingRecovery.length&&!remoteStatus?.busy&&!jobState?.error&&s.mode==='chronicle'&&!s.memoryPaused){
-    const ranges=(data.evidencePlans??[remainingExtraction]).filter(p=>p.volume===remainingExtraction.volume&&p.kind===remainingExtraction.kind&&p.from>=remainingExtraction.from&&p.to-remainingExtraction.from<200);const count=ranges.reduce((n,p)=>n+p.to-p.from+1,0);proxy('✦ Продолжить извлечение · '+count+' сообщ.',extractButton,{persistent:true});
+    const ranges=(data.evidencePlans??[remainingExtraction]).filter(p=>p.volume===remainingExtraction.volume&&p.kind===remainingExtraction.kind&&p.from>=remainingExtraction.from&&p.to-remainingExtraction.from<200);const count=ranges.reduce((n,p)=>n+p.to-p.from+1,0);proxy((remainingExtraction.manualOnly?'✦ Повторить проверку источников · ':'✦ Продолжить извлечение · ')+count+' сообщ.',extractButton,{persistent:true});
    }
    if(quarantineReview){const b=button(dashboardActions,'✦ Разобрать карантин · '+s.evidenceQuarantine.length,()=>{if(busy||remoteStatus?.busy)return;for(let d=quarantineReview;d;d=d.parentElement?.closest('details'))d.open=true;quarantineReview.scrollIntoView({block:'start',behavior:'smooth'})});b.dataset.memoryCheckpoint='true';}
    stopButton(dashboardActions,'Остановить запрос');
