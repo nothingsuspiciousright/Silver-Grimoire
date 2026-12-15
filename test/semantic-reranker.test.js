@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {rerankDense} from '../lib/semantic-reranker.js';
+import {rerankDense,rerankIntuition} from '../lib/semantic-reranker.js';
 import {denseHit} from '../lib/semantic-resonance.js';
 const sha=s=>createHash('sha256').update(s).digest('hex');
 test('Cross encoder can recover a lower E5 candidate and accepts negative raw logits',async()=>{
@@ -24,4 +24,30 @@ test('Cross encoder abstains on flat logits and excludes changed records',async(
  const result=await rerankDense({query:'cue',ranked,hits:[]},records,{rerank:async(q,docs)=>{assert.deepEqual(docs,['valid','valid other']);return [-10,-10]}});
  assert.equal(result.crossEvaluated,2);assert.equal(result.hits.length,0);
  await assert.rejects(rerankDense({query:'cue',ranked,hits:[]},records,{rerank:async()=>[NaN,0]}),/Invalid reranker scores/);
+});
+
+function intuitionFixture(){
+ const records=new Map(Array.from({length:32},(_,i)=>['r'+i,{text:'record '+i}]));
+ const ranked=[...records].map(([id,f],i)=>({id,digest:sha(f.text),similarity:i===0?.88:i===1?.86:.74-i*.001}));
+ return {records,result:{query:'current cue',ranked,hits:ranked.slice(0,2).map((h,i)=>({...h,rank:i+1,score:9-i*.7}))}};
+}
+test('Intuition stops on strong E5/BGE agreement and preserves the second high-contrast E5 hit',async()=>{
+ const {records,result}=intuitionFixture(),calls=[];
+ const out=await rerankIntuition(result,records,{rerank:async(q,docs)=>{calls.push(...docs);return docs.map(d=>d==='record 0'?-2:-11)}});
+ assert.equal(out.intuition.stage,'narrow');assert.equal(calls.length,8);
+ assert.equal(out.hits[0].id,'r0');assert(out.hits.some(h=>h.id==='r1'));
+ assert.deepEqual(out.intuition.preserved,['r1']);
+ assert.equal(denseHit({dense:out},result.query,'r1','record 1').view,'fact');
+});
+test('Intuition widens when engines disagree, does not repeat evaluations, and keeps both E5 reserves',async()=>{
+ const {records,result}=intuitionFixture(),calls=[];
+ const out=await rerankIntuition(result,records,{rerank:async(q,docs)=>{calls.push(...docs);return docs.map(d=>{const i=Number(d.split(' ')[1]);return i>=12&&i<20?-2:-12})}});
+ assert.equal(out.intuition.stage,'wide');assert.equal(calls.length,24);assert.equal(new Set(calls).size,24);
+ assert.equal(out.hits.length,8);assert(out.hits.some(h=>h.id==='r0'));assert(out.hits.some(h=>h.id==='r1'));assert.deepEqual(out.intuition.preserved,['r0','r1']);
+ assert(out.hits.some(h=>h.id==='r12'));
+});
+test('Intuition cannot preserve a stale document or force a flat weak E5 admission',async()=>{
+ const {records,result}=intuitionFixture();records.get('r0').text='changed';result.hits=result.hits.slice(0,1);
+ const out=await rerankIntuition(result,records,{rerank:async(q,docs)=>docs.map(()=>-10)});
+ assert.equal(out.hits.length,0);
 });
