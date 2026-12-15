@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {normalizeEmbedding,rankDense,denseHit,prepareDense,prepareDenseHarmony,contrastDense,buildDenseIndex} from '../lib/semantic-resonance.js';
+import {normalizeEmbedding,rankDense,denseHit,prepareDense,prepareDenseHarmony,contrastDense,buildDenseIndex,prepareDenseMapping,fuseEvidenceViews} from '../lib/semantic-resonance.js';
 import {recallRank} from '../lib/stable-memory.js';
 import {sceneRankHistory} from '../lib/astral-relevance.js';
 import {balanceLivingMemory} from '../lib/eternal-memory.js';
@@ -65,4 +65,32 @@ test('Precision abstains on flat semantic neighborhoods without losing ranking d
  const flat=contrastDense(result);assert.equal(flat.hits.length,0);assert.equal(flat.abstained,true);assert.deepEqual(flat.ranked,result.ranked);
  const separated={...result,ranked:result.ranked.map((r,i)=>i===0?{...r,similarity:.86}:r)};
  const precise=contrastDense(separated);assert.deepEqual(precise.hits.map(x=>x.id),['r0']);assert(precise.hits[0].contrast>.012);
+});
+
+test('Mapping admits a verified original quote even without fact-vector similarity',async()=>{
+ const quote='A chill ran through her at the sound of the distant bell.';
+ const text='The visitor associated the arrival with apprehension.';
+ const row={mes:'<ru>'+quote+'</ru><en>unverified recap</en>',is_user:false,_memoryRef:{id:'r',hash:'h'}};
+ const f={id:'f',kind:'genesis',scope:'current',category:'event',text,quote,source:row._memoryRef};
+ const state={facts:[f,{...f,id:'stale',source:{id:'r',hash:'changed'}},{...f,id:'recap',quote:'unverified recap'}]};
+ const before=JSON.stringify({state,row}),seen=[];
+ const embed=async inputs=>inputs.map(s=>{seen.push(s);return s==='passage: '+text?vector(0,1):vector(1)});
+ const docs=await buildDenseIndex(state,[row],{includeSources:true,embed});
+ assert.equal(docs.length,2);assert.equal(docs[0].sourceVectors.length,1);assert.equal(docs[1].sourceVectors.length,0);
+ assert(!seen.some(s=>s.includes('unverified recap')));
+ const q='A fearful reaction to a noise',res=await prepareDenseMapping(q,docs.filter(d=>d.id==='f'),{embed});
+ assert.equal(res.hits[0].view,'source');
+ assert.equal(res.hits[0].id,'f');
+ assert.equal(denseHit({dense:res},q,'f',text).view,'source');
+ assert.equal(denseHit({dense:res},q,'f',quote),null);
+ assert.equal(JSON.stringify({state,row}),before);
+});
+test('Mapping preserves fact admissions and caps extra source-only matches',()=>{
+ const facts={query:'cue',hits:[{id:'a',rank:1,score:9,similarity:.9}],ranked:[]};
+ const sources={ranked:['b','c','d','e','a'].map((id,i)=>({id,similarity:.9-i*.005}))};
+ const res=fuseEvidenceViews(facts,sources);
+ assert.deepEqual(res.hits.map(h=>h.id),['a','b','c','d']);
+ assert.equal(res.hits[0].view,'both');
+ assert.equal(res.sourceOnlyAdded,3);
+ assert.equal(facts.hits[0].view,undefined);
 });
