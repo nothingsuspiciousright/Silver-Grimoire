@@ -476,7 +476,7 @@ export function openMessageItemization(row,story=null){
    }
   }
   const q=new URLSearchParams({story:story.id,revision:String(story.revision),message,variant:String(row.chosen??0)});
-  fetch('/api/memory-delivery?'+q,{headers:{'X-Starlight-Import':'1'},signal:controller.signal}).then(async r=>r.ok?await r.json():null).then(v=>paint(v?.delivery??null)).catch(()=>paint(null));
+  fetch('/api/memory-delivery?'+q,{headers:{'X-Starlight-Import':'1'},signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}).then(v=>paint(v?.delivery??null)).catch(e=>{if(controller.signal.aborted||!dialog.open||!dialog.isConnected)return;note.textContent='Не удалось прочитать исторический снимок ('+e.message+'). Это не означает, что он отсутствует. Закрой окно и попробуй снова.'});
  }
 
 // Read-only historical selection diagnostics, not a claim of model attention.
