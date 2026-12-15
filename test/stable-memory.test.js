@@ -70,3 +70,37 @@ test('full clone preserves disabled or stale reviewed memory without inheriting 
  const clone=inheritStableMemory(s,rows.map(r=>r._memoryRef),{clone:true});
  assert.deepEqual(clone.volumes,s.volumes);assert.deepEqual(clone.facts,s.facts);assert.deepEqual(clone.summary,s.summary);assert.deepEqual(clone.summaryVersions,s.summaryVersions);assert.equal(clone.mode,'off');assert.equal(clone.draft,null);assert.equal(clone.candidates.length,0);assert.equal(clone.questions.length,0);assert.equal(clone.evidenceChecks.length,0);clone.facts[0].text='Independent';assert.notEqual(clone.facts[0].text,s.facts[0].text);
 });
+
+test('dated numbered Chronicle events cool only under pressure and preserve exact recall context',async()=>{
+ const {livingVolumeProjection,archiveProjection,epochSnapshot}=await import('../lib/stable-memory.js');
+ const event='- **E2 (Ordinary event)** [m2]: A silver telescope stood on the desk. '+('An ordinary astronomical observation. '.repeat(25));
+ const protectedLine='- **E3 (Promise)** [m3]: Ada promised to return the book.';
+ const text=['# Narrative Chronicle','### Monday, September 8, 1890','- **E1 (Start)** [m1]: The class began.',event,protectedLine,'- **E4 (End)** [m4]: The class ended.','','# Hidden Knowledge','Ada knows the secret.'].join('\n');
+ const p=livingVolumeProjection({text},0,4);
+ assert(p);assert.deepEqual(p.deferred.map(x=>x.text),[event]);
+ assert.equal(p.deferred[0].date,'### Monday, September 8, 1890');
+ assert.equal(text.slice(...p.deferred[0].offset),event);
+ assert(p.body.includes(protectedLine));assert(p.body.includes('Ada knows the secret.'));
+ const v={id:'v',title:'Volume',from:1,to:4,text,source:[0,1,2,3].map(ref)};
+ const s={...emptyMemory(),mode:'chronicle',budget:16000,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},volumes:[v]};
+ const accepted=[{v,start:0,end:4}];
+ const warm=archiveProjection(s,accepted,'silver telescope',[],null,[],x=>x.length,null,{balance:true});
+ assert(warm.blocks[0].content.includes(event));
+ const cold=archiveProjection(s,accepted,'silver telescope',[],null,[],x=>x.length,null,{balance:true,archiveTarget:100});
+ assert.equal(cold.diag.living.coldFullVolumes,1);
+ assert(!cold.blocks[0].content.includes(event));
+ assert(cold.blocks[0].content.includes(protectedLine));assert(cold.blocks[0].content.includes('Ada knows the secret.'));
+ assert(cold.optional.some(b=>b.content.includes('### Monday, September 8, 1890\n'+event)));
+ assert.equal(v.text,text);
+ // The newest approved epoch is also eligible under actual pressure.
+ const first={...v,id:'a',title:'A',from:1,to:2,source:v.source.slice(0,2),text:'A long ordinary history. '.repeat(200)};
+ const second={...v,id:'b',title:'B',from:3,to:4,source:v.source.slice(2),text:'Another ordinary history. '.repeat(200)};
+ const e={id:'e',title:'Epoch',volumes:['a','b']};
+ const es={...s,volumes:[first,second],epochs:[e],epochConfig:{enabled:true,target:40}};
+ e.distillation={text,signature:epochSnapshot(es,'e').signature,approvedAt:'2026-01-01'};
+ const ea=[{v:first,start:0,end:2},{v:second,start:2,end:4}];
+ const ep=archiveProjection(es,ea,'silver telescope',[],null,[],x=>x.length,null,{balance:true,archiveTarget:100});
+ assert.equal(ep.diag.living.coldEpochs,1);
+ assert(ep.blocks[0].content.includes('Ada knows the secret.'));
+ assert(ep.optional.some(b=>b.source.startsWith('memory:recall:epoch:e:')&&b.content.includes(event)));
+});
