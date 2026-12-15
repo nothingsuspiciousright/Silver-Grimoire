@@ -2,7 +2,7 @@ import {previewSwipeMagic} from './narrative-magic.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
 import {selectedConnection,narrativeConnection,consoleTraceEnabled,setConsoleTrace} from './connections.js';
-import {contextSavings,contextLayerTotals,appliedArchiveLabel} from './context-meter-core.js';
+import {contextSavings,contextLayerTotals,appliedArchiveLabel,orbitTokenLayers,memoryHandLabel} from './context-meter-core.js';
 // Local diagnostics, no background polling or inference.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
@@ -31,7 +31,8 @@ function paintCounter(){
 
   if(tok?.status==='local-text'){
    heading.firstChild.textContent='Контекст';
-   for(const [name,n] of [['Пресет / лор',tok.layers.instructions],['История',tok.layers.history],['Память',tok.layers.memory],['Черновик',tok.layers.draft]]){
+   const t=orbitTokenLayers(tok,b);
+   for(const [name,n] of [['Пресет / лор',t.instructions],['История',t.history],['Память',t.memory],...(t.summary?[['Summary · отдельно',t.summary]]:[]),['Черновик',t.draft]]){
     const row=el('span','orbit-context-line');row.append(el('span','',name),el('span','orbit-context-value',(tok.approximate?'≈ ':'')+fmt(n)+' t'));extra.push(row)
    }
    const overhead=b?.tokenizerStatus==='local'?b.estimated-tok.textTokens:null;
@@ -41,9 +42,10 @@ function paintCounter(){
    const totals=contextLayerTotals(b?.layers);if(totals){for(const [name,n] of [['Пресет / лор',totals.instructions],['История',totals.history],['Память',totals.memory],['Черновик',totals.draft]]){const row=el('span','orbit-context-line');row.append(el('span','',name),el('span','orbit-context-value','≈ '+fmt(n)+' t'));extra.push(row)}}
    if(tok)extra.push(el('span','orbit-context-state',tok.status==='unsupported'?'Модель не поддерживается локальным пакетом':'Токенизатор недоступен · npm run tokenizer:install'));
   }
-  const archiveLabel=local?.blocked?null:appliedArchiveLabel(b?.archiveApplied);
-  if(archiveLabel){const memoryRow=extra.find(row=>row.firstChild?.textContent==='Память');if(memoryRow){const detail=el('span','orbit-context-state orbit-archive-applied',archiveLabel);detail.title=(local?'В текущем локально собранном контексте':'В сборке последнего запроса')+' · самостоятельные тома и эпохи, без повторного подсчёта томов внутри эпох и извлечённых фрагментов';extra.splice(extra.indexOf(memoryRow)+1,0,detail)}}
-  if(b?.memoryBudget){const m=b.memoryBudget;for(const [name,n] of [['Память · базовый бюджет',m.configured],['Расширение обязательной памяти',m.expansion]]){const row=el('span','orbit-context-line');row.append(el('span','',name),el('span','orbit-context-value',(name.startsWith('Расширение')&&n>0?'+':'')+fmt(n)+' t'));extra.push(row)}}
+  const handLabel=memoryHandLabel(b?.memoryHand);
+  const archiveLabel=local?.blocked?null:handLabel??appliedArchiveLabel(b?.archiveApplied);
+  if(archiveLabel){const memoryRow=extra.find(row=>row.firstChild?.textContent==='Память');if(memoryRow){const detail=el('span','orbit-context-state orbit-archive-applied',archiveLabel);detail.title=handLabel?'В контексте — отобранные карточки. Остальные сохранены в архиве.':(local?'В текущем локально собранном контексте':'В сборке последнего запроса')+' · самостоятельные тома и эпохи, без повторного подсчёта томов внутри эпох и извлечённых фрагментов';extra.splice(extra.indexOf(memoryRow)+1,0,detail)}}
+  if(b?.memoryBudget){const m=b.memoryBudget;for(const [name,n] of [['Память · базовый бюджет',m.configured],...(Number.isFinite(m.delivered)?[['Занято бюджета памяти',m.delivered]]:[]),['Расширение обязательной памяти',m.expansion]]){const row=el('span','orbit-context-line');row.append(el('span','',name),el('span','orbit-context-value',(name.startsWith('Расширение')&&n>0?'+':'')+fmt(n)+' t'));extra.push(row)}}
   if(b?.memoryPressure){const p=b.memoryPressure,row=el('span','orbit-context-line');row.append(el('span','','Память · доступно'),el('span','orbit-context-value',fmt(p.target)+' / '+fmt(p.configured)+' t'));extra.push(row);if(p.overflow)extra.push(el('span','orbit-context-state','Защищённая память не помещается · '+fmt(p.overflow)+' t'))}
   const state=el('span','orbit-context-state',orbitState||(b?.tokenizerStatus==='fallback'?'Запасной UTF-8 расчёт':label));
   const count=el('span','orbit-context-line');count.append(el('span','','Сообщений'),el('span','orbit-context-value',Number.isSafeInteger(current.messages)&&current.messages>=0?fmt(current.messages):'—'));count.title='Все сохранённые сообщения текущей ветки, включая архивированные; альтернативные свайпы не считаются отдельными сообщениями';
@@ -83,7 +85,7 @@ function budgetCard(host,b,s,title,{savingsOnly=false,collapsed=false,preset=nul
  if(preset)line(card,'Пресет',preset.name??'Не записано');
  if(!savingsOnly){line(card,'Контекст (оценка)','≈ '+fmt(b.estimated)+' / '+fmt(b.context));line(card,'Резерв ответа',fmt(b.output));if(b.safety)line(card,'Запас токенизации',fmt(b.safety));line(card,'Метод подсчёта',b.method??'—');line(card,'Доступно для входа',fmt(b.available));line(card,'История · вошло / исключено',fmt(b.kept)+' / '+fmt(b.dropped));
  if(b.layers){for(const [k,label] of Object.entries({archive:'Chronicle · архив',verified:'Genesis / Anima · подтверждённая память',summary:'Summary · отдельный блок',worldPulse:'World Pulse · состояние мира',recall:'Deep Archive · дополнительный поиск',history:'Обычная история',fallback:'Восстановленные оригиналы',draft:'Текущий ввод',other:'Пресет, лор и прочее'}))line(card,label,'≈ '+fmt(b.layers[k]));if(b.summaryDelivery==='macro')line(card,'Summary','Внутри блока пресета · учтено в прочем');if(b.summaryDelivery==='not-injected')line(card,'Summary','Не включён в запрос · None без макроса')}if(b.chronicleReserve){line(card,'Chronicle · резерв истории',b.chronicleReserve.percent+'% · ≈ '+fmt(b.chronicleReserve.target));line(card,'Защищённая история / доступно','≈ '+fmt(b.chronicleReserve.required)+' / '+fmt(b.chronicleReserve.available))}
- if(b.memoryBudget){const m=b.memoryBudget;line(card,'Память · базовый бюджет',fmt(m.configured)+' t');line(card,'Память · эффективный бюджет',fmt(m.effective)+' t');line(card,'Расширение обязательной памяти','+'+fmt(m.expansion)+' t');}
+ if(b.memoryBudget){const m=b.memoryBudget;if(Number.isFinite(m.delivered))line(card,'Занято бюджета памяти',fmt(m.delivered)+' t');if(memoryHandLabel(b.memoryHand)){line(card,'Карточки архива · вошло / всего',fmt(b.memoryHand.archiveSelected)+' / '+fmt(b.memoryHand.archiveCandidates));line(card,'Независимые защищённые · вошло / всего',fmt(b.memoryHand.protectedSelected)+' / '+fmt(b.memoryHand.protectedCandidates));line(card,'Архивировано сообщений',fmt(b.memoryHand.covered));}line(card,'Память · базовый бюджет',fmt(m.configured)+' t');line(card,'Память · эффективный бюджет',fmt(m.effective)+' t');line(card,'Расширение обязательной памяти','+'+fmt(m.expansion)+' t');}
  if(b.memoryPressure){const p=b.memoryPressure;line(card,'Living Memory · доступно / настроено',fmt(p.target)+' / '+fmt(p.configured));if(p.overflow)line(card,'Защищённая память · превышение',fmt(p.overflow));}
  }
  if(s?.summary)line(card,'Summary · память (оценка)','≈ '+fmt(s.summary.tokens)+' · '+s.summary.position);
