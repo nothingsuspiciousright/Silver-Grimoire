@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {normalizeEmbedding,rankDense,denseHit,prepareDense,prepareDenseHarmony,buildDenseIndex} from '../lib/semantic-resonance.js';
+import {normalizeEmbedding,rankDense,denseHit,prepareDense,prepareDenseHarmony,contrastDense,buildDenseIndex} from '../lib/semantic-resonance.js';
 import {recallRank} from '../lib/stable-memory.js';
 import {sceneRankHistory} from '../lib/astral-relevance.js';
 import {balanceLivingMemory} from '../lib/eternal-memory.js';
@@ -58,4 +58,11 @@ test('Harmony first opportunity is bounded and never displaces mandatory text',(
  const full=balanceLivingMemory({...opts,protectedLines:['m'.repeat(110)]});
  assert.deepEqual(full.diagnostics.denseForegroundSelected,[]);
  assert.equal(full.diagnostics.protectedOverflow,10);
+});
+
+test('Precision abstains on flat semantic neighborhoods without losing ranking diagnostics',()=>{
+ const result={query:'cue',ranked:Array.from({length:40},(_,i)=>({id:'r'+i,digest:'x',similarity:.8-i*.0001}))};
+ const flat=contrastDense(result);assert.equal(flat.hits.length,0);assert.equal(flat.abstained,true);assert.deepEqual(flat.ranked,result.ranked);
+ const separated={...result,ranked:result.ranked.map((r,i)=>i===0?{...r,similarity:.86}:r)};
+ const precise=contrastDense(separated);assert.deepEqual(precise.hits.map(x=>x.id),['r0']);assert(precise.hits[0].contrast>.012);
 });
