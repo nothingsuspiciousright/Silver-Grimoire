@@ -1,5 +1,6 @@
 // Persistent parent for graceful server restart; works on Windows and Termux.
 import {spawn} from 'node:child_process';
+import {startAwakeningModels} from '../lib/awakening-models.js';
 import {fileURLToPath} from 'node:url';
 import {registerUpdaterSession} from '../lib/updater.js';
 import {ensureRuntimeDependencies} from '../lib/runtime-dependencies.js';
@@ -11,7 +12,9 @@ if(flags.length)console.log('✧ V8 Compatibility Guard · WASM code GC disabled
 try{session=await registerUpdaterSession(cwd)}catch(e){console.error('Starlight launcher:',e.public?e.message:'Could not register launcher');process.exit(1)}
 const stop=signal=>{stopping=true;dependencyAbort.abort();try{child?.kill(signal)}catch{}};
 process.on('SIGINT',()=>stop('SIGINT'));process.on('SIGTERM',()=>stop('SIGTERM'));
+let awakeningModels;
 try{
+ awakeningModels=await startAwakeningModels({signal:dependencyAbort.signal});
  while(!stopping){
   try{await ensureRuntimeDependencies(cwd,{signal:dependencyAbort.signal})}catch{console.warn('✧ Runtime dependency check failed; portable fallback remains available.')}
   if(stopping)break;
@@ -38,4 +41,4 @@ try{
   }
   process.exitCode=result.code??1;break;
  }
-}finally{await session?.close()}
+}finally{awakeningModels?.stop();await session?.close()}
