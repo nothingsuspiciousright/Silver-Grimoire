@@ -178,3 +178,21 @@ test('forward timeskip retains explicit final header date and finds participants
  const flash=buildAstralFocus([...rows.slice(0,-1),row('flash',rows.at(-1).mes.replace('TIMESKIP','FLASHBACK'))],'',{facts:[],entities});
  assert.equal(flash.calendar.day,null);
 });
+
+test('delegated send and regeneration preserve tomorrow’s prospective search cues without Awakening',()=>{
+ const rows=[
+  row('a','The flying inspection was scheduled for September 7.'),
+  row('now','<mobile_header location="Dormitory" date="1890-09-06"/><ru>The student went to sleep.</ru>')
+ ];
+ const f=fact('inspection','a','The flying inspection was scheduled','The flying inspection is scheduled for September 7.',{kind:'anima',category:'obligation',slot:'obligation:flying_inspection',due:'1890-09-07'});
+ const memory={facts:[f],entities:[],stableConfig:{awakening:false}};
+ const send=buildAstralFocus(rows,'.',memory);
+ const swipe=buildAstralFocus([...rows,row('dot','.',{is_user:true})],'',memory);
+ assert.equal(send.diagnostics.prospectiveHints,1);
+ assert.equal(swipe.diagnostics.prospectiveHints,1);
+ assert.equal(swipe.denseCues.background[0],send.denseCues.background[0]);
+ assert.match(swipe.denseCues.background[0],/flying inspection/);
+ assert.equal(buildAstralFocus(rows,'',memory).diagnostics.prospectiveHints,0);
+ assert.equal(buildAstralFocus([...rows,row('dot','.',{is_user:true})],'Stay here.',memory).diagnostics.prospectiveHints,0);
+ assert.equal(buildAstralFocus([...rows,row('dot','.',{is_user:true}),row('next','<mobile_header location="Dormitory" date="1890-09-06"/><ru>The student woke up.</ru>')],'',memory).diagnostics.prospectiveHints,0);
+});
