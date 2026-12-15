@@ -19,6 +19,7 @@ import {lexicalTerms,lexicalForms} from '../lib/linguistic-precision.js';
 import {buildDenseIndex,prepareDense,prepareDenseHarmony,contrastDense,prepareDenseMapping} from '../lib/semantic-resonance.js';
 import {createPassageCache,localModelKey} from '../lib/semantic-cache.js';
 import {rerankDense} from '../lib/semantic-reranker.js';
+import {createRerankerCache,localRerankerKey} from '../lib/reranker-cache.js';
 
 const args=process.argv.slice(2),arg=k=>args.find(s=>s.startsWith('--'+k+'='))?.slice(k.length+3);
 if(!arg('cases'))throw Error('Use --cases=/path/to/astral-resonance-cases.json');
@@ -43,7 +44,9 @@ try{
  let counter=null;
  if(arg('model')){const engine=await tokenizer.prepare(arg('model'));if(!engine)throw Error('Requested local tokenizer unavailable');counter={name:engine.name,estimate:s=>engine.count(s)+6,method:engine.name+' + 6 per block'};}
  const measure=counter?.estimate??estimate;
- const cognitionEnabled=args.includes('--cognition'),mappingEnabled=args.includes('--mapping'),precisionEnabled=args.includes('--precision'),denseEnabled=args.includes('--dense')||precisionEnabled||mappingEnabled||cognitionEnabled;
+ const accelerationEnabled=args.includes('--acceleration'),shortlist=Number(arg('shortlist')??(accelerationEnabled?12:48));
+ if(!Number.isInteger(shortlist)||shortlist<2||shortlist>48)throw Error('Shortlist must be an integer from 2 to 48');
+ const cognitionEnabled=args.includes('--cognition')||accelerationEnabled,mappingEnabled=args.includes('--mapping'),precisionEnabled=args.includes('--precision'),denseEnabled=args.includes('--dense')||precisionEnabled||mappingEnabled||cognitionEnabled;
  let cache=null,cacheState='disabled';
  if(denseEnabled&&!args.includes('--no-cache')){
   try{cache=await createPassageCache({file:join(homedir(),'.cache','starlight-resonance',story+'.json'),modelKey:await localModelKey()});cacheState='enabled';}catch{cacheState='model-identity-unavailable';}
@@ -52,6 +55,8 @@ try{
  const denseIndex=denseEnabled?await buildDenseIndex(state,rows,{includeSources:mappingEnabled||cognitionEnabled,...(cache?{embed:cache.embed}:{}),onProgress:(done,total)=>{if(done===total||done%40===0)console.error('E5 index '+done+'/'+total)}}):null;
  if(cache)try{await cache.flush();}catch{cacheState='write-unavailable';}
  const cacheReport={state:cacheState,...(cache?{passages:cache.stats()}:{}),indexMs:Math.round(performance.now()-indexStart)};
+ let crossCache=null,crossCacheState='disabled';
+ if(cognitionEnabled&&!args.includes('--no-cache'))try{crossCache=await createRerankerCache({file:join(homedir(),'.cache','starlight-resonance',story+'-rerank.json'),modelKey:await localRerankerKey()});crossCacheState='enabled';}catch{crossCacheState='model-identity-unavailable';}
  const denseCache=new Map(),rankCache=new Map(),mappingCache=new Map(),cognitionCache=new Map();
  let crossMs=0,crossPairs=0,crossQueries=0;
  const rawPrepare=async(q,index,options)=>{if(!rankCache.has(q))rankCache.set(q,await prepareDense(q,index,options));return rankCache.get(q);};
@@ -60,9 +65,10 @@ try{
  const cognitionPrepare=async(q,index,options)=>{
   if(!cognitionCache.has(q)){
    const raw=await rawPrepare(q,index,options),t=performance.now();
-   const result=await rerankDense(raw,byId);
+   const result=await rerankDense(raw,byId,{limit:shortlist,...(crossCache?{rerank:crossCache.rerank}:{})});
    crossMs+=performance.now()-t;crossPairs+=result.crossEvaluated;crossQueries++;
    cognitionCache.set(q,result);
+   if(crossCache)try{await crossCache.flush();}catch{crossCacheState='write-unavailable';}
    console.error('BGE query '+crossQueries+' · '+result.crossEvaluated+' pairs');
   }
   return cognitionCache.get(q);
@@ -78,7 +84,7 @@ try{
    if(!denseCache.has(key))denseCache.set(key,focus?await prepareDenseHarmony(query,denseIndex,{...cues,prepare}):await prepare(query,denseIndex));
    denseResult=denseCache.get(key);linguistic={...linguistic,dense:denseResult};
   }
-  const p=projectMemory(state,rows,'',query,linguistic,measure,null,{adaptiveMandatoryBudget:true,...(focus?{continuity:focus.continuity,sceneText:focus.sceneText,calendar:focus.calendar}:{})});
+  const p=projectMemory(state,rows,'',query,linguistic,measure,null,{adaptiveMandatoryBudget:true,...(focus?{continuity:focus.continuity,sceneText:focus.sceneText,contextualCues:[focus.denseCues.primary,...focus.denseCues.background],calendar:focus.calendar}:{})});
   return {p,query,ms:Math.round(performance.now()-t),linguistic,denseResult};
  };
  const stats=r=>({ms:r.ms,tokens:r.p.tokens+r.p.optional.reduce((n,b)=>n+measure(b.content),0),blocked:r.p.blocked,expanded:r.p.budgetAllocation?.expanded===true,covered:r.p.covered.length,archiveIssues:r.p.archiveIssues.length,anchors:r.linguistic?.anchors?.length??0});
@@ -153,5 +159,5 @@ try{
  const cognitionMeasurements=cognitionEnabled?[stats(cognitionBaseline),...cognitionControls.map(stats),...cognitionSceneControls.map(stats),...cognitionSceneWithout.map(stats),...tested.flatMap(c=>[c.cognition.hybrid,c.cognition.scene,c.cognition.withoutForeground])]:[];
  const cognitionSummary=cognitionEnabled?{allCases:eligible.length,candidateCoverage:eligible.filter(c=>c.cognition.crossRank!==null).length,crossTop1:eligible.filter(c=>c.cognition.crossRank===1).length,crossTop5:eligible.filter(c=>c.cognition.crossRank!==null&&c.cognition.crossRank<=5).length,crossAdmitted:eligible.filter(c=>c.cognition.crossAdmitted).length,hybridRecovered:eligible.filter(c=>c.cognition.hybrid.returned).length,sceneRecovered:eligible.filter(c=>c.cognition.scene.returned).length,sceneStrictRecovered:eligible.filter(c=>c.cognition.scene.returned&&!c.cognition.baselinePresent&&c.cognition.sceneControlHits===0).length,sceneGainsOverHarmony:eligible.filter(c=>c.cognition.scene.returned&&!c.dense.scene.returned).length,sceneLossesOverHarmony:eligible.filter(c=>!c.cognition.scene.returned&&c.dense.scene.returned).length,foregroundGains:eligible.filter(c=>c.cognition.scene.returned&&!c.cognition.withoutForeground.returned).length,foregroundControlHits:eligible.filter(c=>c.cognition.foregroundControlHits>0).length,sceneControlHits:eligible.filter(c=>c.cognition.sceneControlHits>0).length,controlHits:eligible.filter(c=>c.cognition.controlHits>0).length,crossQueries,crossPairs,crossMs:Math.round(crossMs),msPerPair:crossPairs?Math.round(crossMs/crossPairs):null,budget:cognitionMeasurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.cognition.compiled.delivered!==null&&c.cognition.compiled.delivered<=state.budget&&c.cognition.compiled.expansion===0),unblocked:cognitionMeasurements.every(x=>!x.blocked)&&tested.every(c=>!c.cognition.compiled.blocked),sourceCoverage:cognitionMeasurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0)}:null;
  const now=await narrative.snapshot(story);
- console.log(JSON.stringify({benchmark:'Astral Resonance',...(denseSummary?{denseSummary,cache:cacheReport}:{}),...(precisionSummary?{precisionSummary}:{}),...(mappingSummary?{mappingSummary}:{}),...(cognitionSummary?{cognitionSummary}:{}),revision:snap.revision,manifestRevision:manifest.revision,messages:rows.length,facts:state.facts.length,configuredBudget:state.budget,method:counter?.method??'compiler estimate',linguisticStatus:linguistics.status(),summary:{cases:cases.length,tested:tested.length,zeroOverlap:tested.filter(c=>c.lexicalOverlap===0).length,eligible:eligible.length,lexicalRecovered:eligible.filter(c=>c.lexical.returned).length,semanticRecovered:eligible.filter(c=>c.semantic.returned).length,semanticGain:eligible.filter(c=>c.semantic.returned&&!c.lexical.returned).length,sceneRecovered:eligible.filter(c=>c.scene.returned).length,baselinePresent:tested.filter(c=>c.baselinePresent).length,controlHits:tested.filter(c=>c.controlHits>0).length,directMisses:tested.filter(c=>!c.direct.returned).length},checks:{budget:measurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.compiled.delivered!==null&&c.compiled.delivered<=state.budget&&c.compiled.expansion===0),unblocked:measurements.every(x=>!x.blocked)&&tested.every(c=>!c.compiled.blocked),sourceCoverage:measurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0),inputUnchanged:hash({state,rows})===original,storyRevisionUnchanged:now.revision===snap.revision},baseline:stats(baseline),controls:controls.map(stats),cases,note:'Zero-overlap, absent baseline/control, direct-positive cases are the strict denominator. Lexical and semantic results are compared independently; this is not a model quality or NPC knowledge test.'},null,2));
+ console.log(JSON.stringify({benchmark:'Astral Resonance',...(denseSummary?{denseSummary,cache:cacheReport}:{}),...(precisionSummary?{precisionSummary}:{}),...(mappingSummary?{mappingSummary}:{}),...(cognitionSummary?{cognitionSummary,acceleration:{shortlist,enabled:accelerationEnabled,cacheState:crossCacheState,...(crossCache?{pairCache:crossCache.stats()}:{}),actualPairs:crossCache?crossCache.stats().evaluated:crossPairs}}:{}),revision:snap.revision,manifestRevision:manifest.revision,messages:rows.length,facts:state.facts.length,configuredBudget:state.budget,method:counter?.method??'compiler estimate',linguisticStatus:linguistics.status(),summary:{cases:cases.length,tested:tested.length,zeroOverlap:tested.filter(c=>c.lexicalOverlap===0).length,eligible:eligible.length,lexicalRecovered:eligible.filter(c=>c.lexical.returned).length,semanticRecovered:eligible.filter(c=>c.semantic.returned).length,semanticGain:eligible.filter(c=>c.semantic.returned&&!c.lexical.returned).length,sceneRecovered:eligible.filter(c=>c.scene.returned).length,baselinePresent:tested.filter(c=>c.baselinePresent).length,controlHits:tested.filter(c=>c.controlHits>0).length,directMisses:tested.filter(c=>!c.direct.returned).length},checks:{budget:measurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.compiled.delivered!==null&&c.compiled.delivered<=state.budget&&c.compiled.expansion===0),unblocked:measurements.every(x=>!x.blocked)&&tested.every(c=>!c.compiled.blocked),sourceCoverage:measurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0),inputUnchanged:hash({state,rows})===original,storyRevisionUnchanged:now.revision===snap.revision},baseline:stats(baseline),controls:controls.map(stats),cases,note:'Zero-overlap, absent baseline/control, direct-positive cases are the strict denominator. Lexical and semantic results are compared independently; this is not a model quality or NPC knowledge test.'},null,2));
 }finally{tokenizer.close();}
