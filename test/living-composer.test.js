@@ -230,7 +230,7 @@ test('chronological insertion preserves exact old Composer output and budget und
  }
 });
 
-test('Foundation yields to truly protected memory before expanding the configured target',()=>{
+test('Foundation yields to protected memory and impossible core never expands the configured target',()=>{
  const measure=s=>s.length,rows=Array.from({length:4},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
  const fact=(i,text,extra={})=>({id:'f'+i,kind:'genesis',category:'world',scope:'current',text,quote:'Source '+i,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
  const secret=fact(0,'Private oath '+('exact secret '.repeat(120)),{category:'secret',hidden:true,knows:['Raven']});
@@ -246,7 +246,9 @@ test('Foundation yields to truly protected memory before expanding the configure
  const ample=projectMemory({...s,budget:20000},rows,'','charter',null,measure,null,options);
  assert(ample.evidence.foundation.selectedIds.includes(world.id));assert.equal(ample.evidence.foundation.pressureDeferred,0);
  const impossible=projectMemory({...s,budget:256},rows,'','charter',null,measure,null,options);
- assert(impossible.budgetAllocation.expanded);assert(impossible.blocks.some(b=>b.content.includes(secret.text)));assert.equal(impossible.evidence.foundation.selected,0);
+ assert.equal(impossible.budgetAllocation.expanded,false);assert.equal(impossible.budgetAllocation.effective,256);
+ assert(impossible.blocked);assert(impossible.notes.some(n=>n.includes('Лимит не расширен')));
+ assert.equal(impossible.evidence.foundation.selected,0);assert.deepEqual(s,before);
 });
 
 test('large stale state histories reconcile once per slot without changing the latest-state safety rules',async()=>{
