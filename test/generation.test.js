@@ -723,6 +723,10 @@ test('memory delivery is saved per generation variant and remains immutable afte
  const second=await n.readMemoryDelivery(story.id,message,after.revision,1);
  assert.ok(second?.entries.some(e=>e.text.includes('Historical anchor two.')&&e.confirmed));
  assert.ok(!second.entries.some(e=>e.text.includes('Historical anchor one.')));
+ const branch=await n.mutate(story.id,{revision:after.revision,op:'branch',message,title:'Historical branch'});
+ assert.notEqual(branch.id,story.id);
+ assert.deepEqual(await n.readMemoryDelivery(branch.id,message,branch.revision,0),first);
+ assert.deepEqual(await n.readMemoryDelivery(branch.id,message,branch.revision,1),second);
 });
 
 test('memory delivery snapshots relevance independently of later compiler changes',async t=>{
