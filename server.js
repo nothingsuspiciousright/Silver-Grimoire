@@ -68,7 +68,8 @@ function syncAwakening(settings){
  awakeningQueue=task;return task;
 }
 process.once('exit',()=>awakeningModels?.stop());
-await syncAwakening((await narrative.chronicleSettings.get()).settings).catch(()=>{});
+for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{awakeningModels?.stop();process.exit(code)});
+try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
 const spectrum=createSpectrum(root,narrative,identity);
 const scriptDialogs=createScriptDialogs();
 const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variableStore,quickReplies,runScriptPreview,spectrum);
