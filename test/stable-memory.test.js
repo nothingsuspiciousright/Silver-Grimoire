@@ -147,3 +147,26 @@ test('24k Living hand stays bounded when protected history alone exceeds target 
  assert(layers.archive+layers.verified+layers.recall+layers.worldPulse+layers.psyche<=24000);
  assert(compiled.memory.evidence.hand.archiveCandidates>=3);
 });
+
+test('reviewed same-day obligation survives zero lexical overlap in both normal and budgeted memory',async()=>{
+ const {obligationDay,storyDay}=await import('../lib/narrative-calendar.js');
+ const text='Ada is scheduled for a mandatory flying technique inspection on Thursday, September 11, 1890 after Herbology.';
+ const obligation={id:'inspection',kind:'anima',category:'obligation',scope:'current',slot:'obligation:ada_inspection',due:'Thursday after Herbology',text,quote:text,message:1,source:ref(0),hidden:false,knows:[]};
+ const day=storyDay('1890-09-11');
+ assert.equal(obligationDay(obligation),day);
+ assert.equal(obligationDay({...obligation,due:'Friday after Herbology'}),null);
+ assert.equal(obligationDay({...obligation,text:text+' An earlier appointment was September 4, 1890.'}),null);
+ assert.equal(obligationDay({...obligation,text:'Ada has a scheduled inspection on Thursday.'}),null);
+ const rs=[row(0,text),row(1,'Unrelated scene cue.')];
+ const archive={id:'a',title:'Archive',from:1,to:1,source:[ref(0)],text:'# Narrative Chronicle\nA previous school day.'};
+ const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},evidenceConfig:{genesis:true,anima:true},volumes:[archive],facts:[obligation]};
+ const before=JSON.stringify(state);
+ for(const deckPressure of [false,true]){
+  const p=projectMemory(state,rs,'','Unrelated scene cue.',null,x=>x.length,null,{deckPressure,adaptiveMandatoryBudget:true,calendar:{day,anchor:'Unrelated scene cue.'}});
+  assert.equal(p.blocked,false,p.notes.join(' / '));assert(p.tokens<=24000);
+  assert(p.blocks.some(b=>b.content.includes(text)));
+  assert(p.evidence.relevanceSnapshot.items.some(i=>i.id==='inspection'&&i.chosen&&i.reason==='due-today'));
+  if(deckPressure)assert(p.evidence.temporalHand.dueTodayIds.includes('inspection'));
+ }
+ assert.equal(JSON.stringify(state),before);
+});
