@@ -234,8 +234,8 @@ test('module search matches stored text, disabled modules and library entries wi
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),before=await (await page.request.get('/api/spectrum/'+id)).json();
  await search.fill('SILVER compass');await expect(list.locator('.spectrum-block')).toHaveCount(1);await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','alpha');
  await search.fill('звездный ветер');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','beta');await expect(list.getByLabel('Активен: Beta')).not.toBeChecked();
- await search.fill('amber lantern');await expect(list.locator('.spectrum-block')).toHaveCount(0);await expect(library.locator('option[value="spare"]')).toHaveCount(1);await expect(list).toContainText('вне текущего порядка');
- await search.fill('nonexistent phrase');await expect(list).toContainText('Ничего не найдено');
+ await search.fill('amber lantern');await expect(list.locator('.spectrum-block')).toHaveCount(0);await expect(library.locator('option[value="spare"]')).toHaveCount(1);await expect(page.getByText('Совпадения есть в библиотеке модулей, вне текущего порядка.',{exact:true})).toBeVisible();
+ await search.fill('nonexistent phrase');await expect(page.getByText('Ничего не найдено',{exact:false})).toBeVisible();
  await search.fill('Alpha');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','alpha');
  await search.fill('');await expect(list.locator('.spectrum-block')).toHaveCount(2);await expect(library.locator('option[value="spare"]')).toHaveCount(1);
  const after=await (await page.request.get('/api/spectrum/'+id)).json();expect(after.preset).toEqual(before.preset);
