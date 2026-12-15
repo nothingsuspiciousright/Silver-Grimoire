@@ -64,3 +64,36 @@ test('large archives retain early source-linked episodes beyond former 2000 and 
  assert(result.links.length<=32);
  assert(!result.facts.has(otherFacts[0].id));
 });
+
+test('diversity admits a near-tied older relevant episode within the existing budget',()=>{
+ const card=(id,group,index,score,body=id)=>({...episode(id,group,index,body),line:body,score,constellation:true});
+ const newest=card('newest','epoch:new',999,10,'AAAAAAAAAA');
+ const recent=card('recent','epoch:new',990,9,'BBBBBBBBBB');
+ const distant=card('distant','epoch:old',9,8.5,'CCCCCCCCCC');
+ const unrelated={...card('unrelated','epoch:other',0,8.9,'DDDDDDDDDD'),sceneEligible:false};
+ const options={protectedLines:['base'],optionalRecords:[newest,recent,distant,unrelated],render:(base,selected)=>[...base,...selected.map(r=>r.line)].join('\n'),measure:s=>s.length,target:26};
+ const result=balanceLivingMemory(options);
+ assert.deepEqual(result.diagnostics.selectedIds,['distant','newest']);
+ assert.deepEqual(result.diagnostics.diversity.promotions.map(p=>p.id),['distant']);
+ assert(result.diagnostics.selectedTokens<=options.target);
+ assert.equal(result.diagnostics.diversity.groups.length,2);
+ const weaker=balanceLivingMemory({...options,optionalRecords:[newest,recent,{...distant,score:7}]});
+ assert.deepEqual(weaker.diagnostics.selectedIds,['recent','newest']);
+ const oversized=balanceLivingMemory({...options,optionalRecords:[newest,recent,{...distant,line:'C'.repeat(100)}]});
+ assert.deepEqual(oversized.diagnostics.selectedIds,['recent','newest']);
+ const noAssociation=balanceLivingMemory({...options,optionalRecords:[newest,recent,{...distant,constellation:false}]});
+ assert.deepEqual(noAssociation.diagnostics.selectedIds,['recent','newest']);
+});
+test('diversity never overrides temporal priority or sends parent and excerpt together',()=>{
+ const card=(id,group,index,score)=>({...episode(id,group,index,id),line:'X'.repeat(10),score,constellation:true});
+ const newest=card('newest','epoch:new',999,10);
+ const due={...card('due','epoch:new',990,9),temporalPriority:2};
+ const distant=card('distant','epoch:old',9,8.5);
+ const options={protectedLines:['base'],optionalRecords:[newest,due,distant],render:(base,selected)=>[...base,...selected.map(r=>r.line)].join('\n'),measure:s=>s.length,target:26};
+ const result=balanceLivingMemory(options);
+ assert.deepEqual(result.diagnostics.selectedIds,['due','newest']);
+ assert.equal(result.diagnostics.diversity.promotions.length,0);
+ const child={...newest,denseForeground:true,denseRank:1},parent={id:child.parentCard,index:1,archiveCard:true,line:'P',score:11,denseForeground:true,denseRank:2};
+ const exclusive=balanceLivingMemory({...options,optionalRecords:[child,parent],target:1000});
+ assert.deepEqual(exclusive.diagnostics.selectedIds,[child.id]);
+});
