@@ -191,3 +191,27 @@ test('Prompt Itemization copies the complete selected branch even from an early 
  await expect(dialog).toContainText('Вся история скопирована');
  const copied=await page.evaluate(()=>window.__copiedStory);expect(copied).toContain('First selected');expect(copied).toContain('Last message');expect(copied).not.toContain('First original');expect(copied.indexOf('First selected')).toBeLessThan(copied.indexOf('Last message'));
 });
+
+test('Memory Constellation copies exact historical blocks and the complete snapshot',async({page})=>{
+ await page.goto('/');
+ const entries=[{source:'memory:verified',text:'First line.\nSecond line.\n'.repeat(500),confirmed:true,tokens:500},{source:'memory:archive-hand',text:'Archive text.\nLast line.',confirmed:false}];
+ const delivery={mode:'chronicle',generationMode:'send',wireObserved:true,entries};
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery}}));
+ await page.evaluate(async()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__memoryCopied=text}}});
+  const {openMemoryDelivery}=await import('/observatory.js');
+  openMemoryDelivery({id:'a'.repeat(32),revision:9},{id:7,valid:[0,1],chosen:1,model:'fixture'},'b'.repeat(32));
+ });
+ const dialog=page.locator('#memory-delivery');
+ const archive=dialog.locator('details.memory-delivery-block').nth(1);
+ await expect(archive).toBeVisible();await expect(archive).not.toHaveAttribute('open','');
+ await archive.getByRole('button',{name:'Копировать Chronicle · архивный блок',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.__memoryCopied)).toBe(entries[1].text);
+ await expect(archive).not.toHaveAttribute('open','');
+ await dialog.getByRole('button',{name:'Копировать Genesis / Anima · подтверждённая память',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.__memoryCopied)).toBe(entries[0].text);
+ await dialog.getByRole('button',{name:'Копировать весь снимок памяти',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__memoryCopied).variant)).toBe(1);
+ expect(await page.evaluate(()=>JSON.parse(window.__memoryCopied).delivery)).toEqual(delivery);
+ await expect(dialog.getByRole('status')).toContainText('Скопировано');
+});
