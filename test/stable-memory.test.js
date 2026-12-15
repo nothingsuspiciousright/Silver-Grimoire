@@ -104,3 +104,36 @@ test('dated numbered Chronicle events cool only under pressure and preserve exac
  assert(ep.blocks[0].content.includes('Ada knows the secret.'));
  assert(ep.optional.some(b=>b.source.startsWith('memory:recall:epoch:e:')&&b.content.includes(event)));
 });
+
+test('24k Living hand stays bounded when protected history alone exceeds target and rotates by scene',()=>{
+ const telescope='Ada knows the location of the silver telescope.';
+ const compass='Noah knows the location of the amber compass.';
+ const rs=[row(0,telescope),row(1,compass),row(2,'The next scene begins.')];
+ const sectionA='Silver telescope observatory. '+('Astronomical observation. '.repeat(650));
+ const sectionB='Amber compass workshop. '+('Cartographic observation. '.repeat(650));
+ const text=['# Entities',sectionA,'# Narrative Chronicle',sectionB,'# Hidden Knowledge','Ada knows the location of the silver telescope. Noah knows the location of the amber compass.'].join('\n');
+ const archive={id:'bounded',title:'Bounded archive',from:1,to:2,source:[ref(0),ref(1)],text};
+ const facts=[{id:'telescope',kind:'genesis',category:'secret',scope:'current',hidden:true,knows:['Ada'],quote:telescope,text:telescope,source:ref(0)},{id:'compass',kind:'genesis',category:'secret',scope:'current',hidden:true,knows:['Noah'],quote:compass,text:compass,source:ref(1)}];
+ const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},evidenceConfig:{genesis:true,anima:true},volumes:[archive],facts};
+ const before=JSON.stringify(state);
+ const project=q=>projectMemory(state,rs,'',q,null,x=>x.length,null,{adaptiveMandatoryBudget:true});
+ const a=project('silver telescope'),b=project('amber compass');
+ for(const p of [a,b]){
+  assert.equal(p.blocked,false,p.notes.join(' / '));
+  assert.equal(p.budgetAllocation.effective,24000);
+  assert.equal(p.budgetAllocation.expanded,false);
+  assert(p.tokens<=24000);
+  assert(p.tokens+p.optionalBudget<=24000);
+  assert.deepEqual(p.covered,['r0','r1']);
+  assert.equal(p.evidence.hand.archiveCandidates,3);
+ }
+ assert(a.evidence.hand.selectedIds.includes('telescope'));
+ assert(b.evidence.hand.selectedIds.includes('compass'));
+ assert(!a.evidence.hand.selectedIds.includes('compass'));
+ assert(!b.evidence.hand.selectedIds.includes('telescope'));
+ assert(a.blocks.some(x=>x.content.includes('HIDDEN · KNOWS: Ada')));
+ assert(b.blocks.some(x=>x.content.includes('HIDDEN · KNOWS: Noah')));
+ assert(a.blocks.some(x=>x.content.includes(sectionA)));
+ assert(b.blocks.some(x=>x.content.includes(sectionB)));
+ assert.equal(JSON.stringify(state),before);
+});
