@@ -2,6 +2,8 @@
 // mutations or story text in reports. Case manifests stay on the user's device.
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {createLibrarySelection} from '../lib/library-selection.js';
@@ -14,7 +16,8 @@ import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
 import {createLocalTokenizer} from '../lib/local-tokenizer.js';
 import {createLocalLinguistics} from '../lib/linguistic-local.js';
 import {lexicalTerms,lexicalForms} from '../lib/linguistic-precision.js';
-import {buildDenseIndex,prepareDense,prepareDenseHarmony} from '../lib/semantic-resonance.js';
+import {buildDenseIndex,prepareDense,prepareDenseHarmony,contrastDense} from '../lib/semantic-resonance.js';
+import {createPassageCache,localModelKey} from '../lib/semantic-cache.js';
 
 const args=process.argv.slice(2),arg=k=>args.find(s=>s.startsWith('--'+k+'='))?.slice(k.length+3);
 if(!arg('cases'))throw Error('Use --cases=/path/to/astral-resonance-cases.json');
@@ -39,16 +42,27 @@ try{
  let counter=null;
  if(arg('model')){const engine=await tokenizer.prepare(arg('model'));if(!engine)throw Error('Requested local tokenizer unavailable');counter={name:engine.name,estimate:s=>engine.count(s)+6,method:engine.name+' + 6 per block'};}
  const measure=counter?.estimate??estimate;
- const denseEnabled=args.includes('--dense');
- const denseIndex=denseEnabled?await buildDenseIndex(state,rows,{onProgress:(done,total)=>{if(done===total||done%40===0)console.error('E5 index '+done+'/'+total)}}):null;
- const denseCache=new Map();
- const run=async(q,{semantic=true,scene=false,dense=false}={})=>{
+ const precisionEnabled=args.includes('--precision'),denseEnabled=args.includes('--dense')||precisionEnabled;
+ let cache=null,cacheState='disabled';
+ if(denseEnabled&&!args.includes('--no-cache')){
+  try{cache=await createPassageCache({file:join(homedir(),'.cache','starlight-resonance',story+'.json'),modelKey:await localModelKey()});cacheState='enabled';}catch{cacheState='model-identity-unavailable';}
+ }
+ const indexStart=performance.now();
+ const denseIndex=denseEnabled?await buildDenseIndex(state,rows,{...(cache?{embed:cache.embed}:{}),onProgress:(done,total)=>{if(done===total||done%40===0)console.error('E5 index '+done+'/'+total)}}):null;
+ if(cache)try{await cache.flush();}catch{cacheState='write-unavailable';}
+ const cacheReport={state:cacheState,...(cache?{passages:cache.stats()}:{}),indexMs:Math.round(performance.now()-indexStart)};
+ const denseCache=new Map(),rankCache=new Map();
+ const rawPrepare=async(q,index,options)=>{if(!rankCache.has(q))rankCache.set(q,await prepareDense(q,index,options));return rankCache.get(q);};
+ const precisePrepare=async(q,index,options)=>contrastDense(await rawPrepare(q,index,options));
+ const run=async(q,{semantic=true,scene=false,dense=false,precision=false,withoutForeground=false}={})=>{
   const t=performance.now(),focus=scene?buildAstralFocus(rows,q,state):null,query=focus?.query??q;
   let linguistic=semantic?await linguistics.prepare(query):null;
   let denseResult=null;
   if(dense&&denseIndex){
-   const key=JSON.stringify([query,focus?.denseCues??null]);
-   if(!denseCache.has(key))denseCache.set(key,focus?await prepareDenseHarmony(query,denseIndex,focus.denseCues):await prepareDense(query,denseIndex));
+   const cues=focus?{...focus.denseCues,...(withoutForeground?{primary:''}:{})}:null;
+   const key=JSON.stringify([query,cues,precision,withoutForeground]);
+   const prepare=precision?precisePrepare:rawPrepare;
+   if(!denseCache.has(key))denseCache.set(key,focus?await prepareDenseHarmony(query,denseIndex,{...cues,prepare}):await prepare(query,denseIndex));
    denseResult=denseCache.get(key);linguistic={...linguistic,dense:denseResult};
   }
   const p=projectMemory(state,rows,'',query,linguistic,measure,null,{adaptiveMandatoryBudget:true,...(focus?{continuity:focus.continuity,sceneText:focus.sceneText,calendar:focus.calendar}:{})});
@@ -59,6 +73,13 @@ try{
  const controls=[];for(const q of manifest.controls)controls.push(await run(q));
  const denseControls=[],denseSceneControls=[];if(denseEnabled)for(const q of manifest.controls){denseControls.push(await run(q,{dense:true}));denseSceneControls.push(await run(q,{dense:true,scene:true}));}
  const denseBaseline=denseEnabled?await run('',{scene:true,dense:true}):null;
+ const precisionControls=[],precisionSceneControls=[],precisionSceneWithout=[];
+ if(precisionEnabled)for(const q of manifest.controls){
+  precisionControls.push(await run(q,{dense:true,precision:true}));
+  precisionSceneControls.push(await run(q,{scene:true,dense:true,precision:true}));
+  precisionSceneWithout.push(await run(q,{scene:true,dense:true,precision:true,withoutForeground:true}));
+ }
+ const precisionBaseline=precisionEnabled?await run('',{scene:true,dense:true,precision:true}):null;
  const cases=[];
  for(const c of manifest.cases){
   const f=byId.get(c.factId);
@@ -76,16 +97,24 @@ try{
    const compiled=compile({rows,memory:state,preset:defaultPreset(),settings:{context:100000,output:16000},draft:c.query,linguistic:hybridScene.linguistic},counter);
    denseReport={rank:rank<0?null:rank+1,sceneRank:sceneRank<0?null:sceneRank+1,sceneControlHits:denseSceneControls.filter(r=>found(r.p,f)).length,foregroundSelected:hybridScene.p.evidence?.composer?.denseForegroundSelected?.includes(f.id)??false,similarity:rank<0?null:hybrid.denseResult.ranked[rank].similarity,indexed:denseIndex.length,baselinePresent:found(denseBaseline.p,f),controlHits:denseControls.filter(r=>found(r.p,f)).length,hybrid:{returned:found(hybrid.p,f),recordSelected:recordSelected(hybrid.p,f),...stats(hybrid)},scene:{returned:found(hybridScene.p,f),recordSelected:recordSelected(hybridScene.p,f),...stats(hybridScene)},compiled:{blocked:compiled.blocked,delivered:compiled.budget.memoryBudget?.delivered??null,expansion:compiled.budget.memoryBudget?.expansion??null}};
   }
-  const finalMemory=final.trace.filter(m=>String(m.source).startsWith('memory:')).map(m=>m.content??'').join('\n');
+  let precisionReport=null;
+  if(precisionEnabled){
+   const hybrid=await run(c.query,{dense:true,precision:true}),focused=await run(c.query,{scene:true,dense:true,precision:true}),without=await run(c.query,{scene:true,dense:true,precision:true,withoutForeground:true});
+   const admission=focused.denseResult.hits.find(h=>h.id===f.id),ranked=hybrid.denseResult.ranked.find(h=>h.id===f.id);
+   const compiled=compile({rows,memory:state,preset:defaultPreset(),settings:{context:100000,output:16000},draft:c.query,linguistic:focused.linguistic},counter);
+   precisionReport={similarity:ranked?.similarity??null,contrast:ranked&&hybrid.denseResult.contrastReference!==null?ranked.similarity-hybrid.denseResult.contrastReference:null,foregroundAdmitted:focused.denseResult.foregroundIds.includes(f.id),backgroundAdmitted:focused.denseResult.backgroundIds.includes(f.id),foregroundSelected:focused.p.evidence?.composer?.denseForegroundSelected?.includes(f.id)??false,admitted:!!admission,baselinePresent:found(precisionBaseline.p,f),controlHits:precisionControls.filter(r=>found(r.p,f)).length,sceneControlHits:precisionSceneControls.filter(r=>found(r.p,f)).length,foregroundControlHits:precisionSceneControls.filter((r,i)=>found(r.p,f)&&!found(precisionSceneWithout[i].p,f)).length,hybrid:{returned:found(hybrid.p,f),recordSelected:recordSelected(hybrid.p,f),...stats(hybrid)},scene:{returned:found(focused.p,f),recordSelected:recordSelected(focused.p,f),...stats(focused)},withoutForeground:{returned:found(without.p,f),...stats(without)},compiled:{blocked:compiled.blocked,delivered:compiled.budget.memoryBudget?.delivered??null,expansion:compiled.budget.memoryBudget?.expansion??null}};
+  }
   // Trace implementations may omit content: use projected source records as
   // the retrieval result, and report final compile budget separately.
-  cases.push({id:c.id,kind:c.kind,...(denseReport?{dense:denseReport}:{}),sourceMessage:f.message??null,lexicalOverlap:exactOverlap,baselinePresent:already,controlHits,direct:{returned:found(direct.p,f),...stats(direct)},lexical:{returned:found(lexical.p,f),recordSelected:recordSelected(lexical.p,f),...stats(lexical)},semantic:{returned:found(semantic.p,f),recordSelected:recordSelected(semantic.p,f),...stats(semantic)},scene:{returned:found(scene.p,f),recordSelected:recordSelected(scene.p,f),...stats(scene)},compiled:{blocked:final.blocked,delivered,expansion:final.budget.memoryBudget?.expansion??null}});
+  cases.push({id:c.id,kind:c.kind,...(denseReport?{dense:denseReport}:{}),...(precisionReport?{precision:precisionReport}:{}),sourceMessage:f.message??null,lexicalOverlap:exactOverlap,baselinePresent:already,controlHits,direct:{returned:found(direct.p,f),...stats(direct)},lexical:{returned:found(lexical.p,f),recordSelected:recordSelected(lexical.p,f),...stats(lexical)},semantic:{returned:found(semantic.p,f),recordSelected:recordSelected(semantic.p,f),...stats(semantic)},scene:{returned:found(scene.p,f),recordSelected:recordSelected(scene.p,f),...stats(scene)},compiled:{blocked:final.blocked,delivered,expansion:final.budget.memoryBudget?.expansion??null}});
  }
  const tested=cases.filter(c=>!c.skipped),eligible=tested.filter(c=>!c.baselinePresent&&c.controlHits===0&&c.direct.returned&&c.lexicalOverlap===0);
  const measurements=[stats(baseline),...controls.map(stats),...tested.flatMap(c=>[c.direct,c.lexical,c.semantic,c.scene])];
  const denseMeasurements=denseEnabled?[stats(denseBaseline),...denseControls.map(stats),...denseSceneControls.map(stats),...tested.flatMap(c=>[c.dense.hybrid,c.dense.scene])]:[];
  const denseEligible=eligible.filter(c=>c.dense&&!c.dense.baselinePresent&&c.dense.controlHits===0);
  const denseSummary=denseEnabled?{indexed:denseIndex.length,eligible:denseEligible.length,allCases:eligible.length,hybridRecoveredAll:eligible.filter(c=>c.dense.hybrid.returned).length,sceneRecoveredAll:eligible.filter(c=>c.dense.scene.returned).length,sceneControlHits:eligible.filter(c=>c.dense.sceneControlHits>0).length,sceneStrictRecovered:eligible.filter(c=>c.dense.scene.returned&&!c.dense.baselinePresent&&c.dense.sceneControlHits===0).length,foregroundSelected:eligible.filter(c=>c.dense.foregroundSelected).length,top1:eligible.filter(c=>c.dense.rank===1).length,top5:eligible.filter(c=>c.dense.rank!==null&&c.dense.rank<=5).length,top8:eligible.filter(c=>c.dense.rank!==null&&c.dense.rank<=8).length,hybridRecovered:denseEligible.filter(c=>c.dense.hybrid.returned).length,sceneRecovered:denseEligible.filter(c=>c.dense.scene.returned).length,controlHits:eligible.filter(c=>c.dense.controlHits>0).length,baselinePresent:eligible.filter(c=>c.dense.baselinePresent).length,budget:denseMeasurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.dense.compiled.delivered!==null&&c.dense.compiled.delivered<=state.budget&&c.dense.compiled.expansion===0),unblocked:denseMeasurements.every(x=>!x.blocked)&&tested.every(c=>!c.dense.compiled.blocked),sourceCoverage:denseMeasurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0)}:null;
+ const precisionMeasurements=precisionEnabled?[stats(precisionBaseline),...precisionControls.map(stats),...precisionSceneControls.map(stats),...precisionSceneWithout.map(stats),...tested.flatMap(c=>[c.precision.hybrid,c.precision.scene,c.precision.withoutForeground])]:[];
+ const precisionSummary=precisionEnabled?{allCases:eligible.length,hybridRecovered:eligible.filter(c=>c.precision.hybrid.returned).length,sceneRecovered:eligible.filter(c=>c.precision.scene.returned).length,sceneStrictRecovered:eligible.filter(c=>c.precision.scene.returned&&!c.precision.baselinePresent&&c.precision.sceneControlHits===0).length,foregroundGains:eligible.filter(c=>c.precision.scene.returned&&!c.precision.withoutForeground.returned).length,foregroundControlHits:eligible.filter(c=>c.precision.foregroundControlHits>0).length,sceneControlHits:eligible.filter(c=>c.precision.sceneControlHits>0).length,controlHits:eligible.filter(c=>c.precision.controlHits>0).length,foregroundAdmitted:eligible.filter(c=>c.precision.foregroundAdmitted).length,budget:precisionMeasurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.precision.compiled.delivered!==null&&c.precision.compiled.delivered<=state.budget&&c.precision.compiled.expansion===0),unblocked:precisionMeasurements.every(x=>!x.blocked)&&tested.every(c=>!c.precision.compiled.blocked),sourceCoverage:precisionMeasurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0)}:null;
  const now=await narrative.snapshot(story);
- console.log(JSON.stringify({benchmark:'Astral Resonance',...(denseSummary?{denseSummary}:{}),revision:snap.revision,manifestRevision:manifest.revision,messages:rows.length,facts:state.facts.length,configuredBudget:state.budget,method:counter?.method??'compiler estimate',linguisticStatus:linguistics.status(),summary:{cases:cases.length,tested:tested.length,zeroOverlap:tested.filter(c=>c.lexicalOverlap===0).length,eligible:eligible.length,lexicalRecovered:eligible.filter(c=>c.lexical.returned).length,semanticRecovered:eligible.filter(c=>c.semantic.returned).length,semanticGain:eligible.filter(c=>c.semantic.returned&&!c.lexical.returned).length,sceneRecovered:eligible.filter(c=>c.scene.returned).length,baselinePresent:tested.filter(c=>c.baselinePresent).length,controlHits:tested.filter(c=>c.controlHits>0).length,directMisses:tested.filter(c=>!c.direct.returned).length},checks:{budget:measurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.compiled.delivered!==null&&c.compiled.delivered<=state.budget&&c.compiled.expansion===0),unblocked:measurements.every(x=>!x.blocked)&&tested.every(c=>!c.compiled.blocked),sourceCoverage:measurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0),inputUnchanged:hash({state,rows})===original,storyRevisionUnchanged:now.revision===snap.revision},baseline:stats(baseline),controls:controls.map(stats),cases,note:'Zero-overlap, absent baseline/control, direct-positive cases are the strict denominator. Lexical and semantic results are compared independently; this is not a model quality or NPC knowledge test.'},null,2));
+ console.log(JSON.stringify({benchmark:'Astral Resonance',...(denseSummary?{denseSummary,cache:cacheReport}:{}),...(precisionSummary?{precisionSummary}:{}),revision:snap.revision,manifestRevision:manifest.revision,messages:rows.length,facts:state.facts.length,configuredBudget:state.budget,method:counter?.method??'compiler estimate',linguisticStatus:linguistics.status(),summary:{cases:cases.length,tested:tested.length,zeroOverlap:tested.filter(c=>c.lexicalOverlap===0).length,eligible:eligible.length,lexicalRecovered:eligible.filter(c=>c.lexical.returned).length,semanticRecovered:eligible.filter(c=>c.semantic.returned).length,semanticGain:eligible.filter(c=>c.semantic.returned&&!c.lexical.returned).length,sceneRecovered:eligible.filter(c=>c.scene.returned).length,baselinePresent:tested.filter(c=>c.baselinePresent).length,controlHits:tested.filter(c=>c.controlHits>0).length,directMisses:tested.filter(c=>!c.direct.returned).length},checks:{budget:measurements.every(x=>x.tokens<=state.budget&&!x.expanded)&&tested.every(c=>c.compiled.delivered!==null&&c.compiled.delivered<=state.budget&&c.compiled.expansion===0),unblocked:measurements.every(x=>!x.blocked)&&tested.every(c=>!c.compiled.blocked),sourceCoverage:measurements.every(x=>x.covered===baseline.p.covered.length&&x.archiveIssues===0),inputUnchanged:hash({state,rows})===original,storyRevisionUnchanged:now.revision===snap.revision},baseline:stats(baseline),controls:controls.map(stats),cases,note:'Zero-overlap, absent baseline/control, direct-positive cases are the strict denominator. Lexical and semantic results are compared independently; this is not a model quality or NPC knowledge test.'},null,2));
 }finally{tokenizer.close();}
