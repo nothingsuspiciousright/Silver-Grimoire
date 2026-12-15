@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {rerankDense,rerankIntuition} from '../lib/semantic-reranker.js';
+import {rerankDense,rerankIntuition,rerankSynergy} from '../lib/semantic-reranker.js';
 import {denseHit} from '../lib/semantic-resonance.js';
 const sha=s=>createHash('sha256').update(s).digest('hex');
 test('Cross encoder can recover a lower E5 candidate and accepts negative raw logits',async()=>{
@@ -50,4 +50,20 @@ test('Intuition cannot preserve a stale document or force a flat weak E5 admissi
  const {records,result}=intuitionFixture();records.get('r0').text='changed';result.hits=result.hits.slice(0,1);
  const out=await rerankIntuition(result,records,{rerank:async(q,docs)=>docs.map(()=>-10)});
  assert.equal(out.hits.length,0);
+});
+
+test('Synergy preserves every admitted cross hit and adds E5 only outside the foreground reservation',async()=>{
+ const {records,result}=intuitionFixture();
+ const rerank=async(q,docs)=>docs.map(d=>{const i=Number(d.split(' ')[1]);return i>=12&&i<20?-2:-12});
+ const baseline=await rerankDense(result,records,{rerank,limit:24});
+ const out=await rerankSynergy(result,records,{rerank,limit:24});
+ assert.equal(baseline.hits.length,8);
+ assert.deepEqual(out.hits.slice(0,8),baseline.hits);
+ assert.equal(out.hits.length,10);
+ assert.deepEqual(out.synergy.additionalE5,['r0','r1']);
+ assert.deepEqual(out.hits.slice(8).map(h=>h.rank),[9,10]);
+ assert.equal(new Set(out.hits.map(h=>h.id)).size,10);
+ records.get('r0').text='changed';
+ const stale=await rerankSynergy(result,records,{rerank,limit:24});
+ assert(!stale.hits.some(h=>h.id==='r0'));
 });
