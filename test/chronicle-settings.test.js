@@ -149,3 +149,18 @@ test('ordinary epochs default to automatic application while explicit opt-out su
  assert.equal(validateChronicleSettings({...settings,autoApplyEpochs:false}).autoApplyEpochs,false);
  assert.equal(validateChronicleSettings({...settings,autoApplyEpochs:true}).autoApplyEpochs,true);
 });
+
+test('Awakening toggle is shared, persisted and independent from story memory activation',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-awakening-switch-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root)),a=await n.create({title:'A',text:'Scene'}),b=await n.create({title:'B',text:'Other'});
+ await n.chronicleSettings.save({revision:0,settings:{...settings,livingEnabled:true,awakeningEnabled:true}});
+ for(const story of [a,b]){
+  const m=(await n.memory(story.id)).memory;
+  assert.equal(m.stableConfig.awakening,true);assert.equal(m.mode,'off');
+ }
+ const reopened=createNarrative(root,createLibrary(root));
+ assert.equal((await reopened.chronicleSettings.get()).settings.awakeningEnabled,true);
+ await reopened.chronicleSettings.save({revision:1,settings:{...settings,livingEnabled:true,awakeningEnabled:false}});
+ for(const story of [a,b])assert.equal((await reopened.memory(story.id)).memory.stableConfig.awakening,false);
+ assert.equal((await reopened.snapshot(a.id)).revision,a.revision);
+});
