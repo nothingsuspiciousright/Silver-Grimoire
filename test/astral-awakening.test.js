@@ -27,6 +27,7 @@ test('Awakening reuses verified passage cache across compilations and keeps E5 w
   const options={enabled:true,cacheDir:dir,identifyE5:async()=>'1'.repeat(64),identifyBGE:async()=>'2'.repeat(64),bge:true,embed:async xs=>{calls.push(...xs);return xs.map(()=>[1,...Array(383).fill(0)])},rerank:async()=>{throw Error('BGE offline')}};
   const first=await awaken(input,options);assert.equal(first.status,'local-e5');assert.equal(first.rerankState,'fallback');
   assert.equal(first.indexed,1);assert.equal(first.input.linguistic.dense.hits[0].id,'a');assert.equal(first.passages.misses,1);
+  assert.equal(first.version,1);assert.equal(first.rerankReason,'evaluation-failed');assert.equal(first.ranking.items[0].id,'a');assert.equal(first.ranking.items[0].e5Rank,1);assert.equal(first.ranking.items[0].admitted,true);assert.equal(first.ranking.items[0].bgeScore,null);assert(!JSON.stringify(first.ranking).includes(text));
   calls.length=0;
   const second=await awaken(input,options);assert.equal(second.status,'local-e5');assert.equal(second.passages.hits,1);assert.equal(second.passages.misses,0);
   assert(!calls.some(s=>s.startsWith('passage: ')));assert.equal(JSON.stringify(input),before);
