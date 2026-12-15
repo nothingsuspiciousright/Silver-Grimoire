@@ -167,3 +167,14 @@ test('narrative calendar parses explicit dates, not ambiguous or invalid deadlin
  assert.equal(buildAstralFocus(rows,'[TIMESKIP - Tomorrow]').calendar.day,null);
  assert.equal(buildAstralFocus([...rows,row('next','<ru>Raven waited.</ru>')],'').calendar.day,null);
 });
+
+test('forward timeskip retains explicit final header date and finds participants before the prose tail',()=>{
+ const rows=[row('source','Raven Morgan Ирис'),row('before','<mobile_header location="Library" date="1890-09-11"/><ru>Raven waited.</ru>'),row('now','<mobile_header location="Hall" date="Пт, 12 | Сен 1890"/><ru>Raven waited.\n[TIMESKIP - HOUR LATER]\nMorgan and Ирис arrived.\n'+('The corridor was quiet. '.repeat(100))+'</ru><en>Raven was in the earlier scene.</en>')];
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен',source:{id:'source',hash:'source-hash'},quote:'Raven'},{id:'m',en:'Morgan',ru:'Морган',source:{id:'source',hash:'source-hash'},quote:'Morgan'},{id:'i',en:'Iris',ru:'Ирис',source:{id:'source',hash:'source-hash'},quote:'Ирис'}];
+ const p=buildAstralFocus(rows,'',{facts:[],entities});
+ assert.equal(p.diagnostics.entities,2);assert(p.diagnostics.storyDateKnown);assert.equal(p.calendar.day,Date.UTC(1890,8,12)/86400000);
+ assert.match(p.query,/Morgan/);assert.match(p.query,/Iris/);assert.doesNotMatch(p.query,/Raven/);
+ assert.equal(p.continuity.length,0);
+ const flash=buildAstralFocus([...rows.slice(0,-1),row('flash',rows.at(-1).mes.replace('TIMESKIP','FLASHBACK'))],'',{facts:[],entities});
+ assert.equal(flash.calendar.day,null);
+});
