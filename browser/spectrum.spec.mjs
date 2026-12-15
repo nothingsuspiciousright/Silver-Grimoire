@@ -221,3 +221,22 @@ test('Connection Profiles opens with legacy preset transport settings and no det
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="providers"]').click();
  await expect(page.getByLabel('ID модели',{exact:true})).toHaveValue('gemini-fixture');await expect(page.getByLabel('ID модели',{exact:true})).toBeVisible();await expect(page.locator('#panel-content')).not.toHaveAttribute('aria-busy','true');await expect(page.locator('.model-selection')).toContainText('/models/gemini-fixture');await expect(page.getByLabel('Потоковая генерация',{exact:true})).toHaveCount(0);
 });
+
+
+test('module search matches stored text, disabled modules and library entries without changing preset',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
+ const prompts=[{identifier:'alpha',name:'Alpha',role:'system',content:'The silver\\ncompass.'},{identifier:'beta',name:'Beta',role:'system',content:'Звёздный ветер'},{identifier:'spare',name:'Spare',role:'system',content:'The amber lantern.'}];
+ prompts[0].content='The silver\ncompass.';
+ const preset={prompts,prompt_order:[{character_id:100001,order:[{identifier:'alpha',enabled:true},{identifier:'beta',enabled:false}]}]};
+ await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Search-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
+ const list=page.locator('.spectrum-blocks'),search=page.getByLabel('Поиск модулей',{exact:true}),library=page.getByLabel('Библиотека модулей',{exact:true});
+ await expect(list.locator('.spectrum-block')).toHaveCount(2);
+ const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),before=await (await page.request.get('/api/spectrum/'+id)).json();
+ await search.fill('SILVER compass');await expect(list.locator('.spectrum-block')).toHaveCount(1);await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','alpha');
+ await search.fill('звездный ветер');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','beta');await expect(list.getByLabel('Активен: Beta')).not.toBeChecked();
+ await search.fill('amber lantern');await expect(list.locator('.spectrum-block')).toHaveCount(0);await expect(library.locator('option[value="spare"]')).toHaveCount(1);await expect(list).toContainText('вне текущего порядка');
+ await search.fill('nonexistent phrase');await expect(list).toContainText('Ничего не найдено');
+ await search.fill('Alpha');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','alpha');
+ await search.fill('');await expect(list.locator('.spectrum-block')).toHaveCount(2);await expect(library.locator('option[value="spare"]')).toHaveCount(1);
+ const after=await (await page.request.get('/api/spectrum/'+id)).json();expect(after.preset).toEqual(before.preset);
+});
