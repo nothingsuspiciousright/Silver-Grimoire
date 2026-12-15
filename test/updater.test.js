@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {inspectUpdate,applyUpdate,registerUpdaterSession,assertExclusiveLauncher} from '../lib/updater.js';
+import {inspectUpdate,applyUpdate,registerUpdaterSession,assertExclusiveLauncher,classifyFetchFailure} from '../lib/updater.js';
 const exec=promisify(execFile);
 const git=async(cwd,...args)=>(await exec('git',args,{cwd,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}})).stdout.trim();
 async function fixture(t){
@@ -116,4 +116,32 @@ test('old inaccessible Android PID is not treated as proof of a running launcher
  process.kill=function(pid,...args){if(pid===fakePid)throw Object.assign(Error('Permission denied'),{code:'EPERM'});return kill.call(process,pid,...args)};
  try{await assertExclusiveLauncher(client,session.id,process.pid)}finally{process.kill=kill}
  await assert.rejects(readFile(path,'utf8'),e=>e.code==='ENOENT');
+});
+
+test('fetch failure classification is actionable and never discloses raw Git output',()=>{
+ const cases=[
+  [{stderr:'fatal: Could not resolve host: private.example'},'dns',true],
+  [{stderr:'RPC failed; curl 56 Recv failure: Connection reset by peer'},'network',true],
+  [{stderr:'fatal: Authentication failed for https://secret-token@private.example'},'authentication',false],
+  [{stderr:"fatal: could not read Username for 'https://private.example': terminal prompts disabled"},'authentication',false],
+  [{stderr:'fatal: unable to access URL: SSL certificate problem'},'tls',false],
+  [{stderr:'fatal: repository not found'},'remote-access',false],
+  [{stderr:'error: cannot lock ref refs/remotes/origin/main'},'git-lock',false],
+  [{stderr:'No space left on device'},'storage',false],
+  [{killed:true},'timeout',true],
+  [{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'},'output-limit',false],
+  [{stderr:'unrecognized failure secret-token private.example'},'unknown',false]
+ ];
+ for(const [input,reason,retry] of cases){
+  const actual=classifyFetchFailure(input);
+  assert.equal(actual.reason,reason);assert.equal(actual.retry,retry);
+  assert.doesNotMatch(JSON.stringify(actual),/secret-token|private\.example/);
+ }
+});
+test('failed remote fetch does not advance the checked-out branch',async t=>{
+ const {root,client}=await fixture(t);
+ const head=await git(client,'rev-parse','HEAD');
+ await git(client,'remote','set-url','origin',join(root,'missing-remote.git'));
+ await assert.rejects(inspectUpdate(client,{fetchRemote:true}),/Fetch failed \[remote-access\]/);
+ assert.equal(await git(client,'rev-parse','HEAD'),head);
 });
