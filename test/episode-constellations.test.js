@@ -37,8 +37,8 @@ test('archive episode and its whole parent are mutually exclusive inside the sam
 
 const episode=(id,archiveGroup,index,text,sourceRanges=[[index+1,index+1]])=>({id,archiveCard:true,episodeCard:true,parentCard:archiveGroup+':section',archiveGroup,index,sourceRanges,f:{kind:'archive',category:'event',text,hidden:true,knows:[]}});
 test('cross-epoch recall uses rare content plus confirmed identity, not names or dates alone',()=>{
- const seed=episode('new','epoch:new',999,'Raven examined the amber lantern, a brass compass and the ivory telescope.');
- const old=episode('old','epoch:old',9,'Raven repaired the amber lantern and brass compass.');
+ const seed=episode('new','epoch:new',999,'Raven examined the amber lantern, a brass compass, a silver astrolabe and the ivory telescope.');
+ const old=episode('old','epoch:old',9,'Raven repaired the amber lantern, brass compass and silver astrolabe.');
  const nameOnly=episode('name-only','epoch:other',19,'Raven walked through the garden.');
  const motifOnly=episode('motif-only','epoch:other',29,'Morgan repaired the amber lantern and brass compass.');
  const entities=[{id:'raven',en:'Raven'},{id:'morgan',en:'Morgan'}];
