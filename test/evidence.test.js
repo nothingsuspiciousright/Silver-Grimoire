@@ -297,3 +297,23 @@ test('mixed extraction retains Divergence rejection diagnostics without setting 
  assert.equal(m.evidenceReport.rejectedProposals,1);
  assert.equal(m.evidenceChecks[0].extractionResults[1].status,'rejected');
 });
+
+test('partial repeated extractions recover only invalid citation source rows',async()=>{
+ const {planEvidenceExtractions,reconcileEvidenceReviews}=await import('../lib/evidence-core.js');
+ const refs=Array.from({length:54},(_,i)=>({id:'r'+i,hash:'h'+i}));
+ const sig=(a,b)=>createHash('sha256').update(JSON.stringify(refs.slice(a-1,b).map(r=>[r.id,r.hash]))).digest('hex');
+ const reason='Supporting source must be distinct, earlier than primary and inside selected range';
+ const latest={volumeId:'v',from:1,to:40,kind:'both',signature:sig(1,40),incomplete:true,reviewed:false,candidateIds:['approved'],selectedMessages:Array.from({length:40},(_,i)=>i+1),extractionResults:[{status:'candidate',kind:'anima',message:2,id:'approved'},{status:'rejected',kind:'anima',message:24,reason},{status:'rejected',kind:'anima',message:32,reason},{status:'rejected',kind:'genesis',message:34,reason:'Exact quote absent from source'}]};
+ const s={mode:'chronicle',recent:14,volumes:[{id:'v',source:refs.slice(0,40)}],evidenceConfig:{genesis:true,anima:true},facts:[{id:'approved'}],candidates:[],evidenceQuarantine:[],evidenceChecks:[latest,{volumeId:'v',from:1,to:27,kind:'both',signature:sig(1,27),incomplete:true},{volumeId:'v',from:1,to:40,kind:'both',signature:sig(1,40),incomplete:true,bundled:true}]};
+ assert.deepEqual(planEvidenceExtractions(s,refs).map(p=>[p.from,p.to,p.manualOnly]),[[24,24,true],[32,32,true],[34,34,true]]);
+ reconcileEvidenceReviews(s,{recordTime:false});
+ assert.equal(latest.reviewed,true);
+ assert.equal(latest.reviewedAt,undefined);
+ assert.equal(latest.incomplete,true);
+ assert.equal(s.facts.length,1);
+ s.evidenceChecks.unshift({volumeId:'v',from:24,to:34,kind:'both',signature:sig(24,34),selectedMessages:[24,32,34]});
+ assert.deepEqual(planEvidenceExtractions(s,refs),[]);
+ const pending={candidateIds:['pending'],reviewed:false},quarantined={candidateIds:['q'],reviewed:false};
+ reconcileEvidenceReviews({candidates:[{id:'pending'}],evidenceQuarantine:[{id:'q'}],evidenceChecks:[pending,quarantined]});
+ assert.equal(pending.reviewed,false);assert.equal(quarantined.reviewed,false);
+});
