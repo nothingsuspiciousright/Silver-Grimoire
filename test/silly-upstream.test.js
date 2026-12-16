@@ -70,3 +70,44 @@ test('original Custom router preserves final Semi-strict text roles in both resp
  for(const body of seen)assert.deepEqual(body.messages,[{role:'system',content:leading.map(m=>m.content).join('\n\n')},{role:'user',content:'Read\n\nthe map'},{role:'assistant',content:'Found it'},{role:'user',content:['Continue',...tail.map(m=>m.content)].join('\n\n')}]);
  assert.equal(seen.length,2);
 });
+
+test('Original Custom receives all five modes with the same transport headers as Semi-strict',{skip:!installed,timeout:180000},async t=>{
+ const seen=[];
+ const provider=createServer(async(req,res)=>{
+  let raw='';for await(const chunk of req)raw+=chunk;
+  const body=JSON.parse(raw);seen.push({body,headers:req.headers,path:req.url,method:req.method,bytes:Buffer.byteLength(raw)});
+  const data={choices:[{[body.stream?'delta':'message']:{content:'Map found'},finish_reason:'stop'}]};
+  res.writeHead(200,{'Content-Type':body.stream?'text/event-stream':'application/json'});
+  res.end(body.stream?'data: '+JSON.stringify(data)+'\n\ndata: [DONE]\n\n':JSON.stringify(data));
+ });
+ await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>provider.close(resolve)));
+ const msg=(role,content)=>({role,content});
+ const raw=[msg('system','S1'),msg('system','S2'),msg('assistant','Opening'),msg('system','Memory'),msg('user','U1'),msg('user','U2'),msg('assistant','A'),msg('system','Tail')];
+ const expected={
+  semi:[msg('system','S1\n\nS2'),msg('assistant','Opening'),msg('user','Memory\n\nU1\n\nU2'),msg('assistant','A'),msg('user','Tail')],
+  none:raw,
+  merge:[msg('system','S1\n\nS2'),msg('assistant','Opening'),msg('system','Memory'),msg('user','U1\n\nU2'),msg('assistant','A'),msg('system','Tail')],
+  strict:[msg('system','S1\n\nS2'),msg('user','[Start a new chat]'),msg('assistant','Opening'),msg('user','Memory\n\nU1\n\nU2'),msg('assistant','A'),msg('user','Tail')],
+  single:[msg('user','S1\n\nS2\n\nOpening\n\nMemory\n\nU1\n\nU2\n\nA\n\nTail')]
+ };
+ const comparable=headers=>Object.fromEntries(Object.entries(headers).filter(([k])=>k!=='content-length').sort(([a],[b])=>a.localeCompare(b)));
+ for(const stream of [true,false]){
+  let reference;
+  for(const mode of Object.keys(expected)){
+   const c=connection({endpoint:'http://127.0.0.1:'+provider.address().port+'/v1',model:'mock',key:'fixture-secret',stream,promptPostProcessing:mode});
+   await requestCompletion(c,raw,80,new AbortController().signal,()=>{},(url,options)=>sillyUpstreamFetch(url,options));
+   const actual=seen.at(-1);
+   assert.equal(actual.path,'/v1/chat/completions');assert.equal(actual.method,'POST');
+   assert.equal(actual.headers.authorization,'Bearer fixture-secret');
+   assert.match(actual.headers['content-type'],/^application\/json\b/);
+   assert.equal(actual.headers.accept,'*/*');
+   assert.equal(Number(actual.headers['content-length']),actual.bytes);
+   assert.deepEqual(actual.body.messages,expected[mode]);
+   assert.equal(actual.body.stream,stream);
+   if(mode==='semi')reference=comparable(actual.headers);
+   else assert.deepEqual(comparable(actual.headers),reference,mode+' changed HTTP headers relative to Semi-strict');
+  }
+ }
+ assert.equal(seen.length,10);
+});
