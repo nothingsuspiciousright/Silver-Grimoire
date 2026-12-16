@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {knowledgeEvidence,epochKnowledgeReview,CHRONOS_RULES} from '../lib/chronos.js';
+import {knowledgeEvidence,epochKnowledgeReview,CHRONOS_RULES,awarenessVersion,replayIndividualAwareness} from '../lib/chronos.js';
 const ref=(id,hash='hash-'+id)=>({id,hash});
 test('Chronos uses active source positions, not claimed proof numbers or inferred acquisition',()=>{
  const map=new Map([['a',{hash:'hash-a',index:3}],['b',{hash:'hash-b',index:145}]]);
@@ -24,4 +24,68 @@ test('Chronos flags literal restricted material in ordinary synthesis without gr
  assert.equal(epochKnowledgeReview(ordinary,text,[f],[ref('a')]).matches,1);
  assert.equal(epochKnowledgeReview(ordinary,text,[f],[ref('a','changed')]).matches,0);
  assert.equal(epochKnowledgeReview(ordinary,text,[{...f,hidden:false}],[ref('a')]).matches,0);
+});
+
+const awarenessFixture=()=>{
+ const prose=[
+  'Imelda recommended the ash broom to Anne.',
+  'Anne told Sebastian that Imelda recommended the ash broom.',
+  'Sebastian told Ominis that Imelda recommended the ash broom.',
+  'Ominis explicitly forgot that conversation after the memory charm.',
+  'Imelda now recommends the willow broom.',
+  'Anne read Imelda’s new recommendation for willow.',
+  'Sebastian suspected the recommendation had changed.',
+  'Ominis learned the original recommendation again.'
+ ];
+ const map=new Map(prose.map((p,i)=>['a'+i,{index:i,hash:'hash-a'+i,row:{mes:'<ru>'+p+'</ru><en>Unverified recap</en>'}}]));
+ const f={id:'broom',kind:'genesis',category:'event',scope:'current',text:'Imelda recommended ash.',hidden:false,knows:[],source:ref('a0'),quote:prose[0]};
+ const next={...f,text:'Imelda recommends willow.',source:ref('a4'),quote:prose[4]};
+ const event=(subject,i,state='known',basis='told',record=f)=>({version:awarenessVersion(record),subject,state,basis,source:ref('a'+i),quote:prose[i]});
+ const events=[event('Anne',0,'known','experienced'),event('Imelda',0,'known','experienced'),event('Sebastian',1),event('Ominis',2),event('Ominis',3,'unavailable','explicit-memory-loss'),event('Anne',5,'known','read',next),event('Sebastian',6,'suspicion','inferred',next),event('Ominis',7)];
+ return {f,next,events,map,event};
+};
+test('Individual Awareness separates secrecy, fact versions, personal experience and later acquisition',()=>{
+ const {f,next,events,map}=awarenessFixture();
+ const before=JSON.stringify({f,next,events});
+ const get=(out,subject,record=f)=>out.histories.find(h=>h.subject===subject&&h.version===awarenessVersion(record));
+ const replay=through=>replayIndividualAwareness([f,next],events,map,{through});
+ assert.notEqual(awarenessVersion(f),awarenessVersion(next));
+ assert.equal(awarenessVersion(f),awarenessVersion({...f,hidden:true}));
+ assert.equal(get(replay(0),'Sebastian'),undefined);
+ assert.equal(get(replay(0),'Anne').current.state,'known');
+ assert.equal(get(replay(1),'Sebastian').current.message,2);
+ assert.equal(get(replay(1),'Ominis'),undefined);
+ assert.equal(get(replay(2),'Ominis').current.state,'known');
+ assert.equal(get(replay(3),'Ominis').current.state,'unavailable');
+ assert.equal(get(replay(6),'Sebastian').current.state,'known');
+ assert.equal(get(replay(6),'Sebastian',next).current.state,'suspicion');
+ assert.equal(get(replay(6),'Anne',next).current.state,'known');
+ assert.equal(get(replay(Infinity),'Ominis').current.state,'known');
+ assert.deepEqual(get(replay(Infinity),'Ominis').observations.map(o=>o.message),[3,4,8]);
+ assert.equal(get(replay(Infinity),'Ominis',next),undefined);
+ assert.equal(JSON.stringify({f,next,events}),before);
+});
+test('Individual Awareness rejects stale, recap-only, premature and unverified observation sources',()=>{
+ const {f,next,events,map,event}=awarenessFixture();
+ const bad=[{...events[2],source:ref('a1','stale')},{...events[2],quote:'Unverified recap'},event('Anne',0,'known','read',next),{...events[2],version:'unknown'},{...events[2],state:'known',basis:'inferred'},{...events[2],subject:' Sebastian '}];
+ const out=replayIndividualAwareness([f,next],bad,map);
+ assert.equal(out.histories.length,0);
+ assert.deepEqual(out.rejected.map(e=>e.reason),['invalid-original-source','invalid-original-source','before-claim-source','unverified-or-ambiguous-record-version','invalid-observation','invalid-observation']);
+ assert.equal(replayIndividualAwareness([f,f],[events[0]],map).histories.length,0);
+ assert.equal(replayIndividualAwareness([{...f,quote:'not in original'}],[events[0]],map).histories.length,0);
+ const branch=new Map(map);branch.delete('a2');
+ assert.equal(replayIndividualAwareness([f,next],[events[3]],branch).histories.length,0);
+ assert.equal(awarenessVersion({...f,scope:'alternate'}),null);
+ assert.equal(awarenessVersion({...f,sourceBasis:'recap'}),null);
+});
+test('Individual Awareness preserves simultaneous conflicts and never merges subjects or duplicate sources',()=>{
+ const {f,events,map}=awarenessFixture();
+ const one=events[2],two={...one,state:'belief',basis:'told'},other={...one,subject:'S. Sallow'};
+ const a=replayIndividualAwareness([f],[one,two,one,other],map);
+ const b=replayIndividualAwareness([f],[other,two,one],map);
+ assert.deepEqual(a,b);
+ assert.equal(a.histories.length,2);
+ assert.equal(a.histories.find(h=>h.subject==='Sebastian').observations.length,2);
+ assert.equal(a.histories.find(h=>h.subject==='Sebastian').current.state,'uncertain');
+ assert.equal(a.histories.find(h=>h.subject==='S. Sallow').current.state,'known');
 });
