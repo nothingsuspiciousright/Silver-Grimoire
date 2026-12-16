@@ -11,6 +11,12 @@ test('living composer preserves protected records, swaps relevant history, and l
  const before=structuredClone(s), measure=t=>String(t).length;
  const first=projectMemory(s,rows,'','lantern quartz',null,measure,null,{adaptiveMandatoryBudget:true});
  const second=projectMemory(s,rows,'','garden rose',null,measure,null,{adaptiveMandatoryBudget:true});
+ for(const [query,actual] of [['lantern quartz',first],['garden rose',second]]){
+  const baseline=projectMemory(s,rows,'',query,null,measure,null,{adaptiveMandatoryBudget:true,narrativeDoctrine:false});
+  assert.deepEqual(actual.evidence.composer.selectedIds,baseline.evidence.composer.selectedIds);
+  assert.deepEqual(actual.evidence.foundation.selectedIds,baseline.evidence.foundation.selectedIds);
+  assert.equal(actual.evidence.composer.recallReserve,baseline.evidence.composer.recallReserve);
+ }
  for(const result of [first,second]){
   const text=result.blocks.map(b=>b.content).join('\n');
   assert.match(text,/World rule remains unchanged/);assert.match(text,/HIDDEN · KNOWS: A/);assert.match(text,/Active relationship/);assert.match(text,/The letter remains unopened/);
@@ -236,11 +242,17 @@ test('Foundation yields to protected memory and impossible core never expands th
  const secret=fact(0,'Private oath '+('exact secret '.repeat(120)),{category:'secret',hidden:true,knows:['Raven']});
  const world=fact(1,'Durable charter '+('public law '.repeat(8)));
  const s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts:[secret]};
- const options={adaptiveMandatoryBudget:true},base=projectMemory(s,rows,'','charter',null,measure,null,options);
+ // Measure the protected core itself, excluding strictly residual guidance.
+ const options={adaptiveMandatoryBudget:true},base=projectMemory(s,rows,'','charter',null,measure,null,{...options,narrativeDoctrine:false});
  s.budget=base.tokens+20;s.facts.push(world);
  const before=structuredClone(s),p=projectMemory(s,rows,'','charter',null,measure,null,options);
  assert(p.tokens<=s.budget);assert.equal(p.budgetAllocation.expanded,false);
  assert.equal(p.evidence.foundation.pressureDeferred,1);assert.equal(p.evidence.foundation.selected,0);
+ assert.equal(p.evidence.narrativeDoctrine.admitted,false);
+ assert.equal(p.evidence.layerIdentity.admitted,false);
+ const noGuidance=projectMemory(s,rows,'','charter',null,measure,null,{...options,narrativeDoctrine:false});
+ assert.deepEqual(p.evidence.composer.selectedIds,noGuidance.evidence.composer.selectedIds);
+ assert.deepEqual(p.evidence.foundation.selectedIds,noGuidance.evidence.foundation.selectedIds);
  assert(p.evidence.composer.deferredIds.includes(world.id));
  const text=p.blocks.map(b=>b.content).join('\n');assert(text.includes(secret.text));assert(!text.includes(world.text));assert.deepEqual(s,before);
  const ample=projectMemory({...s,budget:20000},rows,'','charter',null,measure,null,options);
