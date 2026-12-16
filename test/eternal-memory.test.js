@@ -111,3 +111,31 @@ test('Foundation emphasis reorders exact selected lines without extra tokens or 
  assert.equal(focusFoundation(base,records,new Map([['flying',5]]),measure,{fits:()=>false}),base);
  assert.equal(focusFoundation(base,records,new Map(),measure),base);
 });
+
+test('Living Memory delivers Chronos with its fact, charges exact tokens, and rolls back abandoned awareness sources',async()=>{
+ const {awarenessVersion}=await import('../lib/chronos.js');
+ const first=row(0,'<ru>Imelda recommended the ash broom to Anne.</ru><en>Imelda gave Anne advice.</en>');
+ const fact={id:'ash',kind:'genesis',category:'world',scope:'current',hidden:false,knows:[],text:'Imelda recommended the ash broom to Anne.',source:first._memoryRef,quote:'Imelda recommended the ash broom to Anne.'};
+ const version=awarenessVersion(fact),learned='Anne told Sebastian about the ash broom.',forgot='Sebastian explicitly forgot the conversation.';
+ const second=row(1,'<ru>'+learned+'</ru><en>Anne spoke to Sebastian.</en>');
+ fact.individualAwareness=[{version,subject:'Sebastian',state:'known',basis:'told',source:second._memoryRef,quote:learned}];
+ const third=row(2,'<ru>'+forgot+'</ru><!--SC_WORLD_DELTA '+JSON.stringify([{op:'AWARENESS',version,subject:'Sebastian',state:'unavailable',basis:'explicit-forgetting',quote:forgot}])+'-->\n<en>Sebastian forgot.</en>');
+ const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts:[fact]};
+ const before=JSON.stringify(state),measure=s=>Math.ceil(s.length/4);
+ const project=history=>projectMemory(state,history,'','ash broom recommendation',null,measure);
+ const p=project([first,second,third]),block=p.blocks.find(b=>b.source==='memory:verified');
+ assert(!p.blocked);assert(block);assert(block.content.includes(fact.text+' · CHRONOS '));
+ assert(block.content.includes('"Sebastian","known","m2"'));
+ assert(block.content.includes('"Sebastian","unavailable","m3"'));
+ assert.equal(p.evidence.chronos.reviewed,1);assert.equal(p.evidence.chronos.provisional,1);
+ assert(p.evidence.chronos.tokens>0&&p.evidence.chronos.tokens<=800);
+ assert(p.tokens<=state.budget);assert.equal(p.tokens,p.blocks.reduce((n,b)=>n+measure(b.content),0));
+ const reverted=project([first,second]);
+ assert(reverted.blocks.some(b=>b.content.includes('"Sebastian","known","m2"')));
+ assert(!reverted.blocks.some(b=>b.content.includes('"Sebastian","unavailable"')));
+ const earlier=project([first]);
+ assert(!earlier.blocks.some(b=>b.content.includes('"Sebastian","known"')));
+ assert(!earlier.blocked);assert.equal(JSON.stringify(state),before);
+ const paused=projectMemory({...state,worldPulseEnabled:false},[first,second,third],'','ash broom recommendation',null,measure);
+ assert(!paused.blocks.some(b=>b.content.includes('[CHRONOS · individual awareness]')));
+});
