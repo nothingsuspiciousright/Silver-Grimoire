@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints} from '../lib/echoes.js';
+import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints,echoResonanceScores} from '../lib/echoes.js';
 import {verifyEvidenceBundle,evidenceRowMap} from '../lib/evidence-sources.js';
 const marker=(q,extra={})=>'ECHO '+JSON.stringify({source:'self',quote:q,speaker:'Ada',addressee:'Bea',context:'Winter farewell',significance:'A defining promise',scope:'current',hidden:false,knows:[],...extra});
 const row=(mes,id='a',is_user=false)=>({mes,is_user,_memoryRef:{id,hash:'h'+id}});
@@ -42,4 +42,53 @@ test('Braille ECHO delimiter is accepted without relaxing the original quote che
  assert.equal(collectEchoCandidates([{message:1,row:r}])[0].quote,q);
  const bad=row('<ru>'+q+'</ru><en>'+marker('Я вернусь.').replace('ECHO ','ECHO⠀')+'</en>');
  assert.deepEqual(collectEchoCandidates([{message:1,row:bad}]),[]);
+});
+
+test('Echoes Resonance recalls original circumstances without requiring the old words or repeating the scene',()=>{
+ const quote='Still here.',original='Ada set the brass telescope beside the observatory window. Rowan listened. "'+quote+'"';
+ const source=row('<ru>'+original+'</ru><en>Only a short recap.</en>','echo-source');
+ const f={id:'echo',kind:'genesis',category:'quote',scope:'current',hidden:false,knows:[],text:'Ada → Rowan: quiet reassurance; significance: a promise.',quote,source:source._memoryRef};
+ const records=[{id:f.id,f,index:0}],entities=[{id:'ada',en:'Ada',ru:'Ада'},{id:'rowan',en:'Rowan',ru:'Роуэн'}];
+ const cues=['Ada inspects the brass telescope in the observatory.'],map=evidenceRowMap([source]);
+ const before=JSON.stringify({records,source});
+ const run=(rs=records,ss=map,cs=cues,es=entities,options={})=>echoResonanceScores(rs,es,ss,cs,options);
+ const found=run();assert.equal(found.scores.get('echo')?.family,'echo-source-context');assert(found.scores.get('echo').score<=3.2);
+ assert.equal(run(records,map,['Ada.']).scores.size,0);
+ assert.equal(run(records,map,['Another person inspects the brass telescope in the observatory.']).scores.size,0);
+ assert.equal(run(records,map,cues,[...entities,{id:'another-ada',en:'Ada',ru:'Другая'}]).scores.size,0);
+ for(const extra of [{hidden:true,knows:['Ada']},{scope:'dream'},{scope:'alternate'},{sourceMode:'belief'},{uncertainty:true},{sourceBasis:'recap'}])assert.equal(run([{...records[0],f:{...f,...extra}}]).scores.size,0);
+ const edited={...source,_memoryRef:{...source._memoryRef,hash:'edited'}};
+ assert.equal(run(records,evidenceRowMap([edited])).scores.size,0);
+ assert.equal(run(records,evidenceRowMap([{...source,swipes:['Different response'],swipe_id:0}])).scores.size,0);
+ assert.equal(run(records,evidenceRowMap([{...source,mes:source.mes.replace('Still here.','Different words.')}])).scores.size,0);
+ assert.equal(run(records,map,cues,entities,{targetIds:new Set()}).scores.size,0);
+ assert.equal(run(records,map,cues,entities,{deadline:0}).scores.size,0);
+ assert.equal(JSON.stringify({records,source}),before);
+});
+test('Echoes source bridge requires a direct verified nearby cue and a shared participant',()=>{
+ const quote='Always.',seedQuote='Ada examined the green compass.';
+ const source=row('<ru>'+seedQuote+' '+('a '.repeat(210))+'"'+quote+'"</ru><en>Recap.</en>','shared');
+ const echo={id:'echo',kind:'genesis',category:'quote',scope:'current',hidden:false,knows:[],text:'Ada → Rowan: a quiet promise.',quote,source:source._memoryRef};
+ const seed={...echo,id:'seed',category:'event',text:'Ada examined a green compass.',quote:seedQuote};
+ const records=[{id:echo.id,f:echo,index:0},{id:seed.id,f:seed,index:0}],entities=[{id:'ada',en:'Ada',ru:'Ада'},{id:'rowan',en:'Rowan',ru:'Роуэн'}];
+ const map=evidenceRowMap([source]),cues=['Ada examines the green compass.'];
+ const run=(family,rs=records)=>echoResonanceScores(rs,entities,map,cues,{contextual:new Map([['seed',{score:4,family}]])});
+ assert.equal(run('contextual-direct').scores.get('echo')?.family,'echo-shared-source');
+ assert.equal(run('contextual-bridge').scores.size,0);
+ assert.equal(run('contextual-direct',[records[0],{...records[1],f:{...seed,hidden:true}}]).scores.size,0);
+});
+test('Echoes Resonance enters the ordinary measured history hand, not a second quote block',async()=>{
+ const {emptyMemory,projectMemory}=await import('../lib/memory-core.js');
+ const source=row('<ru>Ada set the brass telescope beside the observatory window. Rowan listened. "Still here."</ru><en>Only a short recap.</en>','origin');
+ const f={id:'echo',kind:'genesis',category:'quote',scope:'current',hidden:false,knows:[],text:'Ada → Rowan: quiet reassurance; significance: a promise.',quote:'Still here.',source:source._memoryRef};
+ const entities=[{id:'ada',en:'Ada',ru:'Ада',aliases_en:[],aliases_ru:[],canonicalByUser:true},{id:'rowan',en:'Rowan',ru:'Роуэн',aliases_en:[],aliases_ru:[],canonicalByUser:true}];
+ const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts:[f],entities};
+ const history=[source,row('New scene.','tail',true)],measure=t=>t.length,before=JSON.stringify(state);
+ const run=cues=>projectMemory(state,history,'','telescope observatory',null,measure,null,{contextualCues:cues,narrativeDoctrine:false});
+ const p=run(['Ada inspects the brass telescope in the observatory.']);
+ assert.equal(p.blocked,false,p.notes.join(' / '));assert.equal(p.evidence.echoResonance.matched,1);assert.equal(p.evidence.echoResonance.selected,1);
+ assert.equal(p.blocks.map(b=>b.content).join('\n').split('EXACT WORDS: "Still here."').length-1,1);
+ assert(p.tokens<=state.budget);assert.equal(p.tokens,p.blocks.reduce((n,b)=>n+measure(b.content),0));
+ const unrelated=run(['Ada eats breakfast.']);assert.equal(unrelated.evidence.echoResonance.matched,0);
+ assert.equal(JSON.stringify(state),before);
 });
