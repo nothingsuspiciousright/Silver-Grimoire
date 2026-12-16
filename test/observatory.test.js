@@ -189,3 +189,21 @@ test('bounded journal reads preserve order, story totals and unreadable record h
  assert.deepEqual(selected.rows.map(r=>r.usage.prompt_tokens),Array.from({length:20},(_,i)=>38-2*i));
  assert.equal(selected.totals.openai.fields.prompt_tokens.sum,380);
 });
+
+test('Raw response is one-shot, story-scoped, cancellable and does not export the outgoing credential',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-obs-raw-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const o=createObservatory(root),story='a'.repeat(32),row={id:'fixture',story,model:'fixture',protocol:'openai'},config={key:'TEST_PRIVATE_KEY',stream:false},meta={status:200,bytes:40,contentType:'application/json'};
+ assert.equal(o.rawResponseObserver(row,config),null);
+ o.armRawResponse(story);
+ assert.equal(o.rawResponseObserver({...row,story:'b'.repeat(32)},config),null);
+ assert.equal(o.rawResponseObserver(row,{...config,stream:true}),null);
+ assert.equal(o.rawResponseObserver(row,{...config,originalCustom:true}),null);
+ const first=o.rawResponseObserver(row,config);assert.equal(typeof first,'function');assert.equal(o.rawResponseStatus(story).pending,true);
+ o.clearRawResponse(story);first('{"test":"TEST_PRIVATE_KEY"}',meta);assert.equal(o.rawResponse(story),null);
+ o.armRawResponse(story);const second=o.rawResponseObserver(row,config);
+ second('{"test":"TEST_PRIVATE_KEY"}',meta);
+ assert.equal(o.rawResponse(story).credentialRedacted,true);
+ assert(!JSON.stringify(o.rawResponse(story)).includes('TEST_PRIVATE_KEY'));
+ assert.equal(o.rawResponseObserver(row,config),null);
+ o.armRawResponse(story);assert.equal(o.rawResponse(story),null);
+});
