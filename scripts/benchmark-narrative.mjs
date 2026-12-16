@@ -1,0 +1,117 @@
+// Narrative Continuity acceptance: actual Spectrum compiler, active reviewed
+// sources and the ordinary 24k Living hand. No provider calls or real chats.
+// Run node scripts/benchmark-narrative.mjs [--sizes=1000,10000,30000] [--strict].
+import {performance} from 'node:perf_hooks';
+import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+import {emptyMemory,projectMemory,recapEnvelope,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
+import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
+import {buildAstralFocus} from '../lib/astral-focus.js';
+import {collectVolumePsyche} from '../lib/psyche-ledger.js';
+import {awarenessVersion} from '../lib/chronos.js';
+import {inheritStableMemory} from '../lib/stable-memory.js';
+
+const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const round=n=>Math.round(n*10)/10;
+const quote='Still here.';
+const old='Nero worked as an observatory assistant.';
+const current='Nero is the observatory director.';
+const secret='Silas concealed the sapphire map inside a false drawer.';
+const pattern='Ada tends to offer Rowan mint tea.';
+const mood='The observatory reminds Ada of a winter farewell.';
+const arcFirst='Ada suspected Rowan had lied about the telescope.';
+const arcLast='Ada reconsidered her suspicion about the telescope.';
+const rawEcho='Ada set the brass telescope beside the observatory window. Rowan listened. "'+quote+'"';
+const scene='Ada and Rowan enter the observatory. Ada examines the brass telescope near the window. Sebastian asks about Nero.';
+const body=p=>p.blocks.map(b=>b.content).join('\n');
+const wire=p=>p.messages.map(m=>typeof m.content==='string'?m.content:'').join('\n');
+const count=(s,v)=>s.split(v).length-1;
+const makeRow=(i,text,recap='An ordinary scene.',user=false)=>{const mes=user?text:'<ru>'+text+'</ru>\n<en><details><summary>recap</summary>\n'+recap+'\n</details></en>';return {name:user?'Player':'Narrator',is_user:user,mes,_memoryRef:{id:'narrative-'+i,hash:hash(mes)}}};
+export async function narrativeFixture(n){
+ if(!Number.isSafeInteger(n)||n<1000||n>30000)throw Error('Choose 1000–30000 messages');
+ const rows=Array.from({length:n},(_,i)=>makeRow(i,'Travellers continued along the road. Ordinary journey '+i+'.','Travellers continued along the road.',i%2===0));
+ const facts=[];
+ const put=(i,text,recap)=>{rows[i]=makeRow(i,text,recap);return rows[i]};
+ const f=(id,i,text,extra={})=>{const fact={id,kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],text,quote:text,source:rows[i]._memoryRef,message:i+1,...extra};facts.push(fact);return fact};
+ put(1,'Ada and Rowan met Sebastian and Nero.');const entities=['Ada','Rowan','Sebastian','Nero'].map(name=>({id:name.toLowerCase(),en:name,ru:({Ada:'Ада',Rowan:'Роуэн',Sebastian:'Себастьян',Nero:'Неро'})[name],aliases_en:[],aliases_ru:[],source:rows[1]._memoryRef,quote:name,canonicalByUser:true}));
+ put(3,rawEcho);f('echo',3,'Ada → Rowan: quiet reassurance; significance: a promise.',{category:'quote',quote});
+ put(5,old);const previous=f('old-position',5,old,{kind:'anima',category:'condition',slot:'condition:nero-position'});
+ const heard='Sebastian heard Nero say that he worked as an observatory assistant.';
+ put(7,heard);previous.individualAwareness=[{version:awarenessVersion(previous),subject:'Sebastian',state:'known',basis:'told',source:rows[7]._memoryRef,quote:heard}];
+ put(9,secret);f('secret',9,secret,{category:'secret',hidden:true,knows:['Silas']});
+ const firstTea='Ada offered Rowan a cup of mint tea.';
+ const secondTea='Ada brought Rowan mint tea during the rain.';
+ put(11,firstTea);put(91,secondTea);f('pattern',91,pattern,{kind:'anima',category:'condition',slot:'condition:psyche:ada:pattern-tea-rowan',hidden:true,knows:['Ada'],quote:secondTea,support:[{source:rows[11]._memoryRef,message:12,quote:firstTea}]});
+ const residue='INTERIOR [RESIDUE | owner: Ada | known: Ada]: '+mood;
+ put(13,'Ada remembered the winter farewell.',residue);put(51,'Ada remembered the winter farewell again.',residue);put(131,'Ada recalled that winter farewell.',residue);
+ const arc=(text,change)=>'INTERIOR [BELIEF | owner: Ada | known: Ada | arc: telescope-trust | change: '+change+']: '+text;
+ put(15,arcFirst,arc(arcFirst,'observed'));put(55,'Ada was unsure whether Rowan had lied about the telescope.',arc('Ada was unsure whether Rowan had lied about the telescope.','uncertain'));put(135,arcLast,arc(arcLast,'reconsidered'));
+ const lastState=Math.floor(n/2)+1;put(lastState,current);f('new-position',lastState,current,{kind:'anima',category:'condition',slot:previous.slot});
+ // No rare terms from the probe occur in the filler. Archive prose does not
+ // contain the sought quote or secret: delivery must come from actual ledgers.
+ for(let i=n-14;i<n;i++)rows[i]=makeRow(i,i===n-1?'The travellers settle their belongings. RECENT_NARRATIVE_TAIL':'The travellers wait quietly.','The travellers wait quietly.',i%2===0);
+ const volumes=[],byId=new Map(rows.map(r=>[r._memoryRef.id,r]));
+ for(let start=0;start+40<=n-14;start+=40){
+  const end=start+40,v={id:'nv'+start,title:'Journey '+start,from:start+1,to:end,source:rows.slice(start,end).map(r=>r._memoryRef),text:'# Narrative Chronicle\n- Travellers continued the journey. [m'+(start+1)+']\n- They stopped for the night. [m'+end+']',approvedAt:'fixture'};
+  const psyche=await collectVolumePsyche(v.source,async ref=>byId.get(ref.id),recapEnvelope);
+  if(psyche)v.psyche=psyche;
+  volumes.push(v);
+  // Distinct optional history to compete for memory. The verified quotation
+  // and assertion are actual source prose, not a synthetic source marker.
+  const i=start+20;if(i!==lastState){const text=rows[i].mes;const original=rows[i].is_user?text:text.match(/<ru>(.*?)<\/ru>/s)?.[1];if(original)f('journey-'+start,i,original);}
+ }
+ const state={...emptyMemory(),mode:'chronicle',recent:14,budget:24000,facts,volumes,entities,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3}};
+ return {rows,state,lastState};
+}
+export async function runNarrativeCase(n){
+ const {rows,state,lastState}=await narrativeFixture(n),before=hash({rows,state});
+ const measure=estimate;
+ const run=(draft,rs=rows,s=state,overrides={})=>{
+  const focus=buildAstralFocus(rs,draft,s),start=performance.now();
+  const p=projectMemory(s,rs,'',focus.query,null,measure,null,{adaptiveMandatoryBudget:true,continuity:focus.continuity,sceneText:focus.sceneText,contextualCues:[focus.denseCues.primary,...focus.denseCues.background],calendar:focus.calendar,...overrides});
+  const projectionMs=round(performance.now()-start);
+  return {p,projectionMs,body:body(p)};
+ };
+ const positive=run(scene),negative=run('Ada buys bread at the market.'),without=run(scene,rows,state,{narrativeDoctrine:false});
+ const start=performance.now(),compiled=compile({rows,memory:state,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:scene});
+ const compileMs=round(performance.now()-start),final=wire(compiled),p=positive.p,text=positive.body;
+ const selected=p.evidence.composer?.selectedIds??[],selectedWithout=without.p.evidence.composer?.selectedIds??[];
+ const checks={
+  activeMemoryFits:!p.blocked&&p.tokens+(p.evidence.composer?.recallReserve??0)<=24000,
+  compilerFits:!compiled.blocked&&compiled.budget.memoryBudget?.delivered<=24000&&compiled.budget.estimated<=92000,
+  ancientEchoSelected:(p.evidence.echoResonance?.selected??0)>0&&count(text,'EXACT WORDS: "'+quote+'"')===1,
+  ancientEchoDelivered:count(final,'EXACT WORDS: "'+quote+'"')===1,
+  unrelatedEchoNotBoosted:(negative.p.evidence.echoResonance?.matched??0)===0,
+  currentVersionDelivered:text.includes(current)&&final.includes(current),
+  historicalAwarenessDelivered:text.includes('HISTORICAL ANIMA')&&text.includes(old)&&text.includes('"Sebastian","known","m8"')&&final.includes('"Sebastian","known","m8"'),
+  secretRestricted:text.includes('HIDDEN · KNOWS: Silas')&&text.includes(secret)&&final.includes(secret),
+  reviewedPatternDelivered:text.includes(pattern)&&final.includes(pattern),
+  repeatedPsycheDelivered:text.includes('"distinctMessages":3')&&text.includes(mood)&&final.includes('"distinctMessages":3'),
+  arcEndpointsDelivered:text.includes(arcFirst)&&text.includes(arcLast)&&final.includes(arcFirst)&&final.includes(arcLast),
+  recentTailDelivered:final.includes('RECENT_NARRATIVE_TAIL'),
+  guidanceDoesNotDisplaceHistory:JSON.stringify(selected)===JSON.stringify(selectedWithout)&&p.psyche?.recall?.selected===without.p.psyche?.recall?.selected,
+  guidanceAccuratelyReported:(!p.evidence.narrativeDoctrine?.admitted||text.includes(LIVING_NARRATIVE_DOCTRINE))&&(!p.evidence.layerIdentity?.admitted||text.includes(LIVING_LAYER_IDENTITY))
+ };
+ // Rewind to a complete prefix, preserving reviewed old facts only.
+ const prefix=rows.slice(0,lastState),fork=inheritStableMemory(state,prefix.map(r=>r._memoryRef)),rolled=run(scene,prefix,fork);
+ const changedRows=[...rows];changedRows[3]=makeRow(3,'Ada replaced the previous reply.');
+ const stale=run(scene,changedRows);
+ const changedPsycheRows=[...rows];changedPsycheRows[131]=makeRow(131,'Ada selected a different scene.');
+ const stalePsyche=run(scene,changedPsycheRows);
+ const safety={
+  immutableInputs:before===hash({rows,state}),
+  branchNoFuture:!rolled.body.includes(current)&&!fork.facts.some(f=>f.id==='new-position'),
+  branchOldVersionRestored:rolled.body.includes(old),
+  editedEchoNotProjected:!stale.body.includes('EXACT WORDS: "'+quote+'"'),
+  editedPsycheNotCounted:!stalePsyche.body.includes('"distinctMessages":3')
+ };
+ return {messages:n,volumes:state.volumes.length,facts:state.facts.length,projectionMs:positive.projectionMs,compileMs,memoryTokens:p.tokens,wireMemoryTokens:compiled.budget.memoryBudget?.delivered??null,covered:p.covered.length,checks,safety,diagnostics:{echo:p.evidence.echoResonance,chronos:p.evidence.chronos,psyche:p.psyche?.recall,doctrine:p.evidence.narrativeDoctrine,identity:p.evidence.layerIdentity,warnings:compiled.warnings.slice(0,4)},passed:[...Object.values(checks),...Object.values(safety)].every(Boolean)};
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+ const args=process.argv.slice(2),sizes=args.find(a=>a.startsWith('--sizes='))?.slice(8).split(',').map(Number)??[1000,10000,30000];
+ let passed=true;
+ console.log(JSON.stringify({benchmark:'Narrative Continuity',context:100000,output:8000,memory:24000,method:'Spectrum UTF-8 token estimate',providerCalls:0,note:'Tests prompt delivery and replay, not generated prose quality.'}));
+ for(const n of sizes){const result=await runNarrativeCase(n);console.log(JSON.stringify(result));passed&&=result.passed;}
+ if(args.includes('--strict')&&!passed)process.exitCode=2;
+}
