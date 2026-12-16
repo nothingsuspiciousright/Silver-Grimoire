@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {archiveHandProjection} from '../lib/stable-memory.js';
-import {episodeConstellations} from '../lib/episode-constellations.js';
+import {episodeConstellations,constellationForeground} from '../lib/episode-constellations.js';
 import {balanceLivingMemory} from '../lib/eternal-memory.js';
 const text=[
  '# Narrative Chronicle',
@@ -146,4 +146,56 @@ test('group selection cannot duplicate an already admitted whole archive parent'
  assert(result.diagnostics.selectedIds.includes(bridge.id));
  assert(!result.diagnostics.selectedIds.includes(root.id));
  assert(result.diagnostics.constellationGroups.paths.some(p=>p.complete));
+});
+
+test('editorial pointers to separately protected passages never extend episode evidence',()=>{
+ const fixture=[
+  '# Narrative Chronicle',
+  '### Sunday, September 7, 1890 (`m1–m20`)',
+  '* **E1 (Breakfast)**: Raven ate porridge. [m1–m2]',
+  '* **E2 (Gallery)**: Raven discussed the flying inspection, crosswind and broom selection. [m3–m5]',
+  '* **E3 (Trophy Room)**: Raven found a silver compass plaque and brass telescope award. [m5–m8] *(Protected passages from `m9–m15`, including the end of Volume 4 `[m15]`, are retained separately.)*',
+  '* **E4 (Dinner)**: Raven drank tea. [m19–m20]'
+ ].join('\n');
+ const source=Array.from({length:20},(_,i)=>({id:'m'+(i+1),hash:'h'+(i+1)}));
+ const cards=archiveHandProjection({stableConfig:{living:true}},[{v:{id:'fixture',title:'History',text:fixture,source},start:0,end:20}],new Map(),s=>s.length).cards;
+ const child=cards.find(r=>r.episodeCard&&r.f.text.includes('Trophy Room'));
+ assert(child);
+ assert.deepEqual(child.sourceRanges,[[5,8]]);
+ assert(!child.f.text.includes('retained separately'));
+ assert(cards.find(r=>r.id===child.parentCard).f.text.includes('retained separately'));
+ const unrelated={...fact,id:'unrelated',index:14,f:{...fact.f,text:'Raven found a silver compass plaque and brass telescope award.'}};
+ const related={...unrelated,id:'related',index:6};
+ const result=episodeConstellations(cards,[unrelated,related],{cues:['flying inspection, crosswind, broom selection']});
+ assert(result.facts.has(related.id));assert(!result.facts.has(unrelated.id));
+});
+test('foreground moves complete selected chains, repeats only an exact foundation endpoint and stays bounded',()=>{
+ const c=episodeConstellations(cards,[fact],{cues:['Thursday flying inspection, crosswind, broom selection']});
+ const child=cards.filter(r=>r.episodeCard);
+ const endpoint={...fact,line:'GENESIS · world · '+fact.f.text};
+ const ordinary={id:'ordinary',line:'Unrelated ordinary record'};
+ const selected=[...child,ordinary];
+ const focus=constellationForeground(selected,c,[endpoint],{measure:s=>s.length,budget:24000});
+ assert(focus.text.includes('[ASTRAL RESONANCE'));
+ assert(focus.text.includes('Trophy Room'));assert(focus.text.includes(endpoint.line));
+ assert.equal(focus.text.split(endpoint.line).length,2);
+ assert.equal(focus.moved.size,2);assert(!focus.moved.has(ordinary.id));assert(!focus.moved.has(endpoint.id));
+ assert(focus.paths.some(p=>p.foundationEndpoint&&p.path.at(-1)===endpoint.id));
+ assert(focus.tokens<=1600);assert(!focus.text.includes(ordinary.line));
+ const optional=constellationForeground([...selected,endpoint],c,[],{measure:s=>s.length,budget:24000});
+ assert(optional.moved.has(endpoint.id));assert.equal(optional.text.split(endpoint.line).length,2);
+ const missing=constellationForeground([child[1]],c,[endpoint],{measure:s=>s.length,budget:24000});
+ assert.equal(missing.text,'');
+ const tiny=constellationForeground(selected,c,[endpoint],{measure:s=>s.length,budget:100});
+ assert.equal(tiny.text,'');assert.equal(tiny.moved.size,0);
+ const restricted=constellationForeground(selected,c,[{...endpoint,f:{...endpoint.f,hidden:true}}],{measure:s=>s.length,budget:24000});
+ assert(!restricted.text.includes(endpoint.line));
+ const render=(base,selected)=>{
+  const f=constellationForeground(selected,c,[endpoint],{measure:s=>s.length,budget:24000});
+  return [...base,...selected.filter(r=>!f.moved.has(r.id)).map(r=>r.line),f.text].join('\n');
+ };
+ const result=balanceLivingMemory({protectedLines:[endpoint.line],optionalRecords:child.map(r=>({...r,score:10,constellation:true,associationPath:c.episodes.get(r.id)?.path})),render,measure:s=>s.length,target:2000});
+ assert(result.diagnostics.selectedTokens<=2000);
+ assert(result.content.includes('[ASTRAL RESONANCE'));
+ for(const r of child)assert.equal(result.content.split(r.line).length,2);
 });
