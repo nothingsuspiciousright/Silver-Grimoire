@@ -97,3 +97,53 @@ test('diversity never overrides temporal priority or sends parent and excerpt to
  const exclusive=balanceLivingMemory({...options,optionalRecords:[child,parent],target:1000});
  assert.deepEqual(exclusive.diagnostics.selectedIds,[child.id]);
 });
+
+test('bounded two-hop paths retain the exact bridge and fact endpoint without further expansion',()=>{
+ const a=episode('a','epoch:one',9,'Raven examined an ivory telescope.',[[10,11]]);
+ const b=episode('b','epoch:one',10,'Raven repaired an amber lantern.',[[11,12]]);
+ const c=episode('c','epoch:one',11,'Raven recorded the silver compass and brass astrolabe.',[[12,13]]);
+ const d=episode('d','epoch:one',12,'Raven closed the wooden cabinet.',[[13,14]]);
+ const endpoint={...fact,id:'compass',index:12,f:{...fact.f,text:'The silver compass and brass astrolabe were recorded by Raven.'}};
+ const result=episodeConstellations([a,b,c,d],[endpoint],{cues:['ivory telescope'],entities:[{id:'raven',en:'Raven'}]});
+ assert.deepEqual(result.episodes.get('a')?.path,['a']);
+ assert.deepEqual(result.episodes.get('b')?.path,['a','b']);
+ assert.deepEqual(result.episodes.get('c')?.path,['a','b','c']);
+ assert.equal(result.episodes.get('c')?.depth,2);
+ assert(!result.episodes.has('d'));
+ assert.deepEqual(result.facts.get('compass')?.path,['a','b','c','compass']);
+ assert(result.episodes.get('a').score>result.episodes.get('b').score);
+ assert(result.episodes.get('b').score>result.episodes.get('c').score);
+});
+test('coherent group competes by relevance and admits the bridge and endpoint at exact cost',()=>{
+ const root={...episode('root','epoch:new',99,'root'),line:'R'.repeat(20),score:10,constellation:true,associationPath:['root']};
+ const bridge={...episode('bridge','epoch:old',9,'bridge'),line:'B'.repeat(10),score:7,constellation:true,associationPath:['root','bridge']};
+ const end={...fact,id:'endpoint',line:'E'.repeat(10),score:6,associationPath:['root','bridge','endpoint']};
+ const decoy={...fact,id:'decoy',line:'D'.repeat(70),score:8.5};
+ const options={protectedLines:['base'],optionalRecords:[root,bridge,end,decoy],render:(base,selected)=>[...base,...selected.map(r=>r.line)].join('\n'),measure:s=>s.length,target:100};
+ const result=balanceLivingMemory(options),d=result.diagnostics;
+ assert(d.selectedIds.includes(root.id)&&d.selectedIds.includes(bridge.id)&&d.selectedIds.includes(end.id));
+ assert(!d.selectedIds.includes(decoy.id));
+ assert(d.constellationGroups.paths.some(p=>p.path.at(-1)===end.id&&p.complete));
+ assert(d.constellationGroups.admitted.length>0);
+ assert(d.constellationGroups.tokens<=d.constellationGroups.budget);
+ assert(d.selectedTokens<=options.target);
+ const stronger=balanceLivingMemory({...options,optionalRecords:[root,bridge,end,{...decoy,score:11}]});
+ assert(stronger.diagnostics.selectedIds.includes(decoy.id));
+ assert(stronger.diagnostics.selectedTokens<=options.target);
+ const noRoom=balanceLivingMemory({...options,target:15,optionalRecords:[root,bridge,end]});
+ assert(!noRoom.diagnostics.selectedIds.includes(bridge.id));
+ assert.equal(noRoom.diagnostics.constellationGroups.admitted.length,0);
+ const ineligible=balanceLivingMemory({...options,optionalRecords:[{...root,sceneEligible:false},bridge]});
+ assert(!ineligible.diagnostics.selectedIds.includes(bridge.id));
+ assert.equal(ineligible.diagnostics.constellationGroups.candidates,0);
+});
+test('group selection cannot duplicate an already admitted whole archive parent',()=>{
+ const root={...episode('root','epoch:new',99,'root'),line:'R'.repeat(10),score:10,constellation:true,associationPath:['root']};
+ const bridge={...episode('bridge','epoch:old',9,'bridge'),line:'B'.repeat(10),score:7,constellation:true,associationPath:['root','bridge']};
+ const parent={id:root.parentCard,index:90,line:'P'.repeat(10),score:15,archiveCard:true};
+ const result=balanceLivingMemory({protectedLines:['base'],optionalRecords:[parent,root,bridge],render:(base,selected)=>[...base,...selected.map(r=>r.line)].join('\n'),measure:s=>s.length,target:100});
+ assert(result.diagnostics.selectedIds.includes(parent.id));
+ assert(result.diagnostics.selectedIds.includes(bridge.id));
+ assert(!result.diagnostics.selectedIds.includes(root.id));
+ assert(result.diagnostics.constellationGroups.paths.some(p=>p.complete));
+});
