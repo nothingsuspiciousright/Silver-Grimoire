@@ -34,7 +34,7 @@ test('chronology preserves conflicting experiences and rejects incompatible owne
  const selected=selectPsyche(h,'Ada letter',{measure,budget:2000});
  assert.match(selected.content,/attributed-sequence/);assert.match(selected.content,/not infer current state/i);
  assert.equal(selectPsyche(h,'letter',{measure,budget:2000}).selected.length,0);
- for(const x of [{owner:'Bea'},{kind:'private'},{declaredAudience:['Ada','Bea']},{message:1},{itemKey:'different'}]){
+ for(const x of [{owner:'Bea'},{kind:'private'},{declaredAudience:['Ada','Bea']},{message:1},{itemKey:'different'},{scope:'dream'}]){
   const z=linkMetamorphosis(psycheHistory([episode('a','belief',1),episode('b','belief',2,x)]));
   assert.equal(z.metamorphosis.ambiguous,1);assert.equal(z.metamorphosis.linked,0);
  }
@@ -53,4 +53,15 @@ test('active-volume replay drops changed psychological observations and restores
  assert.equal(stale.psyche.metamorphosis.linked,0);assert.equal(stale.psyche.metamorphosis.isolated,1);
  assert.ok(!stale.blocks.some(b=>b.content.includes('Began to doubt')));
  assert.equal(projectMemory(s,rows,'','Ada letter',null,measure).psyche.metamorphosis.linked,2);
+});
+
+test('Long psychological arcs retain their origin and latest observation even when a middle episode resonates',()=>{
+ const h=linkMetamorphosis(psycheHistory(Array.from({length:8},(_,i)=>episode('a'+i,'belief',i+1,{text:'Observation '+(i+1),readerVisibility:i===7?'withheld':'revealed'}))));
+ const middle=h.episodes[3].evolution;
+ assert.equal(middle.observations,8);
+ assert.deepEqual(middle.related.map(x=>x.message),[1,8]);
+ assert.equal(middle.related[1].readerVisibility,'withheld');
+ assert.deepEqual(h.episodes.at(-1).evolution.related.map(x=>x.message),[1,7]);
+ assert.deepEqual(h.episodes[0].evolution.related.map(x=>x.message),[7,8]);
+ assert.equal(h.metamorphosis.reviewedTransitions,0);
 });
