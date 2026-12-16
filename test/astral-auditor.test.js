@@ -680,3 +680,43 @@ test('parallel obligation closes with exact later evidence and unchanged restric
  const p=evidenceProjection([{...c,id:'old'},f],new Map([['one',{index:0}],['two',{index:1}]]));
  assert.equal(p.active.length,0);assert.deepEqual(p.closed.map(x=>x.id),[f.id]);
 });
+
+test('Chronos public awareness survives ordinary privacy review without changing HIDDEN semantics',async()=>{
+ const {replayIndividualAwareness}=await import('../lib/chronos.js');
+ const {evidenceRowMap}=await import('../lib/evidence-sources.js');
+ const prose=['Imelda recommended ash to Anne.','Anne told Sebastian about Imelda’s ash recommendation.','Sebastian explicitly forgot the conversation.'];
+ const localRefs=prose.map((_,i)=>({id:'aw'+i,hash:'hash'+i}));
+ const localRead=async r=>({mes:'<ru>'+prose[localRefs.findIndex(x=>x.id===r.id)]+'</ru><en>Unverified recap</en>'});
+ let s={...emptyMemory(),mode:'chronicle'};
+ s.stableConfig={...s.stableConfig,enabled:true,living:true};
+ s=await memoryAction(s,{type:'evidence-batch',origin:'model',from:1,to:3,items:[candidate(1,prose[0],'Imelda recommended ash to Anne.',{hidden:false,knows:['Anne','Imelda','Sebastian']})]},localRefs,localRead);
+ const c=s.candidates[0];
+ const proof=(subject,message,state,basis,quote=prose[message-1])=>({subject,message,state,basis,quote});
+ const observations=[proof('Anne',1,'known','experienced'),proof('Imelda',1,'known','experienced'),proof('Sebastian',2,'known','told'),proof('Sebastian',3,'unavailable','explicit-forgetting'),proof('Sebastian',2,'known','observed','Unverified recap'),proof('Ominis',2,'known','told'),proof('Sebastian',2,'known','inferred')];
+ const [d]=parseAuditResponse(JSON.stringify({decisions:[{id:c.id,decision:'approve',privacy:'public',reason:'Supported',awarenessProofs:observations}]}),[c.id]);
+ assert.equal(d.awarenessProofs.length,6);
+ const approved=await memoryAction(s,{type:'evidence-audit',items:[{...d,fingerprint:auditFingerprint(c)}]},localRefs,localRead);
+ assert.equal(approved.facts.length,1);assert.equal(approved.evidenceQuarantine.length,0);
+ const f=approved.facts[0];
+ assert.equal(f.hidden,false);assert.deepEqual(f.knows,[]);assert.equal(f.permissionProof,undefined);
+ assert.equal(f.individualAwareness.length,4);
+ assert.equal(approved.evidenceReport.results[0].awarenessCount,4);
+ const rows=await Promise.all(localRefs.map(async ref=>({...await localRead(ref),_memoryRef:ref})));
+ const replay=replayIndividualAwareness([f],f.individualAwareness,evidenceRowMap(rows));
+ assert.equal(replay.histories.find(h=>h.subject==='Sebastian').current.state,'unavailable');
+ assert.equal(replay.histories.find(h=>h.subject==='Ominis'),undefined);
+ const bad=await memoryAction(s,{type:'evidence-audit',items:[{...d,awarenessProofs:[proof('Anne',1,'known','experienced','Invented quote')],fingerprint:auditFingerprint(c)}]},localRefs,localRead);
+ assert.equal(bad.facts.length,1);assert.equal(bad.facts[0].individualAwareness,undefined);assert.equal(bad.evidenceQuarantine.length,0);
+});
+test('Chronos optional awareness cannot change a privacy verdict or attach to revised wording',async()=>{
+ let s={...emptyMemory(),mode:'chronicle'};s.stableConfig={...s.stableConfig,enabled:true,living:true};
+ s=await memoryAction(s,{type:'evidence-batch',origin:'model',from:1,to:1,items:[candidate(1,'A blue lantern was found.','A blue lantern was found.',{hidden:false,knows:['A']})]},refs,read);
+ const c=s.candidates[0],p={subject:'A',state:'known',basis:'observed',message:1,quote:c.quote};
+ const verdict={id:c.id,decision:'approve',privacy:'public',reason:'Supported',fingerprint:auditFingerprint(c),awarenessProofs:[p]};
+ const revised=await memoryAction(s,{type:'evidence-audit',items:[{...verdict,replacement:'A lantern was found.'}]},refs,read);
+ assert.equal(revised.facts.length,1);assert.equal(revised.facts[0].individualAwareness,undefined);
+ const restricted=await memoryAction(s,{type:'evidence-audit',items:[{...verdict,privacy:'restricted',confirmedKnows:[],permissionProof:[]}]},refs,read);
+ assert.equal(restricted.facts.length,1);assert.equal(restricted.facts[0].hidden,true);assert.equal(restricted.facts[0].individualAwareness,undefined);
+ const [parsed]=parseAuditResponse(JSON.stringify({decisions:[{...verdict,awarenessProofs:'malformed optional field'}]}),[c.id]);
+ assert.equal(parsed.decision,'approve');assert.equal(parsed.awarenessProofs,undefined);
+});
