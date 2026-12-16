@@ -213,5 +213,25 @@ test('Memory Constellation copies exact historical blocks and the complete snaps
  await dialog.getByRole('button',{name:'Копировать весь снимок памяти',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__memoryCopied).variant)).toBe(1);
  expect(await page.evaluate(()=>JSON.parse(window.__memoryCopied).delivery)).toEqual(delivery);
- await expect(dialog.getByRole('status')).toContainText('Скопировано');
+ await expect(dialog.locator('.memory-copy-feedback')).toContainText('Скопировано');
+});
+
+test('Memory Constellation exports the five-swipe comparison without switching variants',async({page})=>{
+ await page.goto('/');
+ const data={format:'Starlight Swipe Memory Comparison v1',revision:9,chosen:1,totalVariants:3,variants:[{variant:0,text:'First',delivery:null},{variant:1,text:'Second',delivery:{entries:[]}},{variant:2,text:'Third',delivery:{entries:[{text:'Own memory'}]}}]};
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:null}}));
+ await page.route('**/api/memory-swipe-comparison?*',route=>{
+  const q=new URL(route.request().url()).searchParams;expect(q.get('revision')).toBe('9');expect(q.get('message')).toBe('b'.repeat(32));return route.fulfill({json:data});
+ });
+ await page.evaluate(async()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__comparisonCopied=text}}});
+  const {openMemoryDelivery}=await import('/observatory.js');
+  openMemoryDelivery({id:'a'.repeat(32),revision:9},{id:7,valid:[0,1,2],chosen:1,model:'fixture'},'b'.repeat(32));
+ });
+ const dialog=page.locator('#memory-delivery');
+ await dialog.getByRole('button',{name:'Копировать последние пять свайпов + их память',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__comparisonCopied??'null'))).toEqual(data);
+ await expect(dialog.getByText('✧ Скопировано · 3 вариантов · без сохранённой памяти: 1',{exact:true})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Скачать JSON',exact:true})).toBeVisible();
+ await expect(dialog).toContainText('вариант 2');
 });
