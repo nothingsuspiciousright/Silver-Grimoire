@@ -243,6 +243,15 @@ const server=createServer(async(req,res)=>{
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Dictionary installation unavailable'});else if(!res.destroyed&&!res.writableEnded){res.write(JSON.stringify({phase:'error',detail:controller.signal.aborted?'Download cancelled or timed out':String(e.message).slice(0,240)})+'\n');res.end()}}
      finally{clearTimeout(timer)}return;
     }
+    if(url.pathname==='/api/memory-swipe-comparison'){
+     try{
+      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      const story=url.searchParams.get('story'),message=url.searchParams.get('message'),rev=url.searchParams.get('revision');
+      if(!/^[a-f0-9]{32}$/.test(story??'')||!/^[a-f0-9]{32}$/.test(message??'')||!/^\d+$/.test(rev??'')||!Number.isSafeInteger(Number(rev)))throw new LibraryError('Invalid historical message');
+      res.setHeader('Cache-Control','no-store');
+      json(res,200,await narrative.readMemorySwipeComparison(story,message,Number(rev)));
+     }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Historical comparison unavailable'})}return;
+    }
     if(url.pathname==='/api/memory-delivery'){
      try{
       if(req.method!=='GET'||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
