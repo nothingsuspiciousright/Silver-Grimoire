@@ -257,3 +257,22 @@ test('Historical diagnostics copy saved technical integrity without including th
  expect(JSON.stringify(report)).not.toContain('PRIVATE_STORY_SENTINEL');
  await expect(dialog.locator('.obs-copy-feedback')).toContainText('Скопировано');
 });
+
+test('Memory Constellation copies complete diagnostics for the selected old swipe in one click',async({page})=>{
+ await page.goto('/');
+ const data={format:'Starlight Swipe Memory Comparison v1',revision:9,chosen:1,totalVariants:12,variants:[{variant:1,text:'Old incomplete response',delivery:{entries:[{text:'Historical memory'}]},diagnostic:{finish:'stop',integrity:{transport:{explicitFinish:true,endSignal:'done-marker'}}}}]};
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:null}}));
+ await page.route('**/api/memory-swipe-comparison?*',route=>{
+  const q=new URL(route.request().url()).searchParams;expect(q.get('revision')).toBe('9');expect(q.get('variants')).toBe('1');return route.fulfill({json:data});
+ });
+ await page.evaluate(async()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__oldSwipeCopied=text}}});
+  const {openMemoryDelivery}=await import('/observatory.js');
+  openMemoryDelivery({id:'a'.repeat(32),revision:9},{id:7,valid:Array.from({length:12},(_,i)=>i),chosen:1,model:'fixture'},'b'.repeat(32));
+ });
+ const dialog=page.locator('#memory-delivery');
+ await dialog.getByRole('button',{name:'Копировать всё для диагностики этого свайпа',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__oldSwipeCopied??'null'))).toEqual(data);
+ await expect(dialog).toContainText('вариант 2');
+ await expect(dialog.getByRole('button',{name:'Скачать JSON',exact:true})).toBeVisible();
+});
