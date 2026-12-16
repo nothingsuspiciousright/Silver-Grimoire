@@ -269,6 +269,19 @@ const server=createServer(async(req,res)=>{
       json(res,200,{delivery:await narrative.readMemoryDelivery(story,message,Number(rev),Number(variant))});
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Historical memory unavailable'})}return;
     }
+    if(url.pathname==='/api/observatory/raw-response'){
+     try{
+      if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      const story=url.searchParams.get('story'),op=url.searchParams.get('op')??'status';
+      if(!/^[a-f0-9]{32}$/.test(story??''))throw new LibraryError('Invalid story ID',400);
+      res.setHeader('Cache-Control','no-store');
+      if(req.method==='GET'&&op==='status')json(res,200,observatory.rawResponseStatus(story));
+      else if(req.method==='GET'&&op==='download'){const value=observatory.rawResponse(story);if(!value)throw new LibraryError('Raw response unavailable',404);json(res,200,value)}
+      else if(req.method==='POST'&&req.headers.origin==='http://'+host&&op==='arm')json(res,200,observatory.armRawResponse(story));
+      else if(req.method==='POST'&&req.headers.origin==='http://'+host&&op==='clear')json(res,200,observatory.clearRawResponse(story));
+      else throw new LibraryError('Local same-origin request required',403);
+     }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Raw response unavailable'})}return;
+    }
     if(url.pathname==='/api/observatory'||url.pathname==='/api/observatory/payload'||url.pathname==='/api/observatory/record'){
      try{
       if(req.method!=='GET'||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
