@@ -146,6 +146,12 @@ test('last five swipes export pairs each saved answer with its own immutable mem
   assert.equal(item.delivery.relevance.fixture,item.variant);
   assert.equal(item.memoryStatus,item.variant===5?'compiler-only':'wire-observed');
  }
+ const old=await story.readMemorySwipeComparison(v.id,message,v.revision,[1]);
+ assert.equal(old.variants.length,1);assert.equal(old.variants[0].variant,1);assert.equal(old.variants[0].text,swipes[1]);
+ assert.equal(old.variants[0].delivery.entries[0].text,'Memory 1');
+ const pair=await story.readMemorySwipeComparison(v.id,message,v.revision,[6,0]);
+ assert.deepEqual(pair.variants.map(x=>x.variant),[0,6]);
+ for(const invalid of [[],[1,1],[7],[-1],[0,1,2,3,4,5]])await assert.rejects(story.readMemorySwipeComparison(v.id,message,v.revision,invalid),/Choose 1–5 available variants/);
  assert(!JSON.stringify(result).includes('must-not-export'));
  assert.equal(await exported(story,v.id,v.revision),before);
  assert.equal((await story.snapshot(v.id)).revision,v.revision);
