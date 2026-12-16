@@ -141,3 +141,34 @@ test('Chronos Infinity: 30000 source messages, 1000 independent fact versions an
  assert.equal(JSON.stringify({records,events}),before);
  t.diagnostic('30000 source rows / 1000 facts / 2000 observations: replay '+elapsed.toFixed(1)+' ms (synthetic CPU-only; no provider)');
 });
+
+test('Chronos Continuity delivers a superseded state as historical only for a named character and with the current state',async()=>{
+ const {awarenessSceneScores,historicalAwarenessRecords,prepareAwarenessProjection,renderAwarenessProjection,awarenessDelivery}=await import('../lib/chronos.js');
+ const {f,next,map,event}=awarenessFixture();
+ const old={...f,id:'old-job',kind:'anima',category:'condition',slot:'condition:nero_job',text:'Nero works as a teacher.'};
+ const current={...next,id:'new-job',kind:'anima',category:'condition',slot:old.slot,text:'Nero works as an Auror.'};
+ const records=[{id:current.id,f:current,index:4,line:'ANIMA · condition · STATE KEY: '+current.slot+' · '+current.text}];
+ const reviewed=replayIndividualAwareness([old,current],[event('Sebastian',1,'known','told',old)],map);
+ const awareness={versions:[awarenessVersion(old),awarenessVersion(current)],reviewedHistories:reviewed.histories,histories:[]};
+ const historical=historicalAwarenessRecords([old],records,awareness,'Sebastian walks into the room.',{rowMap:map});
+ assert.equal(historical.length,1);
+ assert(historical[0].line.includes('HISTORICAL ANIMA'));
+ assert.equal(historical[0].requiresLine,records[0].line);
+ assert.equal(historicalAwarenessRecords([old],records,awareness,'Ominis walks into the room.',{rowMap:map}).length,0);
+ assert.equal(historicalAwarenessRecords([old],records,awareness,'Sebastian walks into the room.',{rowMap:map,blockedSlots:[old.slot]}).length,0);
+ assert.equal(historicalAwarenessRecords([old],[{...records[0],index:0}],awareness,'Sebastian',{rowMap:map}).length,0);
+ assert.equal(awarenessSceneScores(historical,awareness,'Sebastian').get(old.id).score,1.25);
+ assert.equal(awarenessSceneScores(historical,awareness,'Sebastians').size,0);
+ const candidates=prepareAwarenessProjection([...records,...historical],awareness);
+ const measure=s=>Math.ceil(s.length/4),plain=records[0].line+'\n[/VERIFIED MEMORY]';
+ const delivered=renderAwarenessProjection(plain,candidates,{measure,budget:24000});
+ assert(delivered.content.includes(current.text));
+ assert(delivered.content.includes('superseded states, not current truth'));
+ assert(delivered.content.includes(old.text));
+ assert(delivered.content.includes('"Sebastian","known","m2"'));
+ assert.equal(awarenessDelivery(delivered.content,candidates,measure).tokens,delivered.tokens);
+ assert.equal(renderAwarenessProjection('[/VERIFIED MEMORY]',candidates,{measure,budget:24000}).ids.length,0);
+ assert.equal(renderAwarenessProjection(plain,candidates,{measure,budget:100}).content,plain);
+ const updated={...awareness,reviewedHistories:replayIndividualAwareness([old,current],[event('Sebastian',1,'known','told',old),event('Sebastian',5,'known','told',current)],map).histories};
+ assert.equal(historicalAwarenessRecords([old],records,updated,'Sebastian',{rowMap:map}).length,0);
+});
