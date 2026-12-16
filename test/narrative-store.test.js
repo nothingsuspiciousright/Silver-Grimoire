@@ -125,3 +125,31 @@ test('chat card favorite and recoverable trash preserve history and export',asyn
  v=await story.mutate(id,{revision:v.revision,op:'recover-partial',mode:'continue',text:' completed.</ru>'});
  saved=rows(await exported(story,id,v.revision));assert.equal(saved[2].mes,partial+' completed.</ru>');assert.deepEqual(saved[2].swipes,[partial,partial+' completed.</ru>']);assert.equal(v.messages,3);assert.equal((await story.snapshot(id)).rowIds[2],tail);assert.equal((await story.snapshot(id)).rowIds[0],first);
  });
+
+test('last five swipes export pairs each saved answer with its own immutable memory',async t=>{
+ const {story,lib}=await setup(t);
+ const swipes=Array.from({length:7},(_,i)=>'Answer '+i+'\n<en>recap '+i+'</en>'),info=[];
+ for(let i=0;i<7;i++){
+  const ref=i===4?null:await story.saveMemoryDelivery({mode:'chronicle',generationMode:'regenerate',wireObserved:i!==5,entries:[{source:'memory:verified',role:'system',tokens:i+1,text:'Memory '+i,confirmed:i!==5}],relevance:{version:1,items:[],fixture:i}});
+  info.push({send_date:'2026-01-0'+(i+1),extra:{memory_trace_ref:ref,model:'model-'+i,generation_mode:'regenerate',finish_reason:'stop',usage:{prompt_tokens:100+i},api_key:'must-not-export',reasoning:'must-not-export'}});
+ }
+ const row={name:'Narrator',is_user:false,mes:swipes[1],swipes,swipe_id:1,swipe_info:info,extra:info[1].extra};
+ const {entry}=await lib.importStream(Readable.from([Buffer.from(JSON.stringify(row)+'\n')]),'Comparison.jsonl');
+ const v=await story.create({source:entry.id}),message=(await story.snapshot(v.id)).rowIds[0],before=await exported(story,v.id,v.revision);
+ const result=await story.readMemorySwipeComparison(v.id,message,v.revision);
+ assert.equal(result.totalVariants,7);assert.equal(result.chosen,1);
+ assert.deepEqual(result.variants.map(x=>x.variant),[2,3,4,5,6]);
+ for(const item of result.variants){
+  assert.equal(item.text,swipes[item.variant]);assert.equal(item.model,'model-'+item.variant);assert.equal(item.usage.prompt_tokens,100+item.variant);
+  if(item.variant===4){assert.equal(item.delivery,null);assert.equal(item.memoryStatus,'unavailable');continue}
+  assert.equal(item.delivery.entries[0].text,'Memory '+item.variant);
+  assert.equal(item.delivery.relevance.fixture,item.variant);
+  assert.equal(item.memoryStatus,item.variant===5?'compiler-only':'wire-observed');
+ }
+ assert(!JSON.stringify(result).includes('must-not-export'));
+ assert.equal(await exported(story,v.id,v.revision),before);
+ assert.equal((await story.snapshot(v.id)).revision,v.revision);
+ const single=await story.create({title:'No snapshot',text:'Single response',role:'assistant'});
+ const singleResult=await story.readMemorySwipeComparison(single.id,(await story.snapshot(single.id)).rowIds[0],single.revision);
+ assert.equal(singleResult.variants.length,1);assert.equal(singleResult.variants[0].delivery,null);
+});
