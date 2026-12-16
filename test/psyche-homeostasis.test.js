@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {psycheHistory,selectPsyche} from '../lib/psyche-history.js';
-import {groupRepeatedRecall,recallSignature} from '../lib/psyche-homeostasis.js';
+import {groupRepeatedRecall,recallSignature,repeatedObservationIndex} from '../lib/psyche-homeostasis.js';
 const measure=s=>Math.ceil(s.length/3);
 const episode=(id,message,extra={})=>({id,message,line:1,kind:'private',owner:'Ada',hidden:true,readerVisibility:'revealed',visibilityBasis:'declared',declaredAudience:['Ada'],confirmedKnows:[],scope:'unknown',status:'attributed',text:'The letter brought back winter.',quote:'source '+id,...extra});
 test('Homeostasis keeps one exact repeated observation in recall without changing archive or asserting duration',()=>{
@@ -28,4 +28,23 @@ test('Compact conditional guidance preserves safeguards and leaves room for dist
  assert.match(r.content,/Do not infer current state/);
  const p=selectPsyche(psycheHistory([episode('c',3,{kind:'residue',itemKey:'letter'})]),'Ada letter winter',{measure,budget:768});
  assert.match(p.content,/Associations are personal/);
+});
+
+test('Psyche recurrence counts distinct source messages, not identical annotations or events',()=>{
+ const a=episode('a',1),b=episode('b',40),c=episode('c',90),duplicate=episode('d',90);
+ const variants=[episode('private-audience',120,{declaredAudience:['Ada','Bea']}),episode('dream',130,{scope:'dream'}),episode('other',140,{owner:'Bea'}),episode('arc',150,{arcKey:'other'})];
+ const h=psycheHistory([a,b,c,duplicate,...variants]);
+ const before=JSON.stringify(h),index=repeatedObservationIndex(h.episodes);
+ const count=index.get(recallSignature(a));assert.deepEqual(count,{distinctMessages:3,firstMessage:1,lastMessage:90,status:'repeated attributed observation, not event count or continuous state'});
+ assert.equal(index.size,1);
+ const selected=selectPsyche(psycheHistory([a,b,c,duplicate]),'Ada letter winter',{measure,budget:2000});
+ assert.equal(selected.selected.length,1);assert.equal(selected.resonance.recurrenceDelivered,1);
+ assert.match(selected.content,/"distinctMessages":3/);assert.match(selected.content,/"firstMessage":1,"lastMessage":90/);
+ assert.match(selected.content,/not event count or continuous state/);
+ const one=selectPsyche(psycheHistory([c]),'Ada letter winter',{measure,budget:2000});
+ const tight=selectPsyche(psycheHistory([a,b,c]),'Ada letter winter',{measure,budget:one.tokens});
+ assert.deepEqual(tight.selected,['c']);assert.equal(tight.resonance.recurrenceDelivered,0);
+ assert.equal(tight.content,one.content);assert.equal(JSON.stringify(h),before);
+ const rolledBack=repeatedObservationIndex([a,b]);assert.equal(rolledBack.get(recallSignature(a)).distinctMessages,2);
+ assert.equal(rolledBack.get(recallSignature(a)).lastMessage,40);
 });
