@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyMemory,inspectNavigator,projectMemory} from '../lib/memory-core.js';
+import {emptyMemory,inspectNavigator,projectMemory,LIVING_NARRATIVE_DOCTRINE} from '../lib/memory-core.js';
 import {evidenceAction} from '../lib/evidence-core.js';
 import {inheritStableMemory} from '../lib/stable-memory.js';
 import {navigatorHierarchy} from '../lib/navigator-hierarchy.js';
@@ -138,4 +138,31 @@ test('Living Memory delivers Chronos with its fact, charges exact tokens, and ro
  assert(!earlier.blocked);assert.equal(JSON.stringify(state),before);
  const paused=projectMemory({...state,worldPulseEnabled:false},[first,second,third],'','ash broom recommendation',null,measure);
  assert(!paused.blocks.some(b=>b.content.includes('[CHRONOS · individual awareness]')));
+});
+
+test('Living Narrative Doctrine is measured once, respects existing knowledge guards and never blocks a fitting protected core',()=>{
+ const history=[row(0,'Ada gave Rowan the blue scarf.'),row(1,'Current scene.')];
+ const fact={id:'gift',kind:'genesis',category:'event',scope:'current',hidden:true,knows:['Ada','Rowan'],text:history[0].mes,quote:history[0].mes,message:1,source:ref(0)};
+ const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts:[fact]};
+ const measure=s=>Math.ceil(s.length/4),before=JSON.stringify(state);
+ const project=(options={},m=state)=>projectMemory(m,history,'','blue scarf',null,measure,null,options);
+ const ordinary=project(),wire=ordinary.blocks.map(b=>b.content).join('\n');
+ assert(!ordinary.blocked);
+ assert.equal(wire.split(LIVING_NARRATIVE_DOCTRINE).length-1,1);
+ assert(wire.includes('HIDDEN · KNOWS: Ada, Rowan'));
+ assert(wire.includes('Characters must not act or speak from unconfirmed knowledge.'));
+ assert(wire.includes('Honor individual knowledge, player agency, temporal scope and later development.'));
+ assert.equal(ordinary.evidence.narrativeDoctrine.admitted,true);
+ assert.equal(ordinary.tokens,ordinary.blocks.reduce((n,b)=>n+measure(b.content),0));
+ const bare=project({narrativeDoctrine:false});
+ assert(!bare.blocked);assert(!bare.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
+ const tight=project({contextTarget:bare.tokens});
+ assert(!tight.blocked);assert(tight.tokens<=bare.tokens);
+ assert.equal(tight.evidence.narrativeDoctrine.admitted,false);
+ assert(tight.blocks.some(b=>b.content.includes(fact.text)));
+ const legacy=project({}, {...state,stableConfig:{...state.stableConfig,living:false}});
+ assert(!legacy.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
+ const paused=project({}, {...state,memoryPaused:true});
+ assert(!paused.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
+ assert.equal(JSON.stringify(state),before);
 });
