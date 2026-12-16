@@ -496,7 +496,7 @@ export function openMessageItemization(row,story=null){
  const saveComparison=button('Скачать JSON',()=>{if(!comparisonText)return;const url=URL.createObjectURL(new Blob([comparisonText],{type:'application/json'})),a=el('a');a.href=url;a.download='starlight-swipe-comparison.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});
  saveComparison.hidden=true;
  async function copySelected(variants=null){
-  copyComparison.disabled=copyOlder.disabled=selection.disabled=true;saveComparison.hidden=true;compareArea.hidden=true;compareArea.value='';comparisonText='';compareStatus.textContent='Чтение сохранённых вариантов…';
+  copyComparison.disabled=copyOlder.disabled=copyCurrent.disabled=selection.disabled=true;saveComparison.hidden=true;compareArea.hidden=true;compareArea.value='';comparisonText='';compareStatus.textContent='Чтение сохранённых вариантов…';
   try{
    const q=new URLSearchParams({story:story.id,revision:String(story.revision),message});if(variants!==null)q.set('variants',variants.join(','));
    const pending=fetch('/api/memory-swipe-comparison?'+q,{headers:{'X-Starlight-Import':'1'},cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data.variants))throw Error('Invalid comparison');return {data,text:JSON.stringify(data,null,2)}});
@@ -511,9 +511,10 @@ export function openMessageItemization(row,story=null){
    if(copied){compareStatus.textContent='✧ Скопировано · '+report;return}
    compareArea.value=text;compareArea.hidden=false;compareArea.focus();compareArea.select();compareStatus.textContent='Буфер обмена недоступен · '+report+' · скачай JSON или скопируй выделенный текст.';
   }catch(e){if(!controller.signal.aborted&&dialog.isConnected)compareStatus.textContent='Не удалось прочитать сравнение · '+e.message}
-  finally{copyComparison.disabled=copyOlder.disabled=selection.disabled=false}
+  finally{copyComparison.disabled=copyOlder.disabled=copyCurrent.disabled=selection.disabled=false}
  }
  const copyComparison=button('Копировать последние пять свайпов + их память',()=>void copySelected());
+ const copyCurrent=button('Копировать всё для диагностики этого свайпа',()=>void copySelected([valid.includes(row.chosen)?row.chosen:valid[0]]));
  const copyOlder=button('Копировать выбранные свайпы',()=>{
   const value=selection.value.trim();
   if(!/^\d+(?:[\s,]+\d+){0,4}$/.test(value)){compareStatus.textContent='Укажи от одного до пяти номеров через запятую.';return}
@@ -521,7 +522,7 @@ export function openMessageItemization(row,story=null){
   if(new Set(numbers).size!==numbers.length||numbers.some(n=>!Number.isSafeInteger(n)||n<1||n>valid.length)){compareStatus.textContent='Проверь номера свайпов: от 1 до '+valid.length+', без повторов.';return}
   void copySelected(numbers.map(n=>valid[n-1]));
  });
- compare.append(copyComparison,selectionNote,selection,copyOlder,saveComparison,el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
+ compare.append(copyCurrent,copyComparison,selectionNote,selection,copyOlder,saveComparison,el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
  body.insertBefore(compare,note);
  const label=s=>s==='memory:verified'?'Genesis / Anima · подтверждённая память':s==='memory:world-pulse'?'World Pulse':s==='memory:psyche'?'Psyche · психологическая память':s.startsWith('memory:summary')?'Summary':s.startsWith('memory:recall:')?'Deep Archive · найденное воспоминание':'Chronicle · архивный блок';
   function paint(delivery){
