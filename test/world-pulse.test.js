@@ -89,3 +89,58 @@ test('Veil packs historical journal rows losslessly without making old holders c
  assert.match(p.base,/Historical rows only/);
  assert(!projectWorldPulse(rows.slice(0,1),{...memory,stableConfig:{living:true}},{measure:s=>s.length}).base.includes('New secret'));
 });
+
+test('Living Awareness replays provisional later knowledge from selected completed original prose only',async()=>{
+ const {awarenessVersion}=await import('../lib/chronos.js');
+ const first=row(0,reply('Imelda recommended ash to Anne.'));
+ const fact={id:'ash-fact',kind:'genesis',scope:'current',category:'event',hidden:false,knows:[],text:'Imelda recommended ash to Anne.',quote:'Imelda recommended ash to Anne.',source:first._memoryRef};
+ const version=awarenessVersion(fact),quote='Anne told Sebastian about Imelda’s ash recommendation.';
+ const observation={op:'AWARENESS',version,subject:'Sebastian',state:'known',basis:'told',quote};
+ const learned=row(1,reply(quote,[observation]));
+ const m={...memory,stableConfig:{enabled:true,living:true},facts:[fact]};
+ const a=projectWorldPulse([first,learned],m);
+ assert.equal(a.awareness.events.length,1);
+ assert.equal(a.awareness.histories[0].current.state,'known');
+ assert.equal(a.diagnostics.chronos.provisional,true);
+ assert.equal(a.awareness.events[0].source.id,'row1');
+ assert(!a.base.includes('ash recommendation'));assert.deepEqual(fact.knows,[]);
+ const lost=row(2,reply('Sebastian explicitly forgot the conversation.',[{...observation,state:'unavailable',basis:'explicit-forgetting',quote:'Sebastian explicitly forgot the conversation.'}]));
+ const b=projectWorldPulse([first,learned,lost],m);
+ assert.equal(b.awareness.histories[0].current.state,'unavailable');
+ assert.equal(b.awareness.histories[0].observations.length,2);
+ assert.equal(projectWorldPulse([first,learned],m).awareness.histories[0].current.state,'known');
+ for(const bad of [
+  {...learned,worldPulseSwipeMismatch:true},
+  {...learned,swipe_id:1,swipes:[learned.mes,'different selected text']},
+  row(1,reply('Sebastian waited.',[observation])),
+  row(1,reply('Sebastian waited.',[{...observation,quote:'Unverified recap'}])),
+  row(1,'<ru>'+quote+'</ru><!--SC_WORLD_DELTA '+JSON.stringify([observation])+'-->'),
+  row(1,reply(quote,[{...observation,version:'stale-version'}])),
+  row(1,reply(quote,[observation]),true)
+ ]){
+  const p=projectWorldPulse([first,bad],m);
+  assert.equal(p.awareness.events.length,0);
+ }
+ assert.equal(projectWorldPulse([first,learned],{...m,facts:[{...fact,hidden:true}]}).awareness.events.length,0);
+ assert.equal(projectWorldPulse([first,learned],{...m,facts:[{...fact,text:'A different claim'}]}).awareness.events.length,0);
+});
+test('Living Awareness isolates branches and optional malformed annotations cannot roll back ordinary world operations',async()=>{
+ const {awarenessVersion}=await import('../lib/chronos.js');
+ const first=row(0,reply('Imelda recommended ash to Anne.',[add]));
+ const fact={id:'ash-fact',kind:'genesis',scope:'current',category:'event',hidden:false,knows:[],text:'Imelda recommended ash to Anne.',quote:'Imelda recommended ash to Anne.',source:first._memoryRef};
+ const quote='Anne told Sebastian about the ash broom.';
+ const op={op:'AWARENESS',version:awarenessVersion(fact),subject:'Sebastian',state:'known',basis:'told',quote};
+ const main=row(1,reply(quote,[op,{op:'AWARENESS',state:'invalid'},{op:'DONE',id:add.id}]));
+ const m={...memory,stableConfig:{enabled:true,living:true},facts:[fact]};
+ const normal=projectWorldPulse([first,main],m);
+ assert.equal(normal.awareness.events.length,1);assert.equal(normal.awareness.rejected,1);
+ assert.equal(replayAnima([first,main]).active[0].status,'done');
+ const fork=row(2,reply('A different timeline begins.',[{op:'BRANCH',id:'alternate'}]));
+ const cross=row(3,reply(quote,[op]));
+ const other=projectWorldPulse([first,main,fork,cross],m);
+ assert.equal(other.awareness.events.length,0);assert.equal(other.awareness.deferred,2);
+ const back=row(4,reply('The main timeline resumes.',[{op:'BRANCH',id:'main'}]));
+ const returned=projectWorldPulse([first,main,fork,cross,back],m);
+ assert.equal(returned.awareness.events.length,1);
+ assert.equal(returned.awareness.histories[0].current.message,2);
+});
