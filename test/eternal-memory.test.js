@@ -154,10 +154,16 @@ test('Living Narrative Doctrine is measured once, respects existing knowledge gu
  assert(wire.includes('Honor individual knowledge, player agency, temporal scope and later development.'));
  assert.equal(ordinary.evidence.narrativeDoctrine.admitted,true);
  assert.equal(ordinary.evidence.layerIdentity.admitted,true);
+ assert.equal(ordinary.evidence.layerIdentity.reason,'residual-budget');
+ assert.equal(ordinary.evidence.composer.guidanceTokens,ordinary.tokens-project({narrativeDoctrine:false}).tokens);
  assert.equal(wire.split(LIVING_LAYER_IDENTITY).length-1,1);
- assert(wire.includes('Chronos separates each character’s knowledge from world truth.'));
- assert(wire.includes('Echoes preserves actual words, not their truth'));
- assert(wire.includes('historical context is not present state, narrator access is not character access, and retrieval relevance is not proof.'));
+ assert(wire.includes('CHRONOS / CHRONOS HISTORICAL = individual awareness, not world truth'));
+ assert(wire.includes('ECHO = Echoes, exact words, not their truth'));
+ assert(wire.includes('GENESIS · object / ANIMA · object = Relicarium'));
+ assert(wire.includes('GENESIS · divergence = Divergence'));
+ assert(wire.includes('SOLA ANIMA | CURRENT WORLD STATE = World Pulse'));
+ assert(wire.includes('day/time/due/reminder = Aeterna'));
+ assert(wire.includes('Historical context is not present state; narrator access is not character access; relevance is not proof.'));
  assert(wire.includes('Honor the established story calendar, scheduled events and existing commitments'));
 
  assert.equal(ordinary.tokens,ordinary.blocks.reduce((n,b)=>n+measure(b.content),0));
