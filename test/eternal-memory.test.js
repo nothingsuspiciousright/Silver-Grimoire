@@ -119,7 +119,7 @@ test('Living Memory delivers Chronos with its fact, charges exact tokens, and ro
  const version=awarenessVersion(fact),learned='Anne told Sebastian about the ash broom.',forgot='Sebastian explicitly forgot the conversation.';
  const second=row(1,'<ru>'+learned+'</ru><en>Anne spoke to Sebastian.</en>');
  fact.individualAwareness=[{version,subject:'Sebastian',state:'known',basis:'told',source:second._memoryRef,quote:learned}];
- const third=row(2,'<ru>'+forgot+'</ru><!--SC_WORLD_DELTA '+JSON.stringify([{op:'AWARENESS',version,subject:'Sebastian',state:'unavailable',basis:'explicit-forgetting',quote:forgot}])+'-->\n<en>Sebastian forgot.</en>');
+ const third=row(2,'<ru>'+forgot+'</ru><!--SC_WORLD_DELTA '+JSON.stringify([{op:'AWARENESS',version,subject:'Sebastian',state:'unavailable',basis:'explicit-forgetting',quote:forgot}])+'-->\n<en><details><summary>recap</summary>Sebastian forgot.</details></en>');
  const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts:[fact]};
  const before=JSON.stringify(state),measure=s=>Math.ceil(s.length/4);
  const project=history=>projectMemory(state,history,'','ash broom recommendation',null,measure);
