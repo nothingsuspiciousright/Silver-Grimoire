@@ -278,6 +278,37 @@ export function mountObservatory(parent,story){
  });
  result.append(note,area,button('Скачать payload JSON',()=>{const u=URL.createObjectURL(new Blob([area.value],{type:'application/json'})),a=el('a');a.href=u;a.download='starlight-payload.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}));
  group.append(show,result,feedback);body.append(group);
+ if(story&&!all){
+  const capture=el('section','panel-card'),captureStatus=el('p','panel-note');
+  captureStatus.setAttribute('role','status');
+  const rawApi=async(op,method='GET')=>{
+   const q=new URLSearchParams({story:story.id,op});
+   const r=await fetch('/api/observatory/raw-response?'+q,{method,headers:{'X-Starlight-Import':'1'},cache:'no-store'});
+   if(!r.ok)throw Error('HTTP '+r.status);
+   return r.json();
+  };
+  function paintRaw(v){
+   if(!capture.isConnected)return;
+   captureStatus.textContent=v.available?'✧ Ответ перехвачен · '+v.id:v.pending?'Ожидание ответа…':v.armed?'✧ Перехват вооружён · следующий JSON-ответ':'Перехват выключен';
+   saveRaw.disabled=!v.available;armRaw.disabled=!!(v.armed||v.pending);clearRaw.disabled=!(v.armed||v.pending||v.available);
+  }
+  const armRaw=button('Перехватить следующий JSON-ответ',async()=>{armRaw.disabled=true;try{paintRaw(await rawApi('arm','POST'))}catch(e){captureStatus.textContent=e.message;armRaw.disabled=false}});
+  const clearRaw=button('Очистить / отменить перехват',async()=>{try{paintRaw(await rawApi('clear','POST'))}catch(e){captureStatus.textContent=e.message}});
+  const saveRaw=button('Скачать исходный HTTP-ответ',async()=>{
+   saveRaw.disabled=true;
+   try{
+    const data=await rawApi('download');
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=el('a');
+    a.href=url;a.download='starlight-raw-response-'+data.id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    captureStatus.textContent='✧ Исходный ответ экспортирован · '+data.id;
+   }catch(e){captureStatus.textContent=e.message}finally{saveRaw.disabled=false}
+  });
+  armRaw.disabled=clearRaw.disabled=saveRaw.disabled=true;
+  capture.append(el('h3','','✧ Raw HTTP Response'),el('p','panel-note','Один следующий ответ текущей истории · OpenAI-compatible, Streaming OFF, без Original Custom Router. Хранится только в оперативной памяти до очистки, нового перехвата или перезапуска. Может содержать приватный текст и дополнительные данные провайдера; проверь файл перед отправкой.'),armRaw,saveRaw,clearRaw,captureStatus);
+  body.append(capture);
+  rawApi('status').then(paintRaw).catch(e=>{captureStatus.textContent='Перехват недоступен · '+e.message});
+ }
+
  const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
  const latestAudit=data.rows.find(r=>r.mode==='memory-auditor');
  contextHost=null;if(story&&!all){contextHost=el('div','obs-local-context');body.append(contextHost);paintLocalContext();}
