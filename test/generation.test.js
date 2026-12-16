@@ -810,3 +810,27 @@ test('All native prompt modes keep their protocol headers and explicit adaptatio
   assert.equal(calls,1);
  }
 });
+
+test('Armed raw JSON capture preserves every provider field before extraction and never changes generation',async t=>{
+ const {id,n,s,story}=await setup(t);
+ const {createObservatory}=await import('../lib/observatory.js');
+ const root=await mkdtemp(join(tmpdir(),'starlight-raw-response-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const obs=createObservatory(root);
+ const original='{\n "choices":[{"message":{"content":"<ru>Incomplete."},"finish_reason":"stop"},{"message":{"content":"Other choice"},"finish_reason":"length"}],\n "usage":{"prompt_tokens":50,"completion_tokens":10},"upstream":{"finishReason":"MAX_TOKENS","extra":"unknown"}\n}';
+ const requests=[];
+ const generate=createGeneration(n,s,id,async(url,options)=>{requests.push(JSON.parse(options.body));return new Response(original,{status:200,headers:{'content-type':'application/json'}})},obs);
+ const connectionConfig={...config,stream:false};
+ assert.equal(obs.rawResponse(story.id),null);
+ obs.armRawResponse(story.id);
+ const saved=await generate({story:story.id,revision:0,connection:connectionConfig,draft:'Hello'},signal(),()=>{});
+ const capture=obs.rawResponse(story.id);
+ assert.ok(capture);assert.equal(capture.body,original);assert.equal(capture.receivedBytes,Buffer.byteLength(original));assert.equal(capture.httpStatus,200);assert.equal(capture.credentialRedacted,false);
+ assert.equal(JSON.parse(capture.body).upstream.finishReason,'MAX_TOKENS');
+ const record=await obs.record(capture.id);assert.equal(record.finish,'stop');assert.equal(record.integrity.provider.structure.status,'incomplete');
+ const rows=await history(n,saved);assert.equal(rows.at(-1).mes,'<ru>Incomplete.');
+ assert.equal(requests.length,1);assert.equal(requests[0].stream,false);
+ assert.equal(obs.rawResponseStatus(story.id).armed,false);assert.equal(obs.rawResponseStatus(story.id).pending,false);
+ assert.equal(obs.rawResponse('b'.repeat(32)),null);
+ assert.equal(createObservatory(root).rawResponse(story.id),null);
+ obs.clearRawResponse(story.id);assert.equal(obs.rawResponse(story.id),null);
+});
