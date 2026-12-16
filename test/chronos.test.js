@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {knowledgeEvidence,epochKnowledgeReview,CHRONOS_RULES,awarenessVersion,replayIndividualAwareness} from '../lib/chronos.js';
+import {knowledgeEvidence,epochKnowledgeReview,CHRONOS_RULES,awarenessVersion,replayIndividualAwareness,prepareAwarenessProjection,renderAwarenessProjection,awarenessDelivery} from '../lib/chronos.js';
 const ref=(id,hash='hash-'+id)=>({id,hash});
 test('Chronos uses active source positions, not claimed proof numbers or inferred acquisition',()=>{
  const map=new Map([['a',{hash:'hash-a',index:3}],['b',{hash:'hash-b',index:145}]]);
@@ -88,4 +88,32 @@ test('Individual Awareness preserves simultaneous conflicts and never merges sub
  assert.equal(a.histories.find(h=>h.subject==='Sebastian').observations.length,2);
  assert.equal(a.histories.find(h=>h.subject==='Sebastian').current.state,'uncertain');
  assert.equal(a.histories.find(h=>h.subject==='S. Sallow').current.state,'known');
+});
+
+test('Chronos projection binds reviewed and later provisional observations to the exact delivered version',()=>{
+ const {f,next,events,map}=awarenessFixture(),version=awarenessVersion(f),nextVersion=awarenessVersion(next);
+ const reviewed=replayIndividualAwareness([f,next],events.slice(0,4),map);
+ const pending=replayIndividualAwareness([f,next],events.slice(4,7),map);
+ const a={id:f.id,line:'GENESIS · event · '+f.text,f},b={id:'next',line:'GENESIS · event · '+next.text,f:next};
+ const candidates=prepareAwarenessProjection([a,b],{versions:[version,nextVersion],reviewedHistories:reviewed.histories,histories:pending.histories},{scores:new Map([['next',8]])});
+ const measure=s=>Math.ceil(s.length/4),plain=[a.line,'[/VERIFIED MEMORY]'].join('\n');
+ const result=renderAwarenessProjection(plain,candidates,{measure,budget:24000});
+ assert.deepEqual(result.ids,[f.id]);
+ assert(result.content.includes('"reviewed":[['));
+ assert(result.content.includes('"provisional":[["Ominis","unavailable","m4"'));
+ assert(!result.content.includes(nextVersion));
+ assert(result.content.includes('"Sebastian","known","m2"'));
+ assert(result.content.includes('Missing names mean unknown'));
+ assert(result.tokens<=800);
+ assert.deepEqual(awarenessDelivery(result.content,candidates,measure).ids,[f.id]);
+ assert.equal(renderAwarenessProjection(plain,candidates,{measure,budget:24000,maxExtra:20}).content,plain);
+ assert.equal(renderAwarenessProjection(plain,candidates,{measure,budget:100}).content,plain);
+ const other=[b.line,'[/VERIFIED MEMORY]'].join('\n'),projected=renderAwarenessProjection(other,candidates,{measure,budget:24000});
+ assert(!projected.content.includes(version));
+ assert(projected.content.includes(nextVersion));
+ assert(projected.content.includes('"Sebastian","suspicion","m7"'));
+ assert(!projected.content.includes('"Sebastian","known"'));
+ assert.equal(prepareAwarenessProjection([a,{...a,id:'ambiguous'}],{versions:[version],reviewedHistories:reviewed.histories}).length,0);
+ assert.equal(prepareAwarenessProjection([{...a,f:{...f,hidden:true}}],{versions:[version],reviewedHistories:reviewed.histories}).length,0);
+ assert.equal(renderAwarenessProjection('Unrelated\n[/VERIFIED MEMORY]',candidates,{measure,budget:24000}).ids.length,0);
 });
