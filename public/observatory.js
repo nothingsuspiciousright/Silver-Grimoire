@@ -115,7 +115,16 @@ function tokenizerAudit(host,t,last){
 function completionDiagnostic(row){
  const p=row.shape?.parameters??{};
  const limits={};for(const k of ['max_tokens','max_completion_tokens','maxOutputTokens'])if(typeof p[k]==='number')limits[k]=p[k];
- return {model:row.model,preset:row.preset??null,structure:{gateway:row.integrity?.provider?.structure??null,stored:row.integrity?.stored?.structure??null,fragment:row.integrity?.fragment??null},protocol:row.protocol,mode:row.mode,startedAt:row.startedAt,status:row.status,finish:row.finish??null,explicitFinish:row.integrity?.transport?.explicitFinish??null,endSignal:row.integrity?.transport?.endSignal??null,stopFields:row.shape?.stopFields??null,legacyStopCount:p.stopSequenceCount??null,outputLimits:limits,reasoningEffort:p.reasoning_effort??p.thinkingLevel??null,promptTokens:row.usage?.prompt_tokens??null,completionTokens:row.usage?.completion_tokens??null,reasoningTokens:row.usage?.reasoning_tokens??null,providerOutcome:row.providerOutcome??null,providerDiagnostic:row.providerDiagnostic??null};
+ return {requestId:row.id??null,model:row.model,preset:row.preset??null,transport:row.transport??null,promptPostProcessing:row.promptPostProcessing??null,httpStatus:row.httpStatus??null,durationMs:row.durationMs??null,payloadBytes:row.payloadBytes??null,usage:row.usage??{},requestShape:row.shape??null,integrity:row.integrity??null,cacheUsageAudit:row.cacheUsageAudit??null,proxyCache:row.proxyCache??null,structure:{gateway:row.integrity?.provider?.structure??null,stored:row.integrity?.stored?.structure??null,fragment:row.integrity?.fragment??null},protocol:row.protocol,mode:row.mode,startedAt:row.startedAt,status:row.status,finish:row.finish??null,explicitFinish:row.integrity?.transport?.explicitFinish??null,endSignal:row.integrity?.transport?.endSignal??null,stopFields:row.shape?.stopFields??null,legacyStopCount:p.stopSequenceCount??null,outputLimits:limits,reasoningEffort:p.reasoning_effort??p.thinkingLevel??null,promptTokens:row.usage?.prompt_tokens??null,completionTokens:row.usage?.completion_tokens??null,reasoningTokens:row.usage?.reasoning_tokens??null,providerOutcome:row.providerOutcome??null,providerDiagnostic:row.providerDiagnostic??null};
+}
+// Share the stored, content-free diagnostic, not the request or reply text.
+function diagnosticHeading(tag,title,value){
+ const heading=el(tag,'obs-copy-heading'),caption=el('span','',title),feedback=el('span','obs-copy-feedback');
+ feedback.setAttribute('role','status');
+ const copy=memoryCopyIcon('Копировать диагностику',()=>JSON.stringify(value(),null,2),feedback);
+ copy.classList.add('obs-copy-icon');
+ heading.append(caption,copy,feedback);
+ return heading;
 }
 function stopDescription(d){
  if(d.stopFields===null)return d.legacyStopCount===null?'Не записано (старый журнал)':'Gemini · '+d.legacyStopCount+' (старый журнал)';
@@ -123,7 +132,7 @@ function stopDescription(d){
  return entries.map(([k,v])=>k+' · '+({present:'заданы',empty:'пусто',null:'null',invalid:'некорректный тип'}[v.state]??'неизвестно')+(v.count==null?'':' ('+v.count+')')).join(' · ');
 }
 function rowCard(row,host,{label=''}={}){
- const d=el('details','panel-card obs-request');d.dataset.requestId=row.id;const cache=Number.isSafeInteger(row.usage?.cached_tokens)&&row.usage.cached_tokens>=0?fmt(row.usage.cached_tokens)+' t':'—';d.append(el('summary','',(label?label+' · ':'')+row.model+(row.preset?.name?' · '+row.preset.name:'')+' · '+row.status+' · '+new Date(row.startedAt).toLocaleString()+' · вход '+fmt(row.usage?.prompt_tokens)+' · кеш '+cache));
+ const d=el('details','panel-card obs-request');d.dataset.requestId=row.id;const cache=Number.isSafeInteger(row.usage?.cached_tokens)&&row.usage.cached_tokens>=0?fmt(row.usage.cached_tokens)+' t':'—';d.append(diagnosticHeading('summary',(label?label+' · ':'')+row.model+(row.preset?.name?' · '+row.preset.name:'')+' · '+row.status+' · '+new Date(row.startedAt).toLocaleString()+' · вход '+fmt(row.usage?.prompt_tokens)+' · кеш '+cache,()=>completionDiagnostic(row)));
  let initialized=false;d.ontoggle=()=>{if(!d.open||initialized)return;initialized=true;
  const diagnostic=completionDiagnostic(row);
  line(d,'Пресет запроса',row.preset?.name??'Не записано');
@@ -148,7 +157,7 @@ function rowCard(row,host,{label=''}={}){
  const warning=reasoningBudgetNote(row.model,row.shape?.parameters?.reasoning_effort??row.shape?.parameters?.thinkingLevel,row.budget?.output);if(warning)d.append(el('p','panel-note',warning));
  const cacheDetails=el('details','panel-card');cacheDetails.append(el('summary','','Кеш и префикс'));line(cacheDetails,'Серия кеша',row.cacheFamily??'Старый журнал · без разделения');line(cacheDetails,'Совпавший префикс',row.prefix?.matched==null?'Нет предыдущего сравнения':fmt(row.prefix.matched)+' / '+fmt(row.prefix.currentUnits)+' блоков');line(cacheDetails,'Байты префикса',fmt(row.prefix?.bytes));cacheInspector(cacheDetails,row);d.append(cacheDetails);
  if(row.budget)budgetCard(d,row.budget,row.savings,'Контекст и экономия',{collapsed:true});
- const actions=el('div','obs-bar'),feedback=el('p','panel-note');feedback.setAttribute('role','status');actions.append(button('Копировать диагностику',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(diagnostic,null,2));feedback.textContent='Скопировано'}catch{feedback.textContent='Не удалось скопировать; используй экспорт'}}),button('JSON ↓',()=>download(diagnostic)));d.append(actions,feedback);
+ const actions=el('div','obs-bar');actions.append(button('JSON ↓',()=>download(diagnostic)));d.append(actions);
  };host.append(d);return d;
 }
 function cacheInspector(host,row){
@@ -424,7 +433,7 @@ export function openMessageItemization(row,story=null){
    if(!dialog.open||!dialog.isConnected)return;
    content.replaceChildren();
    note.textContent=record?'Исторический снимок выбранного запроса. Локальные оценки и usage провайдера показаны раздельно.': 'Полный исторический снимок недоступен. Показаны только сохранённые метаданные этого сообщения; текущий промпт не подставляется.';
-   const usage=record?.usage??row.usage??{},card=el('section','panel-card');card.append(el('h3','','✧ API · фактический расход'));
+   const usage=record?.usage??row.usage??{},card=el('section','panel-card');card.append(diagnosticHeading('h3','✧ API · фактический расход',()=>completionDiagnostic(record??{id:row.auditId,model:row.model,startedAt:row.date,finish:row.finishReason,usage,preset:row.generationPreset,durationMs:row.generationMs})));
    if(record?.protocol)line(card,'Протокол',record.protocol);
    if(record?.geminiPartsMode)line(card,'Gemini Parts',record.geminiPartsMode);
    for(const [k,label] of Object.entries(fields))line(card,record?.protocol==='anthropic'&&k==='prompt_tokens'?'Вход без кеша (API)':label,fmt(usage[k]));
@@ -456,7 +465,7 @@ export function openMessageItemization(row,story=null){
    const text=value();let copied=false;
    try{await navigator.clipboard.writeText(text);copied=true}catch{}
    if(!copied&&control.isConnected){
-    const area=el('textarea','memory-copy-fallback');area.value=text;area.readOnly=true;control.closest('dialog')?.append(area);
+    const area=el('textarea','memory-copy-fallback');area.value=text;area.readOnly=true;(control.closest('dialog')??document.body).append(area);
     try{area.focus({preventScroll:true});area.select();copied=document.execCommand('copy')}catch{}finally{area.remove();control.focus({preventScroll:true})}
    }
    if(!control.isConnected)return;
