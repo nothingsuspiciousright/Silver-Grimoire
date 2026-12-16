@@ -235,3 +235,25 @@ test('Memory Constellation exports the five-swipe comparison without switching v
  await expect(dialog.getByRole('button',{name:'Скачать JSON',exact:true})).toBeVisible();
  await expect(dialog).toContainText('вариант 2');
 });
+
+test('Historical diagnostics copy saved technical integrity without including the story or request payload',async({page})=>{
+ await page.goto('/');
+ const id='1700000000000-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+ const record={id,model:'carbon-fixture',status:'saved',protocol:'openai',mode:'send',finish:'stop',promptPostProcessing:'semi',usage:{prompt_tokens:65000,completion_tokens:3000,reasoning_tokens:500},shape:{parameters:{max_tokens:8000},stopFields:{},roles:{user:2,assistant:1,system:1}},integrity:{provider:{chars:4000,structure:{status:'incomplete',missing:['</en>'],malformed:[]}},transport:{endSignal:'done-marker',explicitFinish:true,receivedBytes:7000,events:60},emittedMatchesResult:true},payload:'PRIVATE_PAYLOAD_SENTINEL'};
+ await page.route('**/api/observatory/record?audit=*',route=>route.fulfill({json:record}));
+ await page.evaluate(async id=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__diagnosticCopied=text}}});
+  const {openMessageItemization}=await import('/observatory.js');
+  openMessageItemization({id:12,auditId:id,model:'carbon-fixture',chosen:0,valid:[0],mes:'PRIVATE_STORY_SENTINEL'});
+ },id);
+ const dialog=page.locator('#message-itemization');
+ await dialog.getByRole('button',{name:'Копировать диагностику',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__diagnosticCopied).requestId)).toBe(id);
+ const report=await page.evaluate(()=>JSON.parse(window.__diagnosticCopied));
+ expect(report.integrity).toEqual(record.integrity);
+ expect(report.usage).toEqual(record.usage);
+ expect(report.promptPostProcessing).toBe('semi');
+ expect(JSON.stringify(report)).not.toContain('PRIVATE_PAYLOAD_SENTINEL');
+ expect(JSON.stringify(report)).not.toContain('PRIVATE_STORY_SENTINEL');
+ await expect(dialog.locator('.obs-copy-feedback')).toContainText('Скопировано');
+});
