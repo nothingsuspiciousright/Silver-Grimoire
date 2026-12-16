@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {psycheCitation,mirrorIssue} from '../lib/psyche-mirror.js';
+import {psycheCitation,mirrorIssue,patternProofIssue,isPsychePattern} from '../lib/psyche-mirror.js';
 import {emptyMemory,memoryAction} from '../lib/memory-core.js';
 import {auditFingerprint} from '../lib/astral-auditor.js';
 import {buildAuditInput} from '../lib/evidence-service.js';
@@ -79,4 +79,31 @@ test('Canon guard permits gradual multi-source psychological development without
  const v=(c,extra={})=>verdict(c,{confirmedKnows:['Ada'],permissionProof:[{name:'Ada',message:c.message,quote:c.quote}],...extra});
  s=await memoryAction(s,{type:'evidence-audit',items:[v(a),v(b,{replacement:next,stateProof:{message:3,quote:next}})]},refs,read);
  assert.equal(s.facts.length,2);assert.equal(s.facts.at(-1).text,next);
+});
+
+test('Cumulative tendencies require independent original observations, not one quote or recap repetition',async()=>{
+ const first='Ada offered Rowan a cup of mint tea.',next='Ada brought Rowan mint tea during the rain.';
+ const rows=[first,first,next].map((mes,i)=>({mes:'<ru>'+mes+'</ru><en>Repeated observation.</en>',_memoryRef:{id:'pattern'+i,hash:'hp'+i}}));
+ const refs=rows.map(r=>r._memoryRef),read=async ref=>rows.find(r=>r._memoryRef.id===ref?.id);
+ const f={kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:pattern-tea-rowan',hidden:true,knows:[],text:'Ada tends to offer Rowan mint tea.',quote:next,source:refs[2]};
+ assert(isPsychePattern(f));
+ assert.match(await patternProofIssue(f,read),/two distinct original/);
+ const full={...f,support:[{source:refs[0],quote:first}]};
+ assert.equal(await patternProofIssue(full,read),null);
+ assert.match(await patternProofIssue({...f,quote:first,source:refs[1],support:[{source:refs[0],quote:first}]},read),/two distinct original/);
+ assert.match(await patternProofIssue({...f,support:[{source:refs[0],quote:'Repeated observation.'}]},read),/two distinct original/);
+ assert.match(await patternProofIssue(full,async ref=>ref.id===refs[0].id?{...rows[0],swipes:['Different selected text'],swipe_id:0}:read(ref)),/two distinct original/);
+ assert.equal(await patternProofIssue({...f,slot:'condition:psyche:ada:trust-rowan'},read),null);
+ const make=extra=>({...f,message:3,...extra});
+ const create=items=>memoryAction({...emptyMemory(),mode:'chronicle'},{type:'evidence-batch',origin:'model',from:1,to:3,items},refs,read);
+ let s=await create([make({})]);
+ const c=s.candidates[0];
+ const manual=await memoryAction(s,{type:'evidence-review',items:[{id:c.id,decision:'approve'}]},refs,read);
+ assert.equal(manual.facts.length,0);
+ assert.equal(manual.candidates.length,1);
+ const bad=await memoryAction(s,{type:'evidence-audit',items:[verdict(c,{privacy:'restricted',confirmedKnows:[],permissionProof:[]})]},refs,read);
+ assert.equal(bad.facts.length,0);assert.match(bad.evidenceQuarantine.at(-1).audit.reason,/two distinct original/);
+ s=await create([make({support:[{message:1,quote:first}]})]);
+ const good=await memoryAction(s,{type:'evidence-audit',items:[verdict(s.candidates[0],{privacy:'restricted',confirmedKnows:[],permissionProof:[]})]},refs,read);
+ assert.equal(good.facts.length,1);assert.equal(good.facts[0].support.length,1);
 });
