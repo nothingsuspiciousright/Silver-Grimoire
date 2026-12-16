@@ -489,14 +489,16 @@ export function openMessageItemization(row,story=null){
   // Temporary local diagnostic export, independent of the selected swipe's
  // individual snapshot. Keep the user on the same variant and revision.
  const compare=el('section','panel-card'),compareStatus=el('p','panel-note'),compareArea=el('textarea','');
- compareStatus.setAttribute('role','status');compareArea.hidden=true;compareArea.readOnly=true;compareArea.rows=6;compareArea.style.width='100%';compareArea.setAttribute('aria-label','Сравнение последних пяти вариантов и памяти');
+ compareStatus.setAttribute('role','status');compareArea.hidden=true;compareArea.readOnly=true;compareArea.rows=6;compareArea.style.width='100%';compareArea.setAttribute('aria-label','Сравнение выбранных вариантов и памяти');
+ const valid=Array.isArray(row.valid)&&row.valid.length?row.valid:[0],selection=el('input','');selection.type='text';selection.placeholder='Например: 2, 7';selection.setAttribute('aria-label','Номера свайпов для сравнения');selection.autocomplete='off';
+ const selectionNote=el('p','panel-note','Можно выбрать до пяти любых свайпов · номера от 1 до '+valid.length+' как в счётчике сообщения.');
  let comparisonText='';
- const saveComparison=button('Скачать JSON',()=>{if(!comparisonText)return;const url=URL.createObjectURL(new Blob([comparisonText],{type:'application/json'})),a=el('a');a.href=url;a.download='starlight-last-five-swipes.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+ const saveComparison=button('Скачать JSON',()=>{if(!comparisonText)return;const url=URL.createObjectURL(new Blob([comparisonText],{type:'application/json'})),a=el('a');a.href=url;a.download='starlight-swipe-comparison.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});
  saveComparison.hidden=true;
- const copyComparison=button('Копировать последние пять свайпов + их память',async()=>{
-  copyComparison.disabled=true;saveComparison.hidden=true;compareArea.hidden=true;compareArea.value='';comparisonText='';compareStatus.textContent='Чтение сохранённых вариантов…';
+ async function copySelected(variants=null){
+  copyComparison.disabled=copyOlder.disabled=selection.disabled=true;saveComparison.hidden=true;compareArea.hidden=true;compareArea.value='';comparisonText='';compareStatus.textContent='Чтение сохранённых вариантов…';
   try{
-   const q=new URLSearchParams({story:story.id,revision:String(story.revision),message});
+   const q=new URLSearchParams({story:story.id,revision:String(story.revision),message});if(variants!==null)q.set('variants',variants.join(','));
    const pending=fetch('/api/memory-swipe-comparison?'+q,{headers:{'X-Starlight-Import':'1'},cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data.variants))throw Error('Invalid comparison');return {data,text:JSON.stringify(data,null,2)}});
    let copied=false;
    if(typeof ClipboardItem==='function'&&typeof navigator.clipboard?.write==='function'){
@@ -509,9 +511,17 @@ export function openMessageItemization(row,story=null){
    if(copied){compareStatus.textContent='✧ Скопировано · '+report;return}
    compareArea.value=text;compareArea.hidden=false;compareArea.focus();compareArea.select();compareStatus.textContent='Буфер обмена недоступен · '+report+' · скачай JSON или скопируй выделенный текст.';
   }catch(e){if(!controller.signal.aborted&&dialog.isConnected)compareStatus.textContent='Не удалось прочитать сравнение · '+e.message}
-  finally{copyComparison.disabled=false}
+  finally{copyComparison.disabled=copyOlder.disabled=selection.disabled=false}
+ }
+ const copyComparison=button('Копировать последние пять свайпов + их память',()=>void copySelected());
+ const copyOlder=button('Копировать выбранные свайпы',()=>{
+  const value=selection.value.trim();
+  if(!/^\d+(?:[\s,]+\d+){0,4}$/.test(value)){compareStatus.textContent='Укажи от одного до пяти номеров через запятую.';return}
+  const numbers=value.split(/[\s,]+/).map(Number);
+  if(new Set(numbers).size!==numbers.length||numbers.some(n=>!Number.isSafeInteger(n)||n<1||n>valid.length)){compareStatus.textContent='Проверь номера свайпов: от 1 до '+valid.length+', без повторов.';return}
+  void copySelected(numbers.map(n=>valid[n-1]));
  });
- compare.append(copyComparison,saveComparison,el('p','panel-note','До пяти последних сохранённых вариантов этого сообщения, включая текст, историческую память и диагностику. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
+ compare.append(copyComparison,selectionNote,selection,copyOlder,saveComparison,el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
  body.insertBefore(compare,note);
  const label=s=>s==='memory:verified'?'Genesis / Anima · подтверждённая память':s==='memory:world-pulse'?'World Pulse':s==='memory:psyche'?'Psyche · психологическая память':s.startsWith('memory:summary')?'Summary':s.startsWith('memory:recall:')?'Deep Archive · найденное воспоминание':'Chronicle · архивный блок';
   function paint(delivery){
