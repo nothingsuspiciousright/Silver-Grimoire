@@ -77,6 +77,14 @@ export async function runNarrativeCase(n){
  const start=performance.now(),compiled=compile({rows,memory:state,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:scene});
  const compileMs=round(performance.now()-start),final=wire(compiled),p=positive.p,text=positive.body;
  const selected=p.evidence.composer?.selectedIds??[],selectedWithout=without.p.evidence.composer?.selectedIds??[];
+ // A private fact need not occupy every pressured prompt. Test its delivery
+ // in an independent relevant scene and its audience in both projections.
+ const secretScene='Silas examines the sapphire map and checks the false drawer.';
+ const secretProbe=run(secretScene);
+ const secretCompiled=compile({rows,memory:state,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:secretScene});
+ const secretWire=wire(secretCompiled);
+ const scopedSecret=s=>s.split('\n').filter(line=>line.includes(secret)).every(line=>line.includes('HIDDEN · KNOWS: Silas'));
+ const deliveredSecret=s=>s.includes(secret)&&scopedSecret(s);
  const checks={
   activeMemoryFits:!p.blocked&&p.tokens+(p.evidence.composer?.recallReserve??0)<=24000,
   compilerFits:!compiled.blocked&&compiled.budget.memoryBudget?.delivered<=24000&&compiled.budget.estimated<=92000,
@@ -85,7 +93,7 @@ export async function runNarrativeCase(n){
   unrelatedEchoNotBoosted:(negative.p.evidence.echoResonance?.matched??0)===0,
   currentVersionDelivered:text.includes(current)&&final.includes(current),
   historicalAwarenessDelivered:text.includes('HISTORICAL ANIMA')&&text.includes(old)&&text.includes('"Sebastian","known","m8"')&&final.includes('"Sebastian","known","m8"'),
-  secretRestricted:text.includes('HIDDEN · KNOWS: Silas')&&text.includes(secret)&&final.includes(secret),
+  secretRestricted:!secretProbe.p.blocked&&!secretCompiled.blocked&&deliveredSecret(secretProbe.body)&&deliveredSecret(secretWire)&&scopedSecret(text)&&scopedSecret(final),
   reviewedPatternDelivered:text.includes(pattern)&&final.includes(pattern),
   repeatedPsycheDelivered:text.includes('"distinctMessages":3')&&text.includes(mood)&&final.includes('"distinctMessages":3'),
   arcEndpointsDelivered:text.includes(arcFirst)&&text.includes(arcLast)&&final.includes(arcFirst)&&final.includes(arcLast),
@@ -104,9 +112,11 @@ export async function runNarrativeCase(n){
   branchNoFuture:!rolled.body.includes(current)&&!fork.facts.some(f=>f.id==='new-position'),
   branchOldVersionRestored:rolled.body.includes(old),
   editedEchoNotProjected:!stale.body.includes('EXACT WORDS: "'+quote+'"'),
-  editedPsycheNotCounted:!stalePsyche.body.includes('"distinctMessages":3')
+  editedPsycheNotCounted:!stalePsyche.body.includes('"distinctMessages":3'),
+  unrelatedSecretRetained:state.facts.some(f=>f.id==='secret'&&f.hidden&&f.knows.length===1&&f.knows[0]==='Silas')&&scopedSecret(negative.body),
+  relevantSecretFits:secretProbe.p.tokens+(secretProbe.p.evidence.composer?.recallReserve??0)<=24000&&secretCompiled.budget.memoryBudget?.delivered<=24000
  };
- return {messages:n,volumes:state.volumes.length,facts:state.facts.length,projectionMs:positive.projectionMs,compileMs,memoryTokens:p.tokens,wireMemoryTokens:compiled.budget.memoryBudget?.delivered??null,covered:p.covered.length,checks,safety,diagnostics:{echo:p.evidence.echoResonance,chronos:p.evidence.chronos,psyche:p.psyche?.recall,doctrine:p.evidence.narrativeDoctrine,identity:p.evidence.layerIdentity,warnings:compiled.warnings.slice(0,4)},passed:[...Object.values(checks),...Object.values(safety)].every(Boolean)};
+ return {messages:n,volumes:state.volumes.length,facts:state.facts.length,projectionMs:positive.projectionMs,compileMs,memoryTokens:p.tokens,wireMemoryTokens:compiled.budget.memoryBudget?.delivered??null,covered:p.covered.length,checks,safety,diagnostics:{echo:p.evidence.echoResonance,chronos:p.evidence.chronos,psyche:p.psyche?.recall,doctrine:p.evidence.narrativeDoctrine,identity:p.evidence.layerIdentity,secretProbe:{projected:secretProbe.body.includes(secret),delivered:secretWire.includes(secret),restricted:scopedSecret(secretWire),tokens:secretCompiled.budget.memoryBudget?.delivered},warnings:compiled.warnings.slice(0,4)},passed:[...Object.values(checks),...Object.values(safety)].every(Boolean)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const args=process.argv.slice(2),sizes=args.find(a=>a.startsWith('--sizes='))?.slice(8).split(',').map(Number)??[1000,10000,30000];
