@@ -35,3 +35,15 @@ test('observed scene owner can recall an attributed belief without topic cues, n
  assert(x.selected.includes('b'));assert.match(x.content,/SUBJECTIVE BELIEF/);assert.match(x.content,/not established current states/);
  assert.equal(selectPsyche(h,'tea and weather',{measure,budget:1500,sceneText:'Someone else sits at the table.'}).selected.length,0);
 });
+
+test('Psyche preserves current owner and topic cues after the retrieval query grows beyond its window limit',()=>{
+ const h=psycheHistory([mk('r1','residue','The observatory recalls a winter farewell.','Ada',1),mk('r2','residue','The observatory recalls a winter farewell.','Ada',40),mk('r3','residue','The observatory recalls a winter farewell.','Ada',80),mk('other','residue','The observatory recalls a winter farewell.','Bea',81)]);
+ const crowded='Ada enters the observatory. '+Array.from({length:20},(_,i)=>'Ordinary unrelated journey '+i+'.').join(' ');
+ const options={measure,budget:2000};
+ assert.equal(selectPsyche(h,crowded,options).selected.length,0);
+ const recalled=selectPsyche(h,crowded,{...options,sceneCues:['Ada enters the observatory.']});
+ assert.deepEqual(recalled.selected,['r3']);
+ assert.match(recalled.content,/"distinctMessages":3/);
+ assert.equal(selectPsyche(h,crowded,{...options,sceneCues:['Ada eats breakfast.','An unknown traveller visits the observatory.']}).selected.length,0);
+ assert.equal(selectPsyche(h,crowded,{...options,sceneCues:['Ada enters the observatory.'],entities:[{id:'a',en:'Ada'},{id:'b',en:'Ada'}]}).selected.length,0);
+});
