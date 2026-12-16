@@ -249,7 +249,16 @@ const server=createServer(async(req,res)=>{
       const story=url.searchParams.get('story'),message=url.searchParams.get('message'),rev=url.searchParams.get('revision');
       if(!/^[a-f0-9]{32}$/.test(story??'')||!/^[a-f0-9]{32}$/.test(message??'')||!/^\d+$/.test(rev??'')||!Number.isSafeInteger(Number(rev)))throw new LibraryError('Invalid historical message');
       res.setHeader('Cache-Control','no-store');
-      json(res,200,await narrative.readMemorySwipeComparison(story,message,Number(rev)));
+      const selection=url.searchParams.get('variants');
+      if(selection!==null&&!/^\d{1,9}(?:,\d{1,9}){0,4}$/.test(selection))throw new LibraryError('Choose 1–5 available variants',400);
+      const comparison=await narrative.readMemorySwipeComparison(story,message,Number(rev),selection===null?null:selection.split(',').map(Number));
+      // Only the historical diagnostic linked to this exact variant. Never
+      // substitute the latest payload or another swipe's usage.
+      for(const variant of comparison.variants){
+       const record=variant.auditId?await observatory.record(variant.auditId).catch(()=>null):null;
+       variant.diagnostic=record?Object.fromEntries(['id','model','protocol','mode','status','startedAt','finishedAt','durationMs','httpStatus','finish','promptPostProcessing','preset','transport','payloadBytes','usage','shape','integrity','cacheUsageAudit','proxyCache'].map(k=>[k,record[k]??null])):null;
+      }
+      json(res,200,comparison);
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Historical comparison unavailable'})}return;
     }
     if(url.pathname==='/api/memory-delivery'){
