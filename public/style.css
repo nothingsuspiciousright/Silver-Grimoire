@@ -1941,3 +1941,13 @@ body[data-incognito="on"] .portrait-crop-preview{filter:grayscale(100%) blur(22p
 #memory-delivery .memory-copy-feedback{flex:none;margin:0;padding:0 12px;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
 #memory-delivery .memory-copy-feedback:empty{display:none}
 #memory-delivery .memory-copy-fallback{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+
+/* Compact technical snapshot copy; works even when the request is collapsed. */
+.obs-copy-heading{overflow-wrap:anywhere}
+.obs-copy-heading>span:first-child{overflow-wrap:anywhere}
+.obs-copy-heading>.obs-copy-icon{display:inline-grid;place-items:center;width:34px;height:34px;min-width:34px;min-height:34px;padding:0;margin:0 0 0 5px;border:0;background:transparent;box-shadow:none;color:var(--muted);vertical-align:middle;cursor:pointer}
+.obs-copy-heading>.obs-copy-icon svg{width:18px;height:18px;pointer-events:none}
+.obs-copy-heading>.obs-copy-icon:is(:hover,:focus-visible,.is-copied){color:var(--accent)}
+.obs-copy-feedback{display:block;color:var(--muted);font-size:11px;font-weight:normal}
+.obs-copy-feedback:empty{display:none}
+body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
