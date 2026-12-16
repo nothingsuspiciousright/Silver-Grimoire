@@ -275,7 +275,20 @@ const server=createServer(async(req,res)=>{
       const story=url.searchParams.get('story')||'';if(story&&!/^[a-f0-9]{32}$/.test(story))throw new LibraryError('Invalid story ID');
       if(url.pathname.endsWith('/record')){const value=await observatory.record(url.searchParams.get('audit'));if(!value)throw new LibraryError('Historical request unavailable',404);json(res,200,value)}
       else if(url.pathname.endsWith('/payload')){const value=observatory.payload(story);if(!value)throw new LibraryError('Payload unavailable in this session',404);json(res,200,value)}
-      else json(res,200,await observatory.list(story));
+      else if(url.searchParams.get('search')==='1'){
+       const model=url.searchParams.get('model')??'',structure=url.searchParams.get('structure')??'all',offset=url.searchParams.get('offset')??'0';
+       if(model.length>200||!['all','incomplete','complete','unknown'].includes(structure)||!/^\d{1,3}$/.test(offset)||Number(offset)>500)throw new LibraryError('Invalid diagnostic filter',400);
+       res.setHeader('Cache-Control','no-store');json(res,200,await observatory.search(story,{model,structure,offset:Number(offset)}));
+      }else if(url.searchParams.has('swipeAudit')){
+       const record=await observatory.record(url.searchParams.get('swipeAudit'));
+       if(!record||story&&record.story!==story)throw new LibraryError('Historical request unavailable',404);
+       const hit=await narrative.findAuditSwipe(record.story,record.revision,record.savedRevision,record.id).catch(()=>null);
+       if(!hit)throw new LibraryError('Exact historical swipe unavailable',404);
+       const comparison=await narrative.readMemorySwipeComparison(record.story,hit.message,hit.revision,[hit.variant]);
+       comparison.messageNumber=hit.messageNumber;comparison.swipeNumber=hit.swipeNumber;
+       comparison.variants[0].diagnostic=Object.fromEntries(['id','model','protocol','mode','status','startedAt','finishedAt','durationMs','httpStatus','finish','promptPostProcessing','preset','transport','payloadBytes','usage','shape','integrity','cacheUsageAudit','proxyCache'].map(k=>[k,record[k]??null]));
+       res.setHeader('Cache-Control','no-store');json(res,200,comparison);
+      }else json(res,200,await observatory.list(story));
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Observatory unavailable'})}return;
     }
     if(url.pathname==='/api/credentials'){
