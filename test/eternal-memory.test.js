@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyMemory,inspectNavigator,projectMemory,LIVING_NARRATIVE_DOCTRINE} from '../lib/memory-core.js';
+import {emptyMemory,inspectNavigator,projectMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
 import {evidenceAction} from '../lib/evidence-core.js';
 import {inheritStableMemory} from '../lib/stable-memory.js';
 import {navigatorHierarchy} from '../lib/navigator-hierarchy.js';
@@ -153,16 +153,34 @@ test('Living Narrative Doctrine is measured once, respects existing knowledge gu
  assert(wire.includes('Characters must not act or speak from unconfirmed knowledge.'));
  assert(wire.includes('Honor individual knowledge, player agency, temporal scope and later development.'));
  assert.equal(ordinary.evidence.narrativeDoctrine.admitted,true);
+ assert.equal(ordinary.evidence.layerIdentity.admitted,true);
+ assert.equal(wire.split(LIVING_LAYER_IDENTITY).length-1,1);
+ assert(wire.includes('Chronos separates each character’s knowledge from world truth.'));
+ assert(wire.includes('Echoes preserves actual words, not their truth'));
+ assert(wire.includes('historical context is not present state, narrator access is not character access, and retrieval relevance is not proof.'));
+ assert(wire.includes('Honor the established story calendar, scheduled events and existing commitments'));
+
  assert.equal(ordinary.tokens,ordinary.blocks.reduce((n,b)=>n+measure(b.content),0));
  const bare=project({narrativeDoctrine:false});
+ assert(!bare.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
  assert(!bare.blocked);assert(!bare.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
  const tight=project({contextTarget:bare.tokens});
  assert(!tight.blocked);assert(tight.tokens<=bare.tokens);
  assert.equal(tight.evidence.narrativeDoctrine.admitted,false);
+ assert.equal(tight.evidence.layerIdentity.admitted,false);
+ assert(!tight.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
+ const doctrineOnlyBudget=ordinary.blocks.reduce((n,b)=>n+measure(b.content.replace(' '+LIVING_LAYER_IDENTITY,'')),0);
+ const mid=project({contextTarget:doctrineOnlyBudget});
+ assert(!mid.blocked);assert(mid.tokens<=doctrineOnlyBudget);
+ assert(mid.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
+ assert(!mid.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
+
  assert(tight.blocks.some(b=>b.content.includes(fact.text)));
  const legacy=project({}, {...state,stableConfig:{...state.stableConfig,living:false}});
+ assert(!legacy.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
  assert(!legacy.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
  const paused=project({}, {...state,memoryPaused:true});
+ assert(!paused.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
  assert(!paused.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
  assert.equal(JSON.stringify(state),before);
 });
