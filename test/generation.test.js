@@ -742,3 +742,71 @@ test('memory delivery snapshots relevance independently of later compiler change
  const snap=await n.snapshot(story.id),loaded=await n.readMemoryDelivery(story.id,snap.rowIds.at(-1),saved.revision,0);
  assert.deepEqual(loaded.relevance,d.relevance);assert.deepEqual(loaded.awakening,d.awakening);assert.equal(loaded.entries[0].confirmed,true);
 });
+
+test('All explicit and inherited prompt modes reach final OpenAI requests with invariant HTTP headers',async t=>{
+ const {id,n,story}=await setup(t);
+ const msg=(role,content)=>({role,content});
+ const raw=[msg('system','S1'),msg('system','S2'),msg('assistant','Opening'),msg('system','Memory'),msg('user','U1'),msg('user','U2'),msg('assistant','A'),msg('system','Tail')];
+ const expected={
+  none:raw,
+  merge:[msg('system','S1\n\nS2'),msg('assistant','Opening'),msg('system','Memory'),msg('user','U1\n\nU2'),msg('assistant','A'),msg('system','Tail')],
+  semi:[msg('system','S1\n\nS2'),msg('assistant','Opening'),msg('user','Memory\n\nU1\n\nU2'),msg('assistant','A'),msg('user','Tail')],
+  strict:[msg('system','S1\n\nS2'),msg('user','[Start a new chat]'),msg('assistant','Opening'),msg('user','Memory\n\nU1\n\nU2'),msg('assistant','A'),msg('user','Tail')],
+  single:[msg('user','S1\n\nS2\n\nOpening\n\nMemory\n\nU1\n\nU2\n\nA\n\nTail')]
+ };
+ const before=structuredClone(raw);let current=story;
+ for(const mode of Object.keys(expected))for(const inherited of [false,true])for(const stream of [false,true]){
+  const profileMode=inherited?'preset':mode;
+  const spectrum={preview:async input=>{
+   assert.equal(input.promptPostProcessing,profileMode);
+   return {messages:raw,transport:{mode:inherited?mode:'semi'},budget:{estimated:100,available:4000},settings:{output:256},versions:{preset:{id:'fixture',revision:0}}};
+  }};
+  let calls=0;
+  const generate=createGeneration(n,spectrum,id,async(url,o)=>{
+   calls++;const actual=JSON.parse(o.body),headers=new Headers(o.headers);
+   assert.deepEqual(actual.messages,expected[mode],mode+' inherited='+inherited+' stream='+stream);
+   assert.equal(actual.stream,stream);
+   assert.equal(url.href,'https://example.invalid/v1/chat/completions');
+   assert.equal(o.method,'POST');assert.equal(o.redirect,'error');
+   assert.equal(headers.get('authorization'),'Bearer test-key');
+   assert.equal(headers.get('content-type'),'application/json');
+   assert.equal(headers.get('accept'),stream?'text/event-stream':'application/json');
+   assert.equal(headers.get('x-api-key'),null);assert.equal(headers.get('x-goog-api-key'),null);
+   return stream?success():Response.json({choices:[{message:{content:'Map found'},finish_reason:'stop'}]});
+  });
+  current=await generate({story:current.id,revision:current.revision,connection:{...config,stream,promptPostProcessing:profileMode,inheritPresetSettings:false},draft:'Read the map'},signal(),()=>{});
+  assert.equal(calls,1);assert.deepEqual(raw,before);
+ }
+});
+test('Single retains empty blocks in exactly one user turn',async()=>{
+ const {postProcessMessages}=await import('../lib/prompt-postprocessing.js');
+ const raw=[{role:'system',content:'Instructions'},{role:'user',content:'Read'},{role:'assistant',content:'Opening'},{role:'system',content:''}];
+ assert.deepEqual(postProcessMessages(raw,'single',{user:'Ada',char:'Rowan'}),[{role:'user',content:'Instructions\n\nAda: Read\n\nRowan: Opening\n\n'}]);
+});
+test('All native prompt modes keep their protocol headers and explicit adaptation boundary',async()=>{
+ const input=[{role:'system',content:'S1'},{role:'system',content:'S2'},{role:'user',content:'U1'},{role:'user',content:'U2'},{role:'assistant',content:'A'},{role:'system',content:'Memory'},{role:'user',content:'Go'}];
+ for(const protocol of ['gemini','anthropic'])for(const mode of ['none','merge','semi','strict','single'])for(const stream of [false,true]){
+  const c={...connection({...config,promptPostProcessing:mode,stream}),protocol,params:{},adaptSystem:false};
+  let calls=0;
+  const fetcher=async(_url,o)=>{
+   calls++;const p=JSON.parse(o.body),turns=p.messages??p.contents,headers=new Headers(o.headers);
+   assert.deepEqual(turns.map(x=>x.role),mode==='single'?['user']:['user',protocol==='gemini'?'model':'assistant','user']);
+   for(const value of ['S1','S2','U1','U2','Memory','Go'])assert(JSON.stringify(p).includes(value));
+   assert.equal(o.method,'POST');assert.equal(o.redirect,'error');
+   assert.equal(headers.get('authorization'),'Bearer test-key');assert.equal(headers.get('content-type'),'application/json');
+   assert.equal(headers.get('accept'),stream?'text/event-stream':'application/json');
+   assert.equal(headers.get('x-goog-api-key'),protocol==='gemini'?'test-key':null);
+   assert.equal(headers.get('x-api-key'),protocol==='anthropic'?'test-key':null);
+   assert.equal(headers.get('anthropic-version'),protocol==='anthropic'?'2023-06-01':null);
+   const result=protocol==='gemini'?{candidates:[{content:{parts:[{text:'OK'}]},finishReason:'STOP'}]}:{content:[{type:'text',text:'OK'}],stop_reason:'end_turn'};
+   return stream?streamResponse([event(result)]):Response.json(result);
+  };
+  if(['none','merge'].includes(mode)){
+   await assert.rejects(requestCompletion(c,input,100,signal(),()=>{},fetcher),/cannot preserve interleaved system roles/);
+   assert.equal(calls,0);
+   c.adaptSystem=true;
+  }
+  await requestCompletion(c,input,100,signal(),()=>{},fetcher);
+  assert.equal(calls,1);
+ }
+});
