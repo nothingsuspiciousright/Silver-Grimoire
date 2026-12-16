@@ -183,6 +183,7 @@ test('Living memory lifecycle: real generation, branch, stale swipe, undo/redo a
  const wire=()=>requests.at(-1).messages.map(x=>x.content).join('\n');
  v=await generate(v,'Where is the key?');
  assert.equal(v.messages,4);assert.match(wire(),/HIDDEN · KNOWS: Ada/);assert(wire().includes(early));assert(!wire().includes(future));
+ assert.equal(wire().split('LIVING NARRATIVE: Memory is lived experience, not a checklist.').length-1,1);
  m=await act({type:'candidate',message:4,quote:'Ada discovered a second clue.',text:future,kind:'genesis',hidden:true,knows:['Ada']});
  m=await act({type:'approve',id:m.candidates[0].id});
  const beforeResizeFacts=structuredClone(m.facts),beforeResizeVolumes=structuredClone(m.volumes);
