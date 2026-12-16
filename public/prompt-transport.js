@@ -92,7 +92,8 @@ export function postProcessMessages(messages, value, names = {}, squashBoundarie
   return {role:mode === 'single' ? 'user' : role, parts};
  });
  const alternating = mode === 'semi' || mode === 'strict';
- let merged = mergeRuns(formatted, alternating);
+ // Single is a single user message even with empty trailing blocks.
+ let merged = mergeRuns(formatted, alternating || mode === 'single');
  if (!merged.length) merged.push({role:'user', parts:[placeholder]});
  if (mode === 'semi' || mode === 'strict') {
   for (let i = 1; i < merged.length; i++) if (merged[i].role === 'system') merged[i].role = 'user';
