@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Public asset allowlist preflight
+        run: node --test test/public-assets.test.js
       - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
       - run: npm ci --prefix vendor/sillytavern --omit=dev --ignore-scripts --no-audit --no-fund
       - run: node --check lib/silly-upstream.js && node --check lib/silly-upstream-worker.js
