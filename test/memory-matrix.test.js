@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyMemory} from '../lib/memory-core.js';
+import {DIVERGENCE_GENERATION_RULES} from '../lib/divergence.js';
 import {volumeSignature} from '../lib/stable-memory.js';
 import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
 function fixture(n){
@@ -65,13 +66,18 @@ test('single injected counter governs prompt, archive, evidence, summary and sav
  const guidance=p.trace.filter(m=>['memory:echoes-instruction','memory:divergence-instruction'].includes(m.source));assert.equal(guidance.length,2);assert(p.budget.layers.other>=guidance.reduce((n,m)=>n+m.estimatedTokens,0));assert(p.savings.archive.estimated>0);
 });
 
+// The injected counter measures characters, not provider tokens. Preserve the
+// original pressure window after charging the actual mandatory Divergence text.
+// 3736 = original 4096-character context minus the 360-character instruction.
+// Residual literary doctrine remains optional and must earn its own space.
+const pressureContext=3736+DIVERGENCE_GENERATION_RULES.length;
 function livingPressureFixture(){
  const rows=Array.from({length:6},(_,i)=>({mes:'Witness '+i,is_user:i%2===1,_memoryRef:{id:'p'+i,hash:'h'+i}}));
  const fact=(i,text,extra={})=>({id:'p-f'+i,kind:'genesis',category:'event',scope:'current',text,quote:rows[i].mes,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
  const facts=[fact(0,'PRIVATE OATH',{hidden:true,knows:['Iris'],category:'secret'}),fact(1,'Amber compass '+('compass '.repeat(110))),fact(2,'Garden rose '+('garden '.repeat(110))),fact(3,'Silver lantern '+('lantern '.repeat(110)))];
  const memory={...emptyMemory(),mode:'chronicle',recent:2,budget:6000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts,summaryEnabled:true,summary:{manual:true,text:'SUMMARY SENTINEL'},summaryConfig:{position:'before-history',template:'[Summary: {{summary}}]',budget:6000}};
  const preset=defaultPreset();preset.prompts[0].content='PRESET '+('x'.repeat(1500));
- return {rows,memory,preset,draft:'Amber compass, garden rose, silver lantern',webSearchGuidance:'GUIDANCE '+('y'.repeat(100)),settings:{context:4096,output:512,note:{enabled:true,position:'depth',text:'NOTE '+('z'.repeat(100))}}};
+ return {rows,memory,preset,draft:'Amber compass, garden rose, silver lantern',webSearchGuidance:'GUIDANCE '+('y'.repeat(100)),settings:{context:pressureContext,output:512,note:{enabled:true,position:'depth',text:'NOTE '+('z'.repeat(100))}}};
 }
 test('Living memory yields optional history to actual preset, summary, draft and protected tail without changing stored budget',()=>{
  const f=livingPressureFixture(),before=structuredClone(f),counter={name:'fixture',estimate:s=>s.length,method:'fixture'};
@@ -85,6 +91,14 @@ test('Living memory yields optional history to actual preset, summary, draft and
  assert(tight.budget.estimated<=tight.budget.available);assert.equal(tight.budget.estimated,tight.messages.reduce((n,m)=>n+m.content.length,0));
  assert.equal(Object.values(tight.budget.layers).reduce((n,v)=>n+v,0),tight.budget.estimated);
  assert.deepEqual(f,before);
+});
+test('Mandatory generation guidance is charged even when the legacy pressure window cannot fit',()=>{
+ const f=livingPressureFixture(),counter={estimate:s=>s.length,method:'fixture'};
+ const p=compile({...f,settings:{...f.settings,context:4096}},counter);
+ assert(p.blocked);assert(p.memory.budgetAllocation.contextOverflow>0);
+ assert(p.messages.some(m=>m.content.includes(DIVERGENCE_GENERATION_RULES)));
+ assert(p.messages.some(m=>m.content.includes('SUMMARY SENTINEL')));
+ assert.equal(p.budget.layers.recall,0);
 });
 test('Living context pressure never trims an uncertain private record to make an impossible request fit',()=>{
  const f=livingPressureFixture(),counter={estimate:s=>s.length,method:'fixture'};
