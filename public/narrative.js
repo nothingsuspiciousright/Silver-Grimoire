@@ -87,11 +87,32 @@ export async function bindStory(expected,binding,{rememberPersona=false}={}){if(
 
 const draft=$('narrative-draft'),tools=$('narrative-tools'),send=$('narrative-send'),dialog=$('narrative-dialog');
 // Top scroll-edge indicator: never change the draft, caret or scroll position.
-let draftEdgeFrame=0;
+let draftEdgeFrame=0,draftMeasureFrame=0,lastDraftWidth=-1;
+function scheduleDraftSize(){
+ if(draftMeasureFrame)return;
+ draftMeasureFrame=requestAnimationFrame(()=>{
+  draftMeasureFrame=0;if(!draft.clientWidth)return;
+  const css=getComputedStyle(draft),line=Number.parseFloat(css.lineHeight)||20;
+  const configured=Number.parseFloat(css.getPropertyValue('--composer-height'))||42;
+  const base=Math.max(1,Math.min(3,Math.floor((configured-12)/line)));
+  const current=draft.clientHeight,scroll=draft.scrollTop;
+  // Measure the real native wrapped content with a one-line scrollport.
+  draft.style.height=line+'px';
+  const content=Math.max(1,Math.ceil((draft.scrollHeight-.5)/line));
+  const height=Math.min(3,Math.max(base,content))*line;
+  draft.style.height=height+'px';
+  // Keep the scroll position when editing existing long text; browsers clamp it
+  // automatically when the content shrinks. Never alter selection or value.
+  if(current&&scroll)draft.scrollTop=scroll;
+  scheduleDraftEdges();
+ });
+}
 function scheduleDraftEdges(){if(draftEdgeFrame)return;draftEdgeFrame=requestAnimationFrame(()=>{draftEdgeFrame=0;const max=Math.max(0,draft.scrollHeight-draft.clientHeight),top=Math.max(0,draft.scrollTop),hasText=!!draft.value&&draft.clientHeight>0;draft.dataset.overflowAbove=String(hasText&&max>1&&top>1)})}
 draft.addEventListener('scroll',scheduleDraftEdges,{passive:true});
-new ResizeObserver(scheduleDraftEdges).observe(draft);
-document.fonts?.ready.then(scheduleDraftEdges);
+new ResizeObserver(()=>{scheduleDraftEdges();const width=draft.clientWidth;if(width!==lastDraftWidth){lastDraftWidth=width;scheduleDraftSize()}}).observe(draft);
+draft.addEventListener('input',scheduleDraftSize);
+document.addEventListener('starlight:appearance',scheduleDraftSize);
+document.fonts?.ready.then(scheduleDraftSize);
 function draftText(text){draft.value=text;saveDraft(true)}
 function insertReply(text){if(!active||busy)return;const start=draft.selectionStart??draft.value.length,end=draft.selectionEnd??start;let value=draft.value.slice(0,start)+text+draft.value.slice(end);const escape=start===0&&value.startsWith('/');if(escape)value='/'+value;draftText(value);const cursor=start+text.length+(escape?1:0);draft.focus();draft.setSelectionRange(cursor,cursor)}
 const quickReplyMenu=bindQuickReplies({draft,popup:$('quick-replies-popover'),currentStory,canEdit:()=>!!active&&!busy,insert:insertReply,runScript:runStoryScript,openSettings:()=>document.dispatchEvent(new Event('starlight:quick-reply-settings'))});
@@ -179,7 +200,7 @@ function flushDraft(id){
 }
 function queueDraft(id,record,local){const old=pendingDrafts.get(id);if(old)clearTimeout(old.timer);pendingDrafts.set(id,{record,local,timer:setTimeout(()=>flushDraft(id),250)})}
 function saveDraft(flush=false){
- scheduleDraftEdges();if(!active)return;const id=active.id,text=draft.value,role=$('narrative-role').value==='assistant'?'assistant':'user';
+ scheduleDraftSize();scheduleDraftEdges();if(!active)return;const id=active.id,text=draft.value,role=$('narrative-role').value==='assistant'?'assistant':'user';
  if(text!==draftState.text||role!==draftState.role){draftState={text,role,updatedAt:Math.max(Date.now(),draftState.updatedAt+1)};const local=rememberDraft(id,draftState);if(!local)draft.title='Сохраняю черновик на локальном сервере…';queueDraft(id,draftState,local)}
  if(flush)flushDraft(id);
 }
@@ -222,7 +243,7 @@ function fitStoryTitle(){
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width!==lastTitleWidth){lastTitleWidth=width;fitStoryTitle()}}).observe(brandTitle);
 document.fonts?.ready.then(fitStoryTitle);
 function sync(){
- scheduleDraftEdges();
+ scheduleDraftSize();scheduleDraftEdges();
  const title=active?.title||'STARLIGHT',isStory=String(!!active);
  if(brandName.textContent!==title||brandTitle.dataset.story!==isStory){
   brandName.textContent=title;brandTitle.dataset.story=isStory;brandSubtitle.hidden=!!active;fitStoryTitle();
