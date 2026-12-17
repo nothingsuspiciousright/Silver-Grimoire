@@ -20,6 +20,10 @@ test('Divergence protects only actual main timeline history, not reports, altern
  assert.deepEqual([...eternalCore([f,{...f,id:'other',category:'event'}]).ids],['change']);
  assert.match(DIVERGENCE_GENERATION_RULES,/must not erase previous development/);
  assert.match(DIVERGENCE_GENERATION_RULES,/betray/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/CREATIVE CONTINUITY: Canon is a foundation for characterization and established world rules, not a mandatory sequence of scenes/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/inventing fresh, plausible events and activities consistent with the played history/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/rather than recycling familiar quests, lessons, encounters or dialogue with cosmetic changes/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/Never invent past events as established memories or override explicit scenario constraints or player agency/);
  assert.match(DIVERGENCE_AUDIT_RULES,/future behavior/);
  assert.ok(EVIDENCE_LAYER_RULES.includes(DIVERGENCE_EXTRACT_RULES));
  assert.match(combinedInstruction('genesis'),/condition\/quote\/divergence\/other/);
@@ -53,5 +57,6 @@ test('generation gets continuity guidance even before divergence extraction, but
  const p=compile(input);
  assert.equal(p.blocked,false);
  assert.ok(p.messages.some(m=>m.content.includes(DIVERGENCE_GENERATION_RULES)));
+ assert.equal(p.messages.filter(m=>m.content.includes('CREATIVE CONTINUITY:')).length,1);
  for(const disabled of [{...memory,mode:'off'},{...memory,memoryPaused:true}])assert.ok(!compile({...input,memory:disabled}).messages.some(m=>m.content.includes(DIVERGENCE_GENERATION_RULES)));
 });
