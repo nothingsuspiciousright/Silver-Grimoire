@@ -1,5 +1,6 @@
 import {syncSoundscapeScene} from './soundscape.js';
 import {syncOriginalWeather,syncStillWeather,enabledWeatherKinds} from './original-weather.js';
+import {composerFrostScene,syncComposerFrost,clearComposerFrost} from './composer-frost.js';
 import {HeightIndex,recentStart,rowAt,windowFor,trimCache,captureAnchor,anchorTop,measurementAnchor,measuredAnchorTop,scrollSegment,readerRow,eraseRange,swipeAxis,swipeDirection,diagnosticCopy} from './reader-core.js';
 import {fingerprint,anchorMatches,sourceSelection} from './margin-core.js';
 import {renderManuscript,reconcileStream} from './manuscript.js';
@@ -360,7 +361,7 @@ function makeRow(row){
    next.title=generateNext?(state.busy?'Выполняется запрос':state.connected?'Сгенерировать новый вариант':'Выбери подключение в настройках'):'Следующий вариант';
   };
   el.refreshSwipes=refresh;refresh();
-  const select=i=>{restore=null;selected.set(row.id,row.valid[i]);pending.delete(row.id);cache.delete(row.id);readingWindow=null;pending.clear();signature='';schedule()};
+  const select=i=>{restore=null;selected.set(row.id,row.valid[i]);pending.delete(row.id);cache.delete(row.id);readingWindow=null;pending.clear();signature='';if(row.id>=sourceCount-32)requestComposerScene();schedule()};
   prev.onclick=()=>working?working.action('select',row,row.valid[chosen-1]):select(chosen-1);
   next.onclick=()=>generateNext?working?.action('regenerate',row):working?working.action('select',row,row.valid[chosen+1]):select(chosen+1);
   controls.append(prev,label,next);el.append(controls);
@@ -390,7 +391,7 @@ export function beginLive(kind,draft,model,stream=true,targetRow=null){
  prefix=new HeightIndex(heights);restore=null;signature='';$('number').max=count;place(targetRow?anchorTop(prefix,anchor):tailTop());positionNodes();schedule();return true;
 }
 export function updateLive(text,model,failure='',recoverable=false){
- if(!live)return;const nextModel=model||live.model;if(live.text===text&&live.model===nextModel&&live.failure===failure&&live.recoverable===recoverable)return;live.text=text;live.model=nextModel;live.failure=failure;live.recoverable=recoverable;
+ if(!live)return;const nextModel=model||live.model;if(live.text===text&&live.model===nextModel&&live.failure===failure&&live.recoverable===recoverable)return;live.text=text;live.model=nextModel;live.failure=failure;live.recoverable=recoverable;updateComposerScene();
  const id=live.target??(live.kind==='opening'?0:live.kind==='send'?sourceCount+1:live.kind==='reply'?sourceCount:sourceCount-1),node=nodes.get(id);
  if(!liveFrame)liveFrame=requestAnimationFrame(()=>{liveFrame=0;if(!live)return;const target=live.target??(live.kind==='opening'?0:live.kind==='send'?sourceCount+1:live.kind==='reply'?sourceCount:sourceCount-1),n=nodes.get(target);if(n?.updateLive)n.updateLive(liveRow(target));else if(n)remove(target);schedule()});
  if(!node)schedule();
@@ -401,6 +402,10 @@ export function patchHistory(delta,options={}){
  cancelAnimationFrame(liveFrame);liveFrame=0;live=null;tailHold=follow;sourceCount=count=delta.story.messages;if(options.revealNonstream)startSavedReveal(count-1);else savedReveal=null;const previousPreset=working.preset,previousCharacter=working.character;working={...working,...options};if(previousPreset!==working.preset||previousCharacter!==working.character)configureDisplay();else if(old.length!==count&&display.depthSensitive()){display.reset();for(const row of cache.values())delete row.displayText;}request++;pending.clear();readingWindow=null;signature='';worker.postMessage({type:'patch',epoch,request,rows:delta.rows});
  heights=new Float64Array(count).fill(ESTIMATE);heights.set(old.subarray(0,Math.min(old.length,count)));if(count&&!old.length)heights[0]+=EPIGRAPH;if(count)canvas.querySelector('.character-empty-state')?.remove();for(const id of ['first','last','number','jump'])$(id).disabled=!count;prefix=new HeightIndex(heights);restore=null;$('number').max=count;
  for(const [id,row] of parsed){selected.delete(id);cache.set(id,row);replaceRow(id,row)}
+ // Apply a newly saved current header immediately rather than waiting for the worker.
+ const tail=parsed.filter(([i,row])=>i===sourceCount-1&&row.role==='assistant').at(-1);
+ if(tail){const cold=composerFrostScene(tail[1].text);if(cold!==null)savedComposerCold=cold}
+ requestComposerScene();updateComposerScene();
  for(const [id,node] of nodes){if(id>=count){remove(id);continue}if(node.dataset.temporary==='true'&&cache.has(id))replaceRow(id,cache.get(id));if(options.portraits){const row=cache.get(id);if(row&&node.dataset.temporary!=='true')updatePortrait(nodes.get(id),row)}}
  if(wasLive&&wasLive.kind==='send'&&count>=2){for(const id of [count-2,count-1])if(cache.has(id)&&nodes.has(id)&&nodes.get(id).dataset.temporary==='true')replaceRow(id,cache.get(id))}
  place(follow?tailTop():anchorTop(prefix,anchor));positionNodes();schedule();return true;
@@ -462,8 +467,22 @@ view.addEventListener('click',e=>{
 },true);
 document.addEventListener('starlight:swipe-state',()=>{for(const [id,node] of nodes){node.refreshSwipes?.();const resume=node.querySelector('.saved-continue-action');if(resume){const state=working?.swipeState?.(cache.get(id)??{id,role:'assistant'});resume.disabled=!state?.canContinue||state.busy}}});
 let activeWeather=null,activeHeader=null;
+let savedComposerCold=false,composerSceneTicket=0,liveSceneText=null,liveSceneCold=null;
+function requestComposerScene(){
+ if(!worker||!working||working.assistant)return;
+ worker.postMessage({type:'composer-scene',epoch,ticket:++composerSceneTicket,count:sourceCount,variants:[...selected].filter(([i])=>i>=sourceCount-32)});
+}
+function updateComposerScene(){
+ if(!working||working.assistant){syncComposerFrost(false);return}
+ // Historical Continue must not change the present scene; a new generation
+ // can change it as soon as its complete header arrives.
+ const text=live&&(live.target===undefined||live.target===sourceCount-1)?live.text:null;
+ if(text!==liveSceneText){liveSceneText=text;liveSceneCold=composerFrostScene(text)}
+ syncComposerFrost(liveSceneCold??savedComposerCold);
+}
 export function refreshHeaderWeather(){schedule()}
 function syncHeaderWeather(){
+ updateComposerScene();
  const bounds=view.getBoundingClientRect(),visible=[];
  // The welcome scene shares the same bounded weather lifecycle as chat.
  const demo=!count?canvas.querySelector('.demo-winter-header'):null;
@@ -542,6 +561,7 @@ function render(){
  clearTimeout(saveTimer);saveTimer=setTimeout(save,300);
 }
 function reset(){
+ clearComposerFrost();savedComposerCold=false;composerSceneTicket++;liveSceneText=null;liveSceneCold=null;
  clearCopyNotice();
  expandedHistory=false;recentControl.hidden=true;clearErase();closeMargin();closePostMenu();
  activeWeather?.removeAttribute('data-weather-active');activeWeather=null;syncOriginalWeather(null);syncStillWeather([],null);syncSoundscapeScene([]);activeHeader?.removeAttribute('data-header-current');activeHeader=null;
@@ -565,13 +585,14 @@ export function openHistory(f,options=null){
   if(m.epoch!==epoch)return;
   if(m.type==='progress'){status.textContent='Индексирование файла: '+m.percent+'%';return}
   if(m.type==='opened'){
-   sourceCount=count=m.count;if(working?.revealNonstream){startSavedReveal(count-1);delete working.revealNonstream}document.body.dataset.reader='open';identity=working?'story:'+working.id:m.identity;document.dispatchEvent(new CustomEvent('starlight:opened',{detail:{name:m.name,working:!!working}}));heights=new Float64Array(count).fill(ESTIMATE);if(count)heights[0]+=EPIGRAPH;prefix=new HeightIndex(heights);width=view.clientWidth;messageGap=Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--message-gap'))||12;metrics.indexMs=Math.round(performance.now()-started);
+   sourceCount=count=m.count;requestComposerScene();if(working?.revealNonstream){startSavedReveal(count-1);delete working.revealNonstream}document.body.dataset.reader='open';identity=working?'story:'+working.id:m.identity;document.dispatchEvent(new CustomEvent('starlight:opened',{detail:{name:m.name,working:!!working}}));heights=new Float64Array(count).fill(ESTIMATE);if(count)heights[0]+=EPIGRAPH;prefix=new HeightIndex(heights);width=view.clientWidth;messageGap=Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--message-gap'))||12;metrics.indexMs=Math.round(performance.now()-started);
    status.classList.add('quiet-status');status.textContent=m.name+' · '+count+' сообщений · '+(working?'история':'только чтение')+' · index '+metrics.indexMs+' ms';$('number').max=count;
    for(const id of ['first','last','number','jump'])$(id).disabled=!count;
    if(!count){document.dispatchEvent(new Event('starlight:empty-story'));return}
    let saved;try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')[identity]}catch{}
    syncRecentControl();if(initialAnchor!==null){if(initialAnchor<firstVisible())expandRecent();restoreAnchor({id:initialAnchor,offset:0});initialAnchor=null}else if(saved&&(!firstVisible()||saved.id>=firstVisible()))restoreAnchor(saved);else{tailHold=firstVisible()>0;place(tailHold?tailTop():0);schedule()}return;
   }
+  if(m.type==='composer-scene'){if(m.ticket===composerSceneTicket){savedComposerCold=m.cold===true;updateComposerScene()}return}
   if(m.type==='row'&&m.request===request){const row=m.row;if(pending.get(row.id)!==m.request)return;pending.delete(row.id);cache.delete(row.id);cache.set(row.id,row);if(live&&row.id===sourceCount-1)live.base=row;if(!liveRow(row.id))replaceRow(row.id,row);schedule();return}
   if(m.type==='done'&&m.request===request){pending.clear();readingWindow=null;schedule();return}
   if(m.type==='error'){status.classList.remove('quiet-status');status.textContent=m.text}
