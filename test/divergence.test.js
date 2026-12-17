@@ -20,9 +20,13 @@ test('Divergence protects only actual main timeline history, not reports, altern
  assert.deepEqual([...eternalCore([f,{...f,id:'other',category:'event'}]).ids],['change']);
  assert.match(DIVERGENCE_GENERATION_RULES,/must not erase previous development/);
  assert.match(DIVERGENCE_GENERATION_RULES,/betray/);
- assert.match(DIVERGENCE_GENERATION_RULES,/CREATIVE CONTINUITY: Canon is a foundation for characterization and established world rules, not a mandatory sequence of scenes/);
- assert.match(DIVERGENCE_GENERATION_RULES,/inventing fresh, plausible events and activities consistent with the played history/);
- assert.match(DIVERGENCE_GENERATION_RULES,/rather than recycling familiar quests, lessons, encounters or dialogue with cosmetic changes/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/Honor the player's requested or established narrative route, including faithful canon progression, partial adaptation or original storylines/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/preserve upcoming canonical milestones, their established sequence and relevant prerequisites unless played events or player choices change them/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/A canonical event not yet played is not a repetition/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/Do not infer a departure from canon from original side scenes alone/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/Improvise plausible new events and activities within gaps, offscreen intervals and situations not prescribed by the chosen route/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/do not recycle completed scenes as new with cosmetic changes/);
+ assert.match(DIVERGENCE_GENERATION_RULES,/Neither novelty nor fidelity requires forcing outcomes or replaying invalidated events/);
  assert.match(DIVERGENCE_GENERATION_RULES,/Never invent past events as established memories or override explicit scenario constraints or player agency/);
  assert.match(DIVERGENCE_AUDIT_RULES,/future behavior/);
  assert.ok(EVIDENCE_LAYER_RULES.includes(DIVERGENCE_EXTRACT_RULES));
