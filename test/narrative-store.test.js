@@ -159,3 +159,22 @@ test('last five swipes export pairs each saved answer with its own immutable mem
  const singleResult=await story.readMemorySwipeComparison(single.id,(await story.snapshot(single.id)).rowIds[0],single.revision);
  assert.equal(singleResult.variants.length,1);assert.equal(singleResult.variants[0].delivery,null);
 });
+
+test('elastic runtime hint is revision-local, survives restart, and is not inherited by edited or forked history',async t=>{
+ const {story,data,lib}=await setup(t);let v=await story.create({title:'Elastic',text:'Opening',role:'assistant'});
+ const state={version:1,configured:24000,ceiling:24000,effective:24000,quietTurns:1};
+ v=await story.commitGeneration(v.id,{revision:v.revision,mode:'send',draft:'A walk',result:{text:'Quiet reply'},elasticState:state});
+ assert.deepEqual((await story.snapshot(v.id)).elasticState,state);
+ assert.deepEqual((await createNarrative(data,lib).snapshot(v.id)).elasticState,state);
+ const snap=await story.snapshot(v.id);
+ const fork=await story.mutate(v.id,{revision:v.revision,op:'branch',message:snap.rowIds.at(-1)});
+ assert.equal((await story.snapshot(fork.id)).elasticState,null);
+ const clone=await story.mutate(v.id,{revision:v.revision,op:'clone'});
+ assert.equal((await story.snapshot(clone.id)).elasticState,null);
+ v=await story.mutate(v.id,{revision:v.revision,op:'append',role:'user',text:'Next'});
+ assert.deepEqual((await story.snapshot(v.id)).elasticState,state);
+ v=await story.mutate(v.id,{revision:v.revision,op:'edit',message:snap.rowIds[0],text:'Changed opening'});
+ assert.equal((await story.snapshot(v.id)).elasticState,null);
+ v=await story.mutate(v.id,{revision:v.revision,op:'undo'});
+ assert.equal((await story.snapshot(v.id)).elasticState,null);
+});

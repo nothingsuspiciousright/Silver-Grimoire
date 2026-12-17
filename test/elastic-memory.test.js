@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planElasticMemory,equivalentElasticProjection} from '../lib/elastic-memory.js';
+import {planElasticMemory,equivalentElasticProjection,elasticStateAfter,normalizeElasticState} from '../lib/elastic-memory.js';
 import {balanceLivingMemory} from '../lib/eternal-memory.js';
 import {compile,defaultPreset} from '../lib/spectrum-core.js';
 import {emptyMemory} from '../lib/memory-core.js';
@@ -41,4 +41,33 @@ test('Spectrum uses the elastic ceiling in a quiet Living chat without mutating 
  assert.equal(result.budget.memoryBudget.effective,16000);
  assert.equal(result.budget.memoryBudget.configured,24000);
  assert.equal(JSON.stringify(memory),before);
+});
+
+test('two committed quiet turns are required after pressure, but expansion is immediate',()=>{
+ const busy=projection(6000,24000,{directFacts:2});
+ const high=planElasticMemory(busy,92000);
+ const state=elasticStateAfter(high,24000,24000,high.reason);
+ const first=planElasticMemory(projection(),92000,state);
+ assert.equal(first.reason,'hysteresis-hold');assert.equal(first.target,24000);assert.equal(first.quietTurns,1);
+ const next=elasticStateAfter(first,24000,24000,first.reason);
+ const second=planElasticMemory(projection(),92000,next);
+ assert.equal(second.target,16000);assert.equal(second.quietTurns,2);
+ const low=elasticStateAfter(second,24000,16000,'contracted');
+ assert.equal(planElasticMemory(busy,92000,low).target,24000);
+ assert.equal(planElasticMemory(busy,92000,low).quietTurns,0);
+ assert.equal(planElasticMemory(projection(6000,12000),12000,state).target,12000);
+ assert.equal(normalizeElasticState({...state,quietTurns:99}),null);
+ assert.equal(elasticStateAfter(second,24000,24000,'projection-changed').quietTurns,0);
+});
+test('compiler previews are pure and hysteresis only advances from a supplied committed hint',()=>{
+ const memory={...emptyMemory(),mode:'chronicle',budget:24000,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3}};
+ const input={rows:[],memory,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:'Ada takes a quiet walk.',elasticPrevious:{version:1,configured:24000,ceiling:24000,effective:24000,quietTurns:0}};
+ const a=compile(input),b=compile(input);
+ assert.equal(a.blocked,false,JSON.stringify(a.warnings));
+ assert.equal(a.budget.memoryBudget.elastic.status,'hysteresis-hold');
+ assert.deepEqual(a.budget.memoryBudget.elastic.state,b.budget.memoryBudget.elastic.state);
+ assert.equal(input.elasticPrevious.quietTurns,0);
+ const next=compile({...input,elasticPrevious:a.budget.memoryBudget.elastic.state});
+ assert.equal(next.budget.memoryBudget.elastic.status,'contracted');
+ assert.equal(next.budget.memoryBudget.effective,16000);
 });
