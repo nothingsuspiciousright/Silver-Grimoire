@@ -149,5 +149,3 @@ export function syncComposerFrost(cold){
  else liveMount?.setVisible(visible);
 }
 export function clearComposerFrost(){liveMount?.();liveMount=null;liveNode=null;liveVisible=false}
-
-}
