@@ -1,5 +1,6 @@
 // Celestial Frost · original, deterministic, static ice on the composer.
-// The renderer is shared-ready, but the first iteration is preview-only.
+// Shared by the Atmosphere preview and the live story composer.
+import {headerFields,headerEffects,displaySpaces} from './manuscript-core.js';
 // Draw only on size/theme changes; no animation loop or external assets.
 function rng(seed){return ()=>{seed=(seed+0x6d2b79f5)|0;let t=Math.imul(seed^seed>>>15,1|seed);t^=t+Math.imul(t^t>>>7,61|t);return ((t^t>>>14)>>>0)/4294967296}}
 export function paintComposerFrost(ctx,w,h,{light=false}={}){
@@ -82,9 +83,36 @@ export function paintComposerFrost(ctx,w,h,{light=false}={}){
   ctx.fillStyle=color(a,bright);ctx.fillRect(x,y,r(.4,1.2),r(.35,.85));
  }
 }
+// Read only a complete scene header, never an unfinished attribute or recap.
+export function composerFrostScene(text){
+ if(typeof text!=='string'||!text.includes('<mobile_header'))return null;
+ const prose=text.slice(0,256000).split(/<(?:en|reasoning|think|statblock)\b/i,1)[0];
+ const tags=Array.from(prose.matchAll(/<mobile_header\b((?:"[^"]*"|'[^']*'|[^'">])*)\/\s*>/gi));
+ if(!tags.length)return null;
+ const fields=headerFields(tags.at(-1)[1]);if(!fields.length)return null;
+ const values=Object.fromEntries(fields.map(([k,v])=>[k.toLowerCase(),displaySpaces(v).trim()]));
+ function temperature(...keys){
+  for(const k of keys){
+   const value=values[k]??'',m=/^([+\-−]?\d+(?:[.,]\d+)?)\s*(?:°\s*)?([CFСФ])?$/iu.exec(value);
+   if(m){const n=Number(m[1].replace('−','-').replace(',','.'));return /[FФ]/iu.test(m[2]??'')?(n-32)*5/9:n}
+  }
+  return null;
+ }
+ const indoor=temperature('indoor','inside'),outdoor=temperature('outdoor','outside','temperature','temp','temperature_c');
+ const effects=headerEffects(fields);
+ const cue=[values.weather,values.atmosphere,values.ambience,values.ambient].filter(Boolean).join(' · ');
+ const cold=/(?:^|[^\p{L}])(?:мороз[а-яё]*|заморозк[а-яё]*|иней|инея|изморозь|freezing|frosty|frost|subzero)(?![\p{L}])/iu.test(cue)&&!/(?:без мороза|мороз отступил|иней растаял|no frost|frost melted)/iu.test(cue);
+ const wintry=effects.includes('snow')||effects.includes('frost')||cold;
+ // Indoor temperature is authoritative: a heated room does not freeze
+ // merely because snow is falling outside.
+ if(indoor!==null)return indoor<=0||(indoor<=3&&wintry);
+ if(outdoor!==null)return outdoor<=0||(outdoor<=3&&wintry);
+ return wintry;
+}
 export function mountComposerFrost(node){
  const canvas=document.createElement('canvas');canvas.className='composer-frost-layer';canvas.setAttribute('aria-hidden','true');node.prepend(canvas);
- let previous='',disposed=false;
+ let previous='',disposed=false,frame=0;
+ canvas.dataset.visible='false';
  function draw(){
   if(disposed||!node.isConnected)return;
   const w=node.clientWidth,h=node.clientHeight;if(!w||!h)return;
@@ -97,5 +125,29 @@ export function mountComposerFrost(node){
  const resize=new ResizeObserver(draw);resize.observe(node);
  const theme=new MutationObserver(draw);theme.observe(document.body,{attributes:true,attributeFilter:['data-theme']});
  draw();
- return ()=>{if(disposed)return;disposed=true;resize.disconnect();theme.disconnect();canvas.width=canvas.height=0;canvas.remove()};
+ function setVisible(value){
+  if(disposed)return;
+  cancelAnimationFrame(frame);frame=0;
+  if(!value){canvas.dataset.visible='false';return}
+  if(canvas.dataset.visible==='true')return;
+  // Allow the initial transparent frame to paint before the transition.
+  frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>{frame=0;if(!disposed)canvas.dataset.visible='true'})});
+ }
+ setVisible(true);
+ const dispose=()=>{if(disposed)return;disposed=true;cancelAnimationFrame(frame);resize.disconnect();theme.disconnect();canvas.width=canvas.height=0;canvas.remove()};
+ return Object.assign(dispose,{setVisible});
+}
+
+let liveMount=null,liveNode=null,liveVisible=false;
+export function syncComposerFrost(cold){
+ const node=document.querySelector('.composer>.composer-line');
+ const prefs=document.body.dataset;
+ const visible=!!node&&cold===true&&prefs.weatherEffects!=='off'&&prefs.reading!=='book'&&!(prefs.disabledWeatherEffects??'').split(' ').includes('frost');
+ if(node!==liveNode){liveMount?.();liveMount=null;liveNode=node;liveVisible=false}
+ if(visible===liveVisible)return;liveVisible=visible;
+ if(visible&&!liveMount)liveMount=mountComposerFrost(node);
+ else liveMount?.setVisible(visible);
+}
+export function clearComposerFrost(){liveMount?.();liveMount=null;liveNode=null;liveVisible=false}
+
 }
