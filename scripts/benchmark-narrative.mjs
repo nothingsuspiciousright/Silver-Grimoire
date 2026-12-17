@@ -11,6 +11,8 @@ import {buildAstralFocus} from '../lib/astral-focus.js';
 import {collectVolumePsyche} from '../lib/psyche-ledger.js';
 import {awarenessVersion} from '../lib/chronos.js';
 import {inheritStableMemory} from '../lib/stable-memory.js';
+import {DIVERGENCE_GENERATION_RULES} from '../lib/divergence.js';
+import {providerBody} from '../lib/gateway/index.js';
 
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const round=n=>Math.round(n*10)/10;
@@ -28,7 +30,16 @@ const body=p=>p.blocks.map(b=>b.content).join('\n');
 const wire=p=>p.messages.map(m=>typeof m.content==='string'?m.content:'').join('\n');
 const count=(s,v)=>s.split(v).length-1;
 const makeRow=(i,text,recap='An ordinary scene.',user=false)=>{const mes=user?text:'<ru>'+text+'</ru>\n<en><details><summary>recap</summary>\n'+recap+'\n</details></en>';return {name:user?'Player':'Narrator',is_user:user,mes,_memoryRef:{id:'narrative-'+i,hash:hash(mes)}}};
-export async function narrativeFixture(n){
+const progressionClaims={
+ award:'Professor Abraham Ronen awarded ten points to Ravenclaw after Anne Alwater summoned her tide-table book to the red chalk line without ringing the bell.',
+ technique:'Anne Alwater cast precise Accio, halting her tide-table book at the chalk line without impact.',
+ practice:'Anne Alwater’s custom acacia wand accepted Arresto Momentum on a tossed velvet cushion, suspending it midair before lowering it silently.',
+ other:'Nero Alwater cast Arresto Momentum on a tossed velvet cushion, suspending it midair.',
+ planned:'Anne Alwater planned to cast Arresto Momentum on a tossed velvet cushion.',
+ private:'Anne Alwater cast Arresto Momentum on a tossed velvet cushion, suspending it midair.',
+ later:'Anne Alwater cast Arresto Momentum on a tossed velvet cushion, lowering it silently.'
+};
+export async function narrativeFixture(n,{progression=false}={}){
  if(!Number.isSafeInteger(n)||n<1000||n>30000)throw Error('Choose 1000–30000 messages');
  const rows=Array.from({length:n},(_,i)=>makeRow(i,'Travellers continued along the road. Ordinary journey '+i+'.','Travellers continued along the road.',i%2===0));
  const facts=[];
@@ -47,6 +58,13 @@ export async function narrativeFixture(n){
  put(13,'Ada remembered the winter farewell.',residue);put(51,'Ada remembered the winter farewell again.',residue);put(131,'Ada recalled that winter farewell.',residue);
  const arc=(text,change)=>'INTERIOR [BELIEF | owner: Ada | known: Ada | arc: telescope-trust | change: '+change+']: '+text;
  put(15,arcFirst,arc(arcFirst,'observed'));put(55,'Ada was unsure whether Rowan had lied about the telescope.',arc('Ada was unsure whether Rowan had lied about the telescope.','uncertain'));put(135,arcLast,arc(arcLast,'reconsidered'));
+ if(progression){
+  const c=progressionClaims;
+  for(const [id,i,text,extra] of [['practice',119,c.practice,{category:'object'}],['other',117,c.other,{}],['planned',109,c.planned,{}],['private',99,c.private,{hidden:true,knows:['Anne Alwater']}],['later',219,c.later,{}]]){
+   put(i,text);f('progression-'+id,i,text,extra);
+  }
+  put(201,c.award+' '+c.technique);f('progression-award',201,c.award);f('progression-technique',201,c.technique);
+ }
  const lastState=Math.floor(n/2)+1;put(lastState,current);f('new-position',lastState,current,{kind:'anima',category:'condition',slot:previous.slot});
  // No rare terms from the probe occur in the filler. Archive prose does not
  // contain the sought quote or secret: delivery must come from actual ledgers.
@@ -118,10 +136,59 @@ export async function runNarrativeCase(n){
  };
  return {messages:n,volumes:state.volumes.length,facts:state.facts.length,projectionMs:positive.projectionMs,compileMs,memoryTokens:p.tokens,wireMemoryTokens:compiled.budget.memoryBudget?.delivered??null,covered:p.covered.length,checks,safety,diagnostics:{echo:p.evidence.echoResonance,chronos:p.evidence.chronos,psyche:p.psyche?.recall,doctrine:p.evidence.narrativeDoctrine,identity:p.evidence.layerIdentity,secretProbe:{projected:secretProbe.body.includes(secret),delivered:secretWire.includes(secret),restricted:scopedSecret(secretWire),tokens:secretCompiled.budget.memoryBudget?.delivered},warnings:compiled.warnings.slice(0,4)},passed:[...Object.values(checks),...Object.values(safety)].every(Boolean)};
 }
+
+ // Grand Narrative: exact source-backed experience chain through the compiler
+ // and native Gemini body. No model invocation, network or real story text.
+export async function runGrandNarrativeCase(n){
+ const {rows,state}=await narrativeFixture(n,{progression:true});
+ const before=hash({rows,state}),c=progressionClaims,output=16000,context=100000;
+ const config={protocol:'gemini',model:'gemini-test',params:{},geminiOptions:{},promptPostProcessing:'semi'};
+ const query='Ravenclaw points bell. Professor Abraham Ronen.';
+ const preset=defaultPreset(),settings={context,output,regex:false};
+ const nativeText=p=>{
+  const b=providerBody(config,p.messages,output);
+  return [...(b.systemInstruction?.parts??[]),...b.contents.flatMap(m=>m.parts??[])].map(x=>x.text??'').join('\n');
+ };
+ const run=(draft,rs=rows,memory=state)=>{
+  const start=performance.now(),p=compile({rows:rs,memory,preset,settings,draft}),ms=round(performance.now()-start);
+  const evidence=p.memory.evidence??{},snapshot=evidence.relevanceSnapshot?.items??[];
+  return {p,ms,text:nativeText(p),snapshot,composer:evidence.composer??{}};
+ };
+ const positive=run(query),negative=run('Ada buys bread at the market.');
+ const chosen=(r,id)=>r.composer.selectedIds?.includes('progression-'+id)===true;
+ const entry=(r,id)=>r.snapshot.find(x=>x.id==='progression-'+id);
+ const admission=(r,layer,id,anchor)=>(r.composer[layer]?.admissions??[]).some(x=>x.id==='progression-'+id&&x.anchor==='progression-'+anchor);
+ const changed=[...rows];changed[119]=makeRow(119,'Anne selected a different training scene.');
+ const stale=run(query,changed);
+ const noFuture=rows.slice(0,201),fork=inheritStableMemory(state,noFuture.map(r=>r._memoryRef)),rolled=run(query,noFuture,fork);
+ const budgetFits=r=>!r.p.blocked&&r.p.budget.estimated<=context-output&&r.p.budget.memoryBudget?.delivered<=r.p.budget.memoryBudget?.effective;
+ const privateScoped=r=>r.text.split('\n').filter(line=>line.includes(c.private)).every(line=>line.includes('HIDDEN · KNOWS: Anne Alwater'));
+ const doctrine=positive.p.memory.evidence?.narrativeDoctrine?.admitted===true;
+ const checks={
+  actualBudgetFits:budgetFits(positive)&&budgetFits(negative)&&budgetFits(rolled),
+  archiveCoverage:positive.p.memory.covered===state.volumes.reduce((sum,v)=>sum+v.source.length,0),
+  awardDirect:entry(positive,'award')?.reason==='direct-history'&&chosen(positive,'award'),
+  techniqueCompanion:entry(positive,'technique')?.reason==='episode-companion'&&admission(positive,'episodeCoherence','technique','award'),
+  priorExperience:entry(positive,'practice')?.reason==='experience-history'&&admission(positive,'experienceContinuity','practice','technique'),
+  wholeChainOnNativeWire:[c.award,c.technique,c.practice].every(x=>count(positive.text,x)===1),
+  noUnrelatedChain:['award','technique','practice'].every(id=>!chosen(negative,id)),
+  excludedFromExperience:['other','planned','private','later'].every(id=>!(positive.composer.experienceContinuity?.admissions??[]).some(x=>x.id==='progression-'+id)),
+  privateAudience:privateScoped(positive)&&privateScoped(negative),
+  canonGuidanceOnce:count(positive.text,DIVERGENCE_GENERATION_RULES)===1,
+  progressionGuidanceConsistent:count(positive.text,'NARRATIVE PROGRESSION:')===(doctrine?1:0),
+  progressionGuidanceRoomy:n!==1000||doctrine,
+  protectedTail:positive.text.includes('RECENT_NARRATIVE_TAIL'),
+  stalePracticeNotSelected:!chosen(stale,'practice')&&!(stale.composer.experienceContinuity?.admissions??[]).some(x=>x.id==='progression-practice'),
+  branchNoFuture:!fork.facts.some(x=>['progression-award','progression-technique','progression-later'].includes(x.id))&&!rolled.text.includes(c.award)&&!rolled.text.includes(c.technique),
+  immutableInputs:before===hash({rows,state})
+ };
+ return {messages:n,volumes:state.volumes.length,context,output,providerCalls:0,checks,passed:Object.values(checks).every(Boolean),diagnostics:{compileMs:positive.ms,estimatedInput:positive.p.budget.estimated,memoryBudget:positive.p.budget.memoryBudget?.effective,memoryDelivered:positive.p.budget.memoryBudget?.delivered,doctrine,chain:['award','technique','practice'].map(id=>entry(positive,id)),episode:positive.composer.episodeCoherence,experience:positive.composer.experienceContinuity,staleBlocked:stale.p.blocked,warnings:positive.p.warnings}};
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const args=process.argv.slice(2),sizes=args.find(a=>a.startsWith('--sizes='))?.slice(8).split(',').map(Number)??[1000,10000,30000];
  let passed=true;
  console.log(JSON.stringify({benchmark:'Narrative Continuity',context:100000,output:8000,memory:24000,method:'Spectrum UTF-8 token estimate',providerCalls:0,note:'Tests prompt delivery and replay, not generated prose quality.'}));
- for(const n of sizes){const result=await runNarrativeCase(n);console.log(JSON.stringify(result));passed&&=result.passed;}
+ for(const n of sizes){const result=await (args.includes('--grand')?runGrandNarrativeCase(n):runNarrativeCase(n));console.log(JSON.stringify(result));passed&&=result.passed;}
  if(args.includes('--strict')&&!passed)process.exitCode=2;
 }
