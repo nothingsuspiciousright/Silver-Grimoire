@@ -23,20 +23,8 @@ export function paintComposerFrost(ctx,w,h,{light=false}={}){
  // are only lightly dusted. The middle of the input stays clear.
  haze(w-6,0,reach*1.05,.15);haze(4,h-2,reach*.88,.14);
  haze(0,0,reach*.47,.045);haze(w,h,reach*.42,.045);
- // Narrow irregular meniscus along the top edge. No solid white border.
- const rim=[];
- for(let x=9;x<=w-9;x+=2.3){
-  const u=x/w;
-  const a=.47+.14*Math.sin(x*.073)+.12*Math.sin(x*.39)+r(-.09,.09);
-  const y=1.3+.52*Math.sin(x*.057)+.34*Math.sin(x*.51)+r(-.24,.35);
-  rim.push([x,y,a,u]);
- }
- for(let i=1;i<rim.length;i++){
-  const [x,y,a]=rim[i], [px,py]=rim[i-1];
-  stroke(px,py,x,y+.35,a*.26,2.7);
-  stroke(px,py,x,y,a*.92,.95,bright);
-  if(random()<.18)stroke(x,y,x+r(-.8,.8),y+r(.7,2.9),r(.09,.35),r(.35,.7),bright);
- }
+ // Leave the upper edge open; frost grows in isolated corner deposits,
+ // never as a continuous white outline.
  // Angular dendrites made of a tapered spine and crystalline side branches.
  // Geometry is deliberately non-symmetric, thin and nearly transparent.
  function dendrite(x,y,angle,len,alpha){
