@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
+import {routes as registry} from '../lib/public-assets.js';
 
 test('every relative static JavaScript import in served modules has an explicit server route',async()=>{
- const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
- const routes=new Map([...server.matchAll(/\['(\/[^']+)',\['([^']+\.js)','text\/javascript'\]\]/g)].map(m=>[m[1],m[2]]));
+ const routes=new Map([...registry].filter(([, [file,type]])=>/\.m?js$/.test(file)&&type==='text/javascript').map(([url,[file]])=>[url,file]));
  assert(routes.has('/shell.js'));
  assert.equal(routes.get('/stscript-editor.js'),'stscript-editor.js','STscript editor must be reachable by browser imports');
  assert.equal(routes.get('/stscript-dialog.js'),'stscript-dialog.js','Oracle module must be reachable by browser imports');
