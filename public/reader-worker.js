@@ -1,4 +1,5 @@
 import {readerRow} from './reader-core.js';
+import {composerFrostScene} from './composer-frost.js';
 let file=null, offsets=[], generation=0, latest=null, busy=false, desired=0,patches=new Map();
 const decoder=new TextDecoder(), CHUNK=1024*1024, MAX_ROWS=20000, MAX_RECORD=16*1024*1024;
 const hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
@@ -37,4 +38,25 @@ async function pump(){
   if(m.epoch===generation&&m.request===desired)send(m,{type:'done',request:m.request});
  }}finally{busy=false;if(latest)void pump()}
 }
-self.onmessage=({data:m})=>{if(m.type==='open'){void open(m);return}if(m.type==='patch'&&m.epoch===generation&&file){desired=m.request;latest=null;for(const x of m.rows)patches.set(x.index,x.raw);return}if(m.type!=='window'||m.epoch!==generation||!file||m.request<=desired)return;desired=m.request;latest=m;void pump()};
+// Small independent tail query: scrolling the reader never changes the
+// current scene. Only return a boolean, not a second copy of message text.
+let sceneTicket=0;
+async function scene(m){
+ const ticket=++sceneTicket,source=file,table=offsets,variants=new Map(m.variants??[]);
+ if(!source)return;
+ const count=Math.min(MAX_ROWS,Math.max(0,Number.isSafeInteger(m.count)?m.count:0));
+ let cold=false;
+ for(let id=count-1;id>=Math.max(0,count-32);id--){
+  if(m.epoch!==generation||ticket!==sceneTicket)return;
+  try{
+   let raw=patches.get(id);
+   if(raw===undefined){const pair=table[id];if(!pair||pair[1]-pair[0]>MAX_RECORD)continue;raw=decoder.decode(await source.slice(...pair).arrayBuffer())}
+   const row=readerRow(raw,id,variants.get(id));
+   if(row.role!=='assistant')continue;
+   const value=composerFrostScene(row.text);
+   if(value!==null){cold=value;break}
+  }catch{/* ignore malformed imported record */}
+ }
+ if(m.epoch===generation&&ticket===sceneTicket)send(m,{type:'composer-scene',ticket:m.ticket,cold});
+}
+self.onmessage=({data:m})=>{if(m.type==='composer-scene'&&m.epoch===generation&&file){void scene(m);return}if(m.type==='open'){void open(m);return}if(m.type==='patch'&&m.epoch===generation&&file){desired=m.request;latest=null;for(const x of m.rows)patches.set(x.index,x.raw);return}if(m.type!=='window'||m.epoch!==generation||!file||m.request<=desired)return;desired=m.request;latest=m;void pump()};
