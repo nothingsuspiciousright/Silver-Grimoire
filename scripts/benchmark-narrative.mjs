@@ -13,6 +13,8 @@ import {awarenessVersion} from '../lib/chronos.js';
 import {inheritStableMemory} from '../lib/stable-memory.js';
 import {DIVERGENCE_GENERATION_RULES} from '../lib/divergence.js';
 import {providerBody} from '../lib/gateway/index.js';
+import {episodeCompanions,experienceContinuity} from '../lib/astral-relevance.js';
+import {balanceLivingMemory} from '../lib/eternal-memory.js';
 
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const round=n=>Math.round(n*10)/10;
@@ -157,19 +159,31 @@ export async function runGrandNarrativeCase(n){
  const positive=run(query),negative=run('Ada buys bread at the market.');
  const chosen=(r,id)=>r.composer.selectedIds?.includes('progression-'+id)===true;
  const entry=(r,id)=>r.snapshot.find(x=>x.id==='progression-'+id);
- const admission=(r,layer,id,anchor)=>(r.composer[layer]?.admissions??[]).some(x=>x.id==='progression-'+id&&x.anchor==='progression-'+anchor);
  const changed=[...rows];changed[119]=makeRow(119,'Anne selected a different training scene.');
  const stale=run(query,changed);
  const noFuture=rows.slice(0,201),fork=inheritStableMemory(state,noFuture.map(r=>r._memoryRef)),rolled=run(query,noFuture,fork);
  const budgetFits=r=>!r.p.blocked&&r.p.budget.estimated<=context-output&&r.p.budget.memoryBudget?.delivered<=r.p.budget.memoryBudget?.effective;
  const privateScoped=r=>r.text.split('\n').filter(line=>line.includes(c.private)).every(line=>line.includes('HIDDEN · KNOWS: Anne Alwater'));
  const doctrine=positive.p.memory.evidence?.narrativeDoctrine?.admitted===true;
+ // The real compiler may retrieve all three records directly or protect a
+ // durable object record before fallback links are needed. Verify that wire
+ // delivery independently, then exercise the fallback under controlled ranks
+ // with the same source-backed ledger at each archive scale.
+ const records=state.facts.map(f=>({id:f.id,f,index:f.message-1,line:f.text,score:f.id==='progression-award'?3.76:0,sceneTier:f.id==='progression-award'?'direct':'unmatched',sceneEligible:f.id==='progression-award'}));
+ const episodeLinks=episodeCompanions(records,state.entities),experienceLinks=experienceContinuity(records,state.entities,episodeLinks);
+ const controlled=balanceLivingMemory({protectedLines:[],optionalRecords:records,episodeLinks,experienceLinks,render:(base,selected)=>[...base,...selected.map(r=>r.line)].join('\n'),measure:estimate,target:16000});
+ const controlledAdmission=(layer,id,anchor)=>(controlled.diagnostics[layer]?.admissions??[]).some(x=>x.id==='progression-'+id&&x.anchor==='progression-'+anchor);
+ const deliveredEntry=id=>entry(positive,id)?.chosen===true;
  const checks={
   actualBudgetFits:budgetFits(positive)&&budgetFits(negative)&&budgetFits(rolled),
   archiveCoverage:positive.p.memory.covered===state.volumes.reduce((sum,v)=>sum+v.source.length,0),
   awardDirect:entry(positive,'award')?.reason==='direct-history'&&chosen(positive,'award'),
-  techniqueCompanion:entry(positive,'technique')?.reason==='episode-companion'&&admission(positive,'episodeCoherence','technique','award'),
-  priorExperience:entry(positive,'practice')?.reason==='experience-history'&&admission(positive,'experienceContinuity','practice','technique'),
+  techniqueDelivered:deliveredEntry('technique'),
+  priorExperienceDelivered:deliveredEntry('practice'),
+  controlledEpisodeCompanion:controlledAdmission('episodeCoherence','technique','award'),
+  controlledPriorExperience:controlledAdmission('experienceContinuity','practice','technique'),
+  controlledChainFits:[c.award,c.technique,c.practice].every(x=>count(controlled.content,x)===1)&&estimate(controlled.content)<=16000,
+  controlledExcludedFromExperience:['other','planned','private','later'].every(id=>!(controlled.diagnostics.experienceContinuity?.admissions??[]).some(x=>x.id==='progression-'+id)),
   wholeChainOnNativeWire:[c.award,c.technique,c.practice].every(x=>count(positive.text,x)===1),
   noUnrelatedChain:['award','technique','practice'].every(id=>!chosen(negative,id)),
   excludedFromExperience:['other','planned','private','later'].every(id=>!(positive.composer.experienceContinuity?.admissions??[]).some(x=>x.id==='progression-'+id)),
@@ -182,7 +196,7 @@ export async function runGrandNarrativeCase(n){
   branchNoFuture:!fork.facts.some(x=>['progression-award','progression-technique','progression-later'].includes(x.id))&&!rolled.text.includes(c.award)&&!rolled.text.includes(c.technique),
   immutableInputs:before===hash({rows,state})
  };
- return {messages:n,volumes:state.volumes.length,context,output,providerCalls:0,checks,passed:Object.values(checks).every(Boolean),diagnostics:{compileMs:positive.ms,estimatedInput:positive.p.budget.estimated,memoryBudget:positive.p.budget.memoryBudget?.effective,memoryDelivered:positive.p.budget.memoryBudget?.delivered,doctrine,chain:['award','technique','practice'].map(id=>entry(positive,id)),episode:positive.composer.episodeCoherence,experience:positive.composer.experienceContinuity,staleBlocked:stale.p.blocked,warnings:positive.p.warnings}};
+ return {messages:n,volumes:state.volumes.length,context,output,providerCalls:0,checks,passed:Object.values(checks).every(Boolean),diagnostics:{compileMs:positive.ms,estimatedInput:positive.p.budget.estimated,memoryBudget:positive.p.budget.memoryBudget?.effective,memoryDelivered:positive.p.budget.memoryBudget?.delivered,doctrine,chain:['award','technique','practice'].map(id=>entry(positive,id)),episode:positive.composer.episodeCoherence,experience:positive.composer.experienceContinuity,controlledEpisode:controlled.diagnostics.episodeCoherence,controlledExperience:controlled.diagnostics.experienceContinuity,staleBlocked:stale.p.blocked,warnings:positive.p.warnings}};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
