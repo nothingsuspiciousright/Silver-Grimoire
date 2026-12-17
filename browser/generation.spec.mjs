@@ -276,3 +276,21 @@ test('Memory Constellation copies complete diagnostics for the selected old swip
  await expect(dialog).toContainText('вариант 2');
  await expect(dialog.getByRole('button',{name:'Скачать JSON',exact:true})).toBeVisible();
 });
+
+test('Composer expands to three complete lines, scrolls longer drafts and keeps the same frost layer',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/');await openLegacyArchive(page);
+ const title='Frost '+randomUUID();await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(title);
+ await page.locator('#narrative-text').fill('<mobile_header location="Garden" outdoor="-10°C" weather="Snow" /><ru>Winter.</ru>');
+ await page.locator('#narrative-confirm').click();
+ const draft=page.locator('#narrative-draft'),frost=page.locator('.composer>.composer-line>.composer-frost-layer');
+ await expect(draft).toBeEnabled();await expect(frost).toHaveAttribute('data-visible','true');
+ await expect(draft).toHaveCSS('height','20px');
+ await draft.fill('First\nSecond');await expect(draft).toHaveCSS('height','40px');
+ await draft.fill('First\nSecond\nThird');await expect(draft).toHaveCSS('height','60px');
+ await draft.fill('First\nSecond\nThird\nFourth\nFifth');await expect(draft).toHaveCSS('height','60px');
+ expect(await draft.evaluate(e=>e.scrollHeight>e.clientHeight)).toBeTruthy();
+ await expect(frost).toHaveCount(1);await expect(frost).toHaveAttribute('data-visible','true');
+ await expect(frost).toHaveCSS('pointer-events','none');
+ await draft.fill('');await expect(draft).toHaveCSS('height','20px');
+});
