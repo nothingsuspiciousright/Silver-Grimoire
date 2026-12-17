@@ -322,7 +322,10 @@ body[data-weather-effects="off"]:not([data-motion="off"]) .atmosphere-weather-sa
 
 /* Celestial Frost: static decorative canvas, behind the real input controls.
    Preview shares the composer frame and inherits its current theme. */
-.composer-line>.composer-frost-layer{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;user-select:none;z-index:0}
+.composer-line>.composer-frost-layer{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;user-select:none;z-index:0;opacity:0;transition:opacity 3s cubic-bezier(.22,.61,.36,1)}
+.composer-line>.composer-frost-layer[data-visible="true"]{opacity:1}
+body[data-motion="off"] .composer-frost-layer{transition:none}
+@media(prefers-reduced-motion:reduce){.composer-frost-layer{transition:none!important}}
 .composer-line:has(>.composer-frost-layer)>:not(.composer-frost-layer){position:relative;z-index:1}
 .composer-frost-preview{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px;min-width:0}
 .composer-frost-preview .composer-line{width:100%;box-sizing:border-box;min-height:64px;gap:7px;padding:4px 9px!important}
