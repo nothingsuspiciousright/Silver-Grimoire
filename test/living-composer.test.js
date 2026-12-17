@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {composeLivingFacts,balanceLivingMemory,livingFoundation,homeostaticRecords,compactLifecycle,compactVeilRecords} from '../lib/eternal-memory.js';
-import {emptyMemory,projectMemory} from '../lib/memory-core.js';
+import {emptyMemory,projectMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
 
 test('living composer preserves protected records, swaps relevant history, and leaves storage unchanged',()=>{
  const rows=Array.from({length:8},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
@@ -11,11 +11,9 @@ test('living composer preserves protected records, swaps relevant history, and l
  const before=structuredClone(s), measure=t=>String(t).length;
  const first=projectMemory(s,rows,'','lantern quartz',null,measure,null,{adaptiveMandatoryBudget:true});
  const second=projectMemory(s,rows,'','garden rose',null,measure,null,{adaptiveMandatoryBudget:true});
- for(const [query,actual] of [['lantern quartz',first],['garden rose',second]]){
-  const baseline=projectMemory(s,rows,'',query,null,measure,null,{adaptiveMandatoryBudget:true,narrativeDoctrine:false});
-  assert.deepEqual(actual.evidence.composer.selectedIds,baseline.evidence.composer.selectedIds);
-  assert.deepEqual(actual.evidence.foundation.selectedIds,baseline.evidence.foundation.selectedIds);
-  assert.equal(actual.evidence.composer.recallReserve,baseline.evidence.composer.recallReserve);
+ for(const result of [first,second]){
+  assert(!result.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)||b.content.includes(LIVING_LAYER_IDENTITY)));
+  assert.equal(result.tokens,result.blocks.reduce((n,b)=>n+measure(b.content),0));
  }
  for(const result of [first,second]){
   const text=result.blocks.map(b=>b.content).join('\n');
@@ -242,17 +240,14 @@ test('Foundation yields to protected memory and impossible core never expands th
  const secret=fact(0,'Private oath '+('exact secret '.repeat(120)),{category:'secret',hidden:true,knows:['Raven']});
  const world=fact(1,'Durable charter '+('public law '.repeat(8)));
  const s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts:[secret]};
- // Measure the protected core itself, excluding strictly residual guidance.
- const options={adaptiveMandatoryBudget:true},base=projectMemory(s,rows,'','charter',null,measure,null,{...options,narrativeDoctrine:false});
+ // Measure the protected core itself; fixed generation guidance is compiled separately.
+ const options={adaptiveMandatoryBudget:true},base=projectMemory(s,rows,'','charter',null,measure,null,options);
  s.budget=base.tokens+20;s.facts.push(world);
  const before=structuredClone(s),p=projectMemory(s,rows,'','charter',null,measure,null,options);
  assert(p.tokens<=s.budget);assert.equal(p.budgetAllocation.expanded,false);
  assert.equal(p.evidence.foundation.pressureDeferred,1);assert.equal(p.evidence.foundation.selected,0);
- assert.equal(p.evidence.narrativeDoctrine.admitted,false);
- assert.equal(p.evidence.layerIdentity.admitted,false);
- const noGuidance=projectMemory(s,rows,'','charter',null,measure,null,{...options,narrativeDoctrine:false});
- assert.deepEqual(p.evidence.composer.selectedIds,noGuidance.evidence.composer.selectedIds);
- assert.deepEqual(p.evidence.foundation.selectedIds,noGuidance.evidence.foundation.selectedIds);
+ assert(!p.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)||b.content.includes(LIVING_LAYER_IDENTITY)));
+ assert.equal(p.tokens,p.blocks.reduce((n,b)=>n+measure(b.content),0));
  assert(p.evidence.composer.deferredIds.includes(world.id));
  const text=p.blocks.map(b=>b.content).join('\n');assert(text.includes(secret.text));assert(!text.includes(world.text));assert.deepEqual(s,before);
  const ample=projectMemory({...s,budget:20000},rows,'','charter',null,measure,null,options);
