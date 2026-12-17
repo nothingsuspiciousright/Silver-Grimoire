@@ -47,3 +47,30 @@ test('partial name registry cannot assign another participant’s performance to
  const links=experienceContinuity([award,technique,practice],entities,episodeCompanions([award,technique,practice],entities));
  assert.deepEqual(links.get('technique'),['practice']);
 });
+
+test('actual swipe ranking: eight higher scoring archive or restricted records cannot hide the ninth anchor',()=>{
+ const scores=[18.8,11.13,11,10.45,10,9.06,4.1,3.96];
+ const decoys=scores.map((score,i)=>({...rec('decoy-'+i,'Unrelated scene background '+i,300+i,score,{hidden:true,knows:['Other']}),archiveCard:i%2===0}));
+ const records=[...decoys,award,technique,{...practice,f:{...practice.f,category:'object'}}];
+ const links=experienceContinuity(records,[],episodeCompanions(records));
+ assert.deepEqual(links.get('technique'),['practice']);
+ const result=run(records);
+ assert(result.diagnostics.selectedIds.includes('practice'));
+ assert.equal(result.diagnostics.experienceContinuity.admissions.find(x=>x.id==='practice')?.anchor,'technique');
+});
+test('eight valid performance descriptors without a prior match do not consume the proposal quota',()=>{
+ const names=['Ada Lovelace','Grace Hopper','Marie Curie','Isaac Newton','Alan Turing','Katherine Johnson','Charles Darwin','Niels Bohr'];
+ const decoys=names.map((name,i)=>rec('unmatched-'+i,name+' performed a solo violin exercise.',300+i,20-i));
+ const records=[...decoys,award,technique,practice];
+ assert.deepEqual(experienceContinuity(records,[],episodeCompanions(records)).get('technique'),['practice']);
+ assert(run(records).diagnostics.selectedIds.includes('practice'));
+});
+test('proposal quota is bounded after matching; admission still requires a selected seed',()=>{
+ const names=['Ada Lovelace','Grace Hopper','Marie Curie','Isaac Newton','Alan Turing','Katherine Johnson','Charles Darwin','Niels Bohr','Rosalind Franklin'];
+ const records=names.flatMap((name,i)=>[rec('old-'+i,name+' cast Arresto Momentum on a tossed cushion, suspending it midair.',10+i),rec('new-'+i,name+' cast precise Accio, halting a moving book.',100+i,20-i)]);
+ const links=experienceContinuity(records);
+ assert.equal(links.size,8);
+ assert(!links.has('new-8'));
+ const result=run(records);
+ assert(result.diagnostics.experienceContinuity.admissions.length<=4);
+});
