@@ -152,6 +152,10 @@ test('Living Narrative Doctrine is measured once, respects existing knowledge gu
  assert(wire.includes('HIDDEN · KNOWS: Ada, Rowan'));
  assert(wire.includes('Characters must not act or speak from unconfirmed knowledge.'));
  assert(wire.includes('Honor individual knowledge, player agency, temporal scope and later development.'));
+ assert(wire.includes('NARRATIVE PROGRESSION: When returning to an established activity, use its completed stages and unresolved challenges as the starting point.'));
+ assert(wire.includes('not merely the props or wording of an earlier scene.'));
+ assert(wire.includes('Review, routine, setbacks and deliberate repetition remain natural when justified by the situation;'));
+ assert(wire.includes('Do not invent prior milestones, force advancement, assume success or choose the player character’s actions.'));
  assert.equal(ordinary.evidence.narrativeDoctrine.admitted,true);
  assert.equal(ordinary.evidence.layerIdentity.admitted,true);
  assert.equal(ordinary.evidence.layerIdentity.reason,'residual-budget');
