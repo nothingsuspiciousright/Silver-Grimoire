@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyMemory} from '../lib/memory-core.js';
+import {emptyMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
 import {DIVERGENCE_GENERATION_RULES} from '../lib/divergence.js';
 import {volumeSignature} from '../lib/stable-memory.js';
 import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
@@ -69,8 +69,8 @@ test('single injected counter governs prompt, archive, evidence, summary and sav
 // The injected counter measures characters, not provider tokens. Preserve the
 // original pressure window after charging the actual mandatory Divergence text.
 // 3736 = original 4096-character context minus the 360-character instruction.
-// Residual literary doctrine remains optional and must earn its own space.
-const pressureContext=3736+DIVERGENCE_GENERATION_RULES.length;
+// All permanent generation guidance is charged separately from the memory hand.
+const pressureContext=3736+DIVERGENCE_GENERATION_RULES.length+LIVING_NARRATIVE_DOCTRINE.length+LIVING_LAYER_IDENTITY.length;
 function livingPressureFixture(){
  const rows=Array.from({length:6},(_,i)=>({mes:'Witness '+i,is_user:i%2===1,_memoryRef:{id:'p'+i,hash:'h'+i}}));
  const fact=(i,text,extra={})=>({id:'p-f'+i,kind:'genesis',category:'event',scope:'current',text,quote:rows[i].mes,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
@@ -97,6 +97,8 @@ test('Mandatory generation guidance is charged even when the legacy pressure win
  const p=compile({...f,settings:{...f.settings,context:4096}},counter);
  assert(p.blocked);assert(p.memory.budgetAllocation.contextOverflow>0);
  assert(p.messages.some(m=>m.content.includes(DIVERGENCE_GENERATION_RULES)));
+ assert(p.messages.some(m=>m.content.includes(LIVING_NARRATIVE_DOCTRINE)));
+ assert(p.messages.some(m=>m.content.includes(LIVING_LAYER_IDENTITY)));
  assert(p.messages.some(m=>m.content.includes('SUMMARY SENTINEL')));
  assert.equal(p.budget.layers.recall,0);
 });

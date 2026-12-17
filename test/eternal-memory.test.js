@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {emptyMemory,inspectNavigator,projectMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
 import {evidenceAction} from '../lib/evidence-core.js';
 import {inheritStableMemory} from '../lib/stable-memory.js';
+import {compile,defaultPreset} from '../lib/spectrum-core.js';
 import {navigatorHierarchy} from '../lib/navigator-hierarchy.js';
 const ref=i=>({id:'r'+i,hash:'h'+i}),row=(i,mes)=>({mes,_memoryRef:ref(i)}),rows=[row(0,'Ada promised to return.'),row(1,'Ada returned with the lantern.'),row(2,'Tail')],refs=rows.map(r=>r._memoryRef),read=async r=>rows.find(x=>x._memoryRef.id===r.id);
 const item={kind:'genesis',message:2,quote:rows[1].mes,text:'Ada returned as promised with the lantern.',scope:'current',category:'event',support:[{message:1,quote:rows[0].mes}],hidden:true,knows:['Ada']};
@@ -140,57 +141,41 @@ test('Living Memory delivers Chronos with its fact, charges exact tokens, and ro
  assert(!paused.blocks.some(b=>b.content.includes('[CHRONOS · individual awareness]')));
 });
 
-test('Living Narrative Doctrine is measured once, respects existing knowledge guards and never blocks a fitting protected core',()=>{
+test('Eternal Doctrine is fixed generation guidance, outside the memory hand and charged exactly once',()=>{
  const history=[row(0,'Ada gave Rowan the blue scarf.'),row(1,'Current scene.')];
  const fact={id:'gift',kind:'genesis',category:'event',scope:'current',hidden:true,knows:['Ada','Rowan'],text:history[0].mes,quote:history[0].mes,message:1,source:ref(0)};
  const state={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts:[fact]};
- const measure=s=>Math.ceil(s.length/4),before=JSON.stringify(state);
- const project=(options={},m=state)=>projectMemory(m,history,'','blue scarf',null,measure,null,options);
- const ordinary=project(),wire=ordinary.blocks.map(b=>b.content).join('\n');
- assert(!ordinary.blocked);
- assert.equal(wire.split(LIVING_NARRATIVE_DOCTRINE).length-1,1);
- assert(wire.includes('HIDDEN · KNOWS: Ada, Rowan'));
- assert(wire.includes('Characters must not act or speak from unconfirmed knowledge.'));
- assert(wire.includes('Honor individual knowledge, player agency, temporal scope and later development.'));
- assert(wire.includes('NARRATIVE PROGRESSION: When returning to an established activity, use its completed stages and unresolved challenges as the starting point.'));
- assert(wire.includes('not merely the props or wording of an earlier scene.'));
- assert(wire.includes('Review, routine, setbacks and deliberate repetition remain natural when justified by the situation;'));
- assert(wire.includes('Do not invent prior milestones, force advancement, assume success or choose the player character’s actions.'));
- assert.equal(ordinary.evidence.narrativeDoctrine.admitted,true);
- assert.equal(ordinary.evidence.layerIdentity.admitted,true);
- assert.equal(ordinary.evidence.layerIdentity.reason,'residual-budget');
- assert.equal(ordinary.evidence.composer.guidanceTokens,ordinary.tokens-project({narrativeDoctrine:false}).tokens);
- assert.equal(wire.split(LIVING_LAYER_IDENTITY).length-1,1);
- assert(wire.includes('CHRONOS / CHRONOS HISTORICAL = individual awareness, not world truth'));
- assert(wire.includes('ECHO = Echoes, exact words, not their truth'));
- assert(wire.includes('GENESIS · object / ANIMA · object = Relicarium'));
- assert(wire.includes('GENESIS · divergence = Divergence'));
- assert(wire.includes('SOLA ANIMA | CURRENT WORLD STATE = World Pulse'));
- assert(wire.includes('day/time/due/reminder = Aeterna'));
- assert(wire.includes('Historical context is not present state; narrator access is not character access; relevance is not proof.'));
- assert(wire.includes('Honor the established story calendar, scheduled events and existing commitments'));
-
- assert.equal(ordinary.tokens,ordinary.blocks.reduce((n,b)=>n+measure(b.content),0));
- const bare=project({narrativeDoctrine:false});
- assert(!bare.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
- assert(!bare.blocked);assert(!bare.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
- const tight=project({contextTarget:bare.tokens});
- assert(!tight.blocked);assert(tight.tokens<=bare.tokens);
- assert.equal(tight.evidence.narrativeDoctrine.admitted,false);
- assert.equal(tight.evidence.layerIdentity.admitted,false);
- assert(!tight.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
- const doctrineOnlyBudget=ordinary.blocks.reduce((n,b)=>n+measure(b.content.replace(' '+LIVING_LAYER_IDENTITY,'')),0);
- const mid=project({contextTarget:doctrineOnlyBudget});
- assert(!mid.blocked);assert(mid.tokens<=doctrineOnlyBudget);
- assert(mid.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
- assert(!mid.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
-
- assert(tight.blocks.some(b=>b.content.includes(fact.text)));
- const legacy=project({}, {...state,stableConfig:{...state.stableConfig,living:false}});
- assert(!legacy.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
- assert(!legacy.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
- const paused=project({}, {...state,memoryPaused:true});
- assert(!paused.blocks.some(b=>b.content.includes(LIVING_LAYER_IDENTITY)));
- assert(!paused.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)));
+ const measure=s=>Math.ceil(s.length/4),counter={estimate:measure,method:'fixture'},before=JSON.stringify(state);
+ const project=m=>projectMemory(m,history,'','blue scarf',null,measure);
+ const compileScene=(memory,extra={})=>compile({rows:history,memory,preset:defaultPreset(),draft:'blue scarf',settings:{context:100000,output:8000},...extra},counter);
+ const bare=project(state);
+ assert(!bare.blocked);assert(bare.blocks.some(b=>b.content.includes(fact.text)));
+ assert(!bare.blocks.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)||b.content.includes(LIVING_LAYER_IDENTITY)));
+ assert.equal(bare.tokens,bare.blocks.reduce((n,b)=>n+measure(b.content),0));
+ for(const memory of [state,{...state,budget:Math.max(256,bare.tokens+128)}]){
+  const p=compileScene(memory),wire=p.messages.map(b=>b.content).join('\n');
+  assert(!p.blocked,p.warnings.join('; '));
+  for(const [source,rule] of [['memory:narrative-instruction',LIVING_NARRATIVE_DOCTRINE],['memory:layer-identity-instruction',LIVING_LAYER_IDENTITY]]){
+   assert.equal(wire.split(rule).length-1,1);assert.equal(p.trace.filter(t=>t.source===source).length,1);
+   assert.equal(p.trace.find(t=>t.source===source).estimatedTokens,measure(rule));
+  }
+  assert(wire.includes('HIDDEN · KNOWS: Ada, Rowan'));
+  assert(wire.includes('Characters must not act or speak from unconfirmed knowledge.'));
+  assert(wire.includes('NARRATIVE PROGRESSION: When returning to an established activity, use its completed stages and unresolved challenges as the starting point.'));
+  assert(wire.includes('not merely the props or wording of an earlier scene.'));
+  assert(wire.includes('Review, routine, setbacks and deliberate repetition remain natural when justified by the situation;'));
+  assert(wire.includes('Do not invent prior milestones, force advancement, assume success or choose the player character’s actions.'));
+  assert(wire.includes('CHRONOS / CHRONOS HISTORICAL = individual awareness, not world truth'));
+  assert(wire.includes('Historical context is not present state; narrator access is not character access; relevance is not proof.'));
+  assert.equal(p.memory.evidence.narrativeDoctrine.reason,'mandatory-context');
+  assert.equal(p.memory.evidence.layerIdentity.reason,'mandatory-context');
+  assert(p.budget.layers.other>=measure(LIVING_NARRATIVE_DOCTRINE)+measure(LIVING_LAYER_IDENTITY));
+  assert.equal(p.budget.memoryBudget.delivered,p.budget.layers.archive+p.budget.layers.verified+p.budget.layers.worldPulse+p.budget.layers.psyche+p.budget.layers.recall);
+  assert(p.budget.memoryBudget.delivered<=memory.budget);
+  assert.equal(p.budget.estimated,p.messages.reduce((n,b)=>n+measure(b.content),0));
+ }
+ for(const p of [compileScene({...state,stableConfig:{...state.stableConfig,living:false}}),compileScene({...state,memoryPaused:true}),compileScene(state,{utilityMode:true})]){
+  assert(!p.messages.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)||b.content.includes(LIVING_LAYER_IDENTITY)));
+ }
  assert.equal(JSON.stringify(state),before);
 });

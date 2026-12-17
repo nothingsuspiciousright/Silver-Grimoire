@@ -93,10 +93,9 @@ export async function runNarrativeCase(n){
   const projectionMs=round(performance.now()-start);
   return {p,projectionMs,body:body(p)};
  };
- const positive=run(scene),negative=run('Ada buys bread at the market.'),without=run(scene,rows,state,{narrativeDoctrine:false});
+ const positive=run(scene),negative=run('Ada buys bread at the market.');
  const start=performance.now(),compiled=compile({rows,memory:state,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:scene});
  const compileMs=round(performance.now()-start),final=wire(compiled),p=positive.p,text=positive.body;
- const selected=p.evidence.composer?.selectedIds??[],selectedWithout=without.p.evidence.composer?.selectedIds??[];
  // A private fact need not occupy every pressured prompt. Test its delivery
  // in an independent relevant scene and its audience in both projections.
  const secretScene='Silas examines the sapphire map and checks the false drawer.';
@@ -118,8 +117,8 @@ export async function runNarrativeCase(n){
   repeatedPsycheDelivered:text.includes('"distinctMessages":3')&&text.includes(mood)&&final.includes('"distinctMessages":3'),
   arcEndpointsDelivered:text.includes(arcFirst)&&text.includes(arcLast)&&final.includes(arcFirst)&&final.includes(arcLast),
   recentTailDelivered:final.includes('RECENT_NARRATIVE_TAIL'),
-  guidanceDoesNotDisplaceHistory:JSON.stringify(selected)===JSON.stringify(selectedWithout)&&p.psyche?.recall?.selected===without.p.psyche?.recall?.selected,
-  guidanceAccuratelyReported:(!p.evidence.narrativeDoctrine?.admitted||text.includes(LIVING_NARRATIVE_DOCTRINE))&&(!p.evidence.layerIdentity?.admitted||text.includes(LIVING_LAYER_IDENTITY))
+  guidanceOutsideMemory:!text.includes(LIVING_NARRATIVE_DOCTRINE)&&!text.includes(LIVING_LAYER_IDENTITY),
+  guidanceAccuratelyReported:compiled.memory.evidence?.narrativeDoctrine?.admitted===true&&compiled.memory.evidence?.layerIdentity?.admitted===true&&count(final,LIVING_NARRATIVE_DOCTRINE)===1&&count(final,LIVING_LAYER_IDENTITY)===1
  };
  // Rewind to a complete prefix, preserving reviewed old facts only.
  const prefix=rows.slice(0,lastState),fork=inheritStableMemory(state,prefix.map(r=>r._memoryRef)),rolled=run(scene,prefix,fork);
@@ -189,8 +188,8 @@ export async function runGrandNarrativeCase(n){
   excludedFromExperience:['other','planned','private','later'].every(id=>!(positive.composer.experienceContinuity?.admissions??[]).some(x=>x.id==='progression-'+id)),
   privateAudience:privateScoped(positive)&&privateScoped(negative),
   canonGuidanceOnce:count(positive.text,DIVERGENCE_GENERATION_RULES)===1,
-  progressionGuidanceConsistent:count(positive.text,'NARRATIVE PROGRESSION:')===(doctrine?1:0),
-  progressionGuidanceRoomy:n!==1000||doctrine,
+  progressionGuidanceEveryScale:doctrine&&[positive,negative,rolled].every(r=>count(r.text,LIVING_NARRATIVE_DOCTRINE)===1&&count(r.text,LIVING_LAYER_IDENTITY)===1),
+  guidanceOutsideMemoryBudget:positive.p.trace.filter(t=>['memory:narrative-instruction','memory:layer-identity-instruction'].includes(t.source)).length===2&&positive.p.budget.layers.other>=estimate(LIVING_NARRATIVE_DOCTRINE)+estimate(LIVING_LAYER_IDENTITY),
   protectedTail:positive.text.includes('RECENT_NARRATIVE_TAIL'),
   stalePracticeNotSelected:!chosen(stale,'practice')&&!(stale.composer.experienceContinuity?.admissions??[]).some(x=>x.id==='progression-practice'),
   branchNoFuture:!fork.facts.some(x=>['progression-award','progression-technique','progression-later'].includes(x.id))&&!rolled.text.includes(c.award)&&!rolled.text.includes(c.technique),
