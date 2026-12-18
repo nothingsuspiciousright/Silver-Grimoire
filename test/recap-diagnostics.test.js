@@ -37,6 +37,22 @@ test('Chronicle authors optional psyche and quotes independently, charging both 
  assert.deepEqual(instructions(run({evidenceConfig:{genesis:false,anima:true}})),['memory:psyche-instruction']);
  for(const result of [run({memoryPaused:true}),run({},{utilityMode:true}),run({},{rows:[row('No recap')]})])assert.deepEqual(instructions(result),[]);
 });
+test('Prompt recap depth can shorten a protected reply without releasing its ECHO for recovery',async()=>{
+ const first=row(turn()),memory={...state(),recent:14};
+ const rows=[first,...Array.from({length:14},(_,i)=>({...row('Next '+i,i+2),is_user:i%2===0}))];
+ for(const depth of [3,4]){
+  for(const newer of [depth-1,depth,13,14]){
+   const history=rows.slice(0,newer+1);
+   const compiled=compile({preset:defaultPreset(),rows:history,draft:'Next turn',memory,settings:{recapOnly:true,recapDepth:depth}});
+   const reply=compiled.trace.find(t=>t.source==='history:0');
+   assert.equal(reply.depth,newer);
+   assert.equal(reply.recapChanged,newer>=depth);
+   const v=await inspectRecaps(memory,history,history.length);
+   assert.equal(v.recent,newer<14?1:0);assert.equal(v.missing,newer<14?0:1);
+   assert.equal(first.mes,turn());
+  }
+ }
+});
 test('Contradictory audience stays restricted, with exact words and named audience still subject to audit',async()=>{
  const source=row(turn()),refs=[source._memoryRef],warnings=[];
  const [q]=collectEchoCandidates([{message:1,row:source}],w=>warnings.push(w));
