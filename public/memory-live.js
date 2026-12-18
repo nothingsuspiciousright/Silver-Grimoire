@@ -134,6 +134,25 @@ export function auditAwaitingConsent(storage,story){try{return storage.getItem(a
 export function holdAuditConsent(storage,story){try{storage.setItem(auditConsentKey(story),'1');return auditAwaitingConsent(storage,story)}catch{return false}}
 export function releaseAuditConsent(storage,story){try{storage.setItem(auditConsentKey(story),'0');return !auditAwaitingConsent(storage,story)}catch{return false}}
 const attemptKey=story=>'starlight-memory-attempts:'+story;
+// Saved ranges may still be offered for an optional paid retry. Keep those
+// controls in the drawer, independently of pending work on other volumes.
+export function memoryExtractionPlans(data,storage,story){
+ const blocked=new Set(data?.autonomy?.blockedExtractionKeys??[]);
+ const plans=(data?.evidencePlans??(data?.evidenceAutoPlan?[data.evidenceAutoPlan]:[])).map(p=>{
+  const key='extract:'+p.kind+':'+p.signature;
+  const manualOnly=!!p.manualOnly||blocked.has(key)||automaticAttemptSeen(storage,story,key);
+  return {...p,manualOnly};
+ });
+ return {plans,next:plans.find(p=>!p.manualOnly)};
+}
+export function extractionGroup(plans,plan){
+ const group=plans.filter(p=>p.volume===plan.volume&&p.kind===plan.kind&&p.from>=plan.from&&p.to-plan.from<200);
+ // A batch request includes every range in the window. Never silently
+ // bundle a manual retry into the first extraction of a fresh range.
+ const batchRecovery=plan.manualOnly||!group.some(p=>p.manualOnly);
+ const ranges=batchRecovery?group:[plan];
+ return {ranges,batchRecovery,count:ranges.reduce((n,p)=>n+p.to-p.from+1,0)};
+}
 export function automaticAttemptSeen(storage,story,key){
  try{const list=JSON.parse(storage.getItem(attemptKey(story))??'[]');return !Array.isArray(list)||list.includes(key)}catch{return true}
 }

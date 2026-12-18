@@ -163,3 +163,34 @@ test('last extraction output is not presented as an active or pending audit',asy
  const bundled=memoryStreamPresentation({active:'candidates',selected:'candidates',metricStage:'chronicle'});
  assert.match(bundled.metricsPrefix,/Сжатие тома/);
 });
+
+import {memoryExtractionPlans,extractionGroup,claimAutomaticAttempt} from '../public/memory-live.js';
+test('Paid retries stay in the drawer and never mask a later unprocessed volume',()=>{
+ const kv=new Map(),storage={getItem:k=>kv.get(k),setItem:(k,v)=>kv.set(k,v)};
+ const retry={volume:'first',kind:'both',from:1,to:59,signature:'a',manualOnly:true};
+ const fresh={volume:'second',kind:'both',from:60,to:79,signature:'b'};
+ const queue=data=>memoryExtractionPlans(data,storage,'story');
+ assert.equal(queue({evidenceAutoPlan:retry}).next,undefined);
+ const mixed=queue({evidencePlans:[retry,fresh],evidenceAutoPlan:retry});
+ assert.equal(mixed.next.volume,'second');assert.equal(mixed.plans.length,2);
+ assert.equal(extractionGroup(mixed.plans,mixed.next).count,20);
+ const key='extract:both:b';
+ assert.equal(queue({evidencePlans:[fresh],autonomy:{blockedExtractionKeys:[key]}}).next,undefined);
+ assert.ok(claimAutomaticAttempt(storage,'story',key));
+ assert.equal(queue({evidencePlans:[fresh]}).next,undefined);
+ assert.equal(fresh.manualOnly,undefined);
+ assert.equal(memoryExtractionPlans({evidencePlans:[fresh]},storage,'other').next.signature,'b');
+});
+test('Fresh extraction cannot silently include an attempted range in the same volume',()=>{
+ const v={volume:'v',kind:'both',from:1,to:2,signature:'a'};
+ const rest={...v,from:5,to:12,signature:'b'};
+ const group=last=>{
+  const {plans,next}=memoryExtractionPlans({evidencePlans:[v,last]},{getItem:()=>null},'s');
+  return extractionGroup(plans,next);
+ };
+ assert.equal(group(rest).count,10);
+ assert.equal(group(rest).batchRecovery,true);
+ const separate=group({...rest,manualOnly:true});
+ assert.equal(separate.batchRecovery,false);assert.equal(separate.count,2);
+ assert.deepEqual(separate.ranges.map(p=>p.signature),['a']);
+});

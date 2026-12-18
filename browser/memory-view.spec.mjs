@@ -27,3 +27,35 @@ test('memory repaint preserves expanded candidate cards, loaded pages and scroll
  expect(result.removed).toMatchObject({open:true,count:80,gone:true});
  expect(result.removed.delta).toBeLessThan(3);
 });
+
+test('saved volume retries stay in advanced controls alongside a usable quarantine',async({page})=>{
+ await page.goto('/');
+ const id=await page.evaluate(async()=>{
+  const res=await fetch('/api/stories',{method:'POST',headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},body:JSON.stringify({title:'Memory retry '+Date.now(),text:'Scene'})});
+  const {id}=await res.json();
+  await (await import('/narrative.js')).openStory(id);
+  return id;
+ });
+ const payments=[];
+ page.on('request',req=>{if(req.method()==='POST'&&/\/api\/(?:chronicle|evidence)/.test(req.url()))payments.push(req.url())});
+ await page.route('**/api/stories/'+id+'/memory?view=review',async route=>{
+  const response=await route.fetch(),data=await response.json(),s=data.memory;
+  const volume={id:'volume',title:'First',from:1,to:59,text:'Archive',source:Array.from({length:59},(_,i)=>({id:'m'+i,hash:'h'+i}))};
+  const plan={volume:volume.id,kind:'both',from:1,to:59,signature:'attempt',manualOnly:true};
+  Object.assign(data,{evidencePlans:[plan],evidenceAutoPlan:plan,messages:73});
+  Object.assign(s,{mode:'chronicle',memoryPaused:false,volumes:[volume],evidenceQuarantine:Array.from({length:17},(_,i)=>({id:'q'+i,volumeId:volume.id,origin:'model',kind:'genesis',message:i+1,source:volume.source[i],text:'Pending',quote:'Quote',audit:{status:'quarantine',reason:'Review'}}))});
+  await route.fulfill({response,json:data});
+ });
+ await page.locator('#orbit-toggle').click();
+ await page.locator('#orbit-menu [data-panel=memory]').click();
+ const panel=page.locator('.chronicle-dashboard');
+ await expect(panel.getByRole('button',{name:/Разобрать карантин · 17/})).toBeVisible();
+ await expect(panel.locator('.chronicle-status')).toBeHidden();
+ await expect(panel).not.toContainText('Повторить проверку источников');
+ await expect(panel).not.toContainText('59 сообщ.');
+ await expect(panel).toContainText('автоматически растёт до заданного лимита');
+ await page.getByText('Расширенные настройки',{exact:true}).first().click();
+ await page.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true}).click();
+ await expect(page.getByRole('button',{name:/Повторить извлечение .*#1–59/})).toBeVisible();
+ expect(payments).toEqual([]);
+});
