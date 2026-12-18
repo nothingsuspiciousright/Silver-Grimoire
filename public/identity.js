@@ -139,7 +139,8 @@ export function mountIdentity(parent,mode,options={}){
    const characterImport=fileInput(createActions,'Импорт карточки JSON / PNG','.json,.png,application/json,image/png',guard(async([f])=>{if(f.size>12*1024*1024)throw Error('Файл слишком большой');if(f.name.toLowerCase().endsWith('.png')){const saved=await api('/png',f,true);await api('/'+saved.id,{revision:saved.revision,worldInfoIdentity:{filename:f.name,tagIds:null}})}else await api('',{kind:'character',payload:JSON.parse(await f.text())});await refresh()}));
    const importLabel=characterImport.parentElement;importLabel.firstChild.textContent='';characterImport.tabIndex=-1;characterImport.setAttribute('aria-hidden','true');const importButton=charIcon('Импорт карточки JSON / PNG',['M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4'],()=>characterImport.click());importButton.title='Импорт карточки JSON или PNG';importButton.setAttribute('aria-label','Импорт карточки JSON / PNG');importLabel.before(importButton);importLabel.classList.add('visually-file-only');
    if(!trash){
-    const archive=el('details','panel-card');archive.append(el('summary','','Импорт архива чатов (ZIP)'),el('p','panel-note','Существующие карточки не перезаписываются. Карточки без чатов пропускаются. Точные дубли и уже существующие названия чатов пропускаются.'));
+    const tools=el('details','character-library-tools');tools.append(el('summary','','Архив и объединение'));
+    const archive=el('section','character-library-tool');archive.append(el('h3','','Импорт архива чатов (ZIP)'),el('p','panel-note','Существующие карточки не перезаписываются. Карточки без чатов пропускаются. Точные дубли и уже существующие названия чатов пропускаются.'));
     const progress=el('p','panel-note'),results=el('div','library-bar');archive.append(progress,results);
     fileInput(archive,'ZIP с папками чатов и карточками','.zip,application/zip',guard(async([f])=>{
      if(f.size>8*1024**3)throw Error('ZIP превышает 8 GiB');if(!confirm('Импортировать архив в текущую библиотеку? Оригинальный ZIP не изменится.'))return;
@@ -151,11 +152,11 @@ export function mountIdentity(parent,mode,options={}){
      report.append(button('Скачать отчёт JSON',()=>download('starlight-zip-import',r)));
      for(const g of r.groups)report.append(el('p','panel-note',g.folder+' → '+g.name+' · '+g.count+' чатов'+(g.warning?' · '+g.warning:'')));
      for(const t of r.skippedTitles)report.append(el('p','panel-note',t.path+' · совпало название чата'));
-     for(const e of r.errors)report.append(el('p','panel-note',e.path+' · '+e.error));if(body.isConnected)body.prepend(report);
+     for(const e of r.errors)report.append(el('p','panel-note',e.path+' · '+e.error));const drawer=body.querySelector('.character-library-tools');if(drawer?.isConnected){drawer.open=true;drawer.append(report)}
     }));
-    createActions.after(archive);
+    tools.append(archive);createActions.after(tools);
     const choices=catalog.filter(x=>x.kind==='character');if(choices.length>1){
-     const merge=el('details','panel-card');merge.append(el('summary','','Объединить карточки'),el('p','panel-note','Чаты первой карточки перейдут во вторую. Её дефы и аватар останутся прежними; первая карта уйдёт в корзину.'));
+     const merge=el('section','character-library-tool');merge.append(el('h3','','Объединить карточки'),el('p','panel-note','Чаты первой карточки перейдут во вторую. Её дефы и аватар останутся прежними; первая карта уйдёт в корзину.'));
      const opts=[['','Выбрать карточку'],...choices.map(x=>[x.id,x.name+' · '+(x.chatCount??0)+' чатов · '+x.id.slice(0,6)])];
      const source=select(merge,'Перенести чаты из',opts),target=select(merge,'Оставить карточку',opts),apply=button('Объединить',guard(async()=>{
       if(!source.value||!target.value||source.value===target.value)throw Error('Выбери две разные карточки');
@@ -164,9 +165,9 @@ export function mountIdentity(parent,mode,options={}){
       apply.disabled=true;const story=currentStory();
       try{const r=await api('/merge',{source:from.id,target:to.id,consent:true});if(story?.identity?.character===from.id)await openStory(story.id);await refresh();
        tell('Перенесено: '+r.moved+(r.archived?' · исходная карточка в корзине':' · исходная карточка сохранена')+(r.failures.length?' · ошибок: '+r.failures.length:''));
-       if(r.failures.length){const errors=el('details','panel-card');errors.open=true;errors.append(el('summary','','Не перенесено'));for(const e of r.failures)errors.append(el('p','panel-note',e.title+' · '+e.error));body.prepend(errors)}
+       if(r.failures.length){const errors=el('details','panel-card');errors.open=true;errors.append(el('summary','','Не перенесено'));for(const e of r.failures)errors.append(el('p','panel-note',e.title+' · '+e.error));const drawer=body.querySelector('.character-library-tools');if(drawer?.isConnected){drawer.open=true;drawer.append(errors)}}
       }finally{apply.disabled=false}
-     }));merge.append(apply);archive.after(merge);
+     }));merge.append(apply);tools.append(merge);
     }
    }
    const filters=el('div','character-filters panel-card');filters.hidden=!filtersOpen;const sortButton=charIcon('Сортировка и фильтры',['M4 5h16M4 10h11M4 15h6M18 10v10m-3-3 3 3 3-3'],()=>{filtersOpen=!filtersOpen;filters.hidden=!filtersOpen;sortButton.setAttribute('aria-expanded',String(filtersOpen))});sortButton.setAttribute('aria-expanded',String(filtersOpen));createActions.append(sortButton);const order=select(filters,'Сортировка персонажей',sortOptions,characterSort),filter=select(filters,'Фильтр персонажей',[['all','Все персонажи'],['favorite','Только избранные'],['empty','Без чатов']],characterFilter),query=field(filters,'Поиск по имени',characterQuery);query.type='search';order.onchange=()=>{characterSort=order.value;rememberSort();paintCharacters()};filter.onchange=()=>{characterFilter=filter.value;rememberSort();paintCharacters()};query.oninput=()=>{characterQuery=query.value;paintCharacters()};createActions.after(filters);
@@ -299,6 +300,21 @@ export function mountIdentity(parent,mode,options={}){
  }
  function editor(item,galleryOnly=false){
   enterEditor();++token;root.starlightCleanup?.();root.starlightFlush=null;root.starlightDirty=null;body.replaceChildren();let auto=null,bindingAuto=null;const track=task=>auto?.hold(task);const draft=structuredClone(item),bar=el('div','library-bar');bar.append(button('‹ Назад',leaveEditor));body.append(bar,el('h3','panel-section identity-editor-name',item.name||item.payload?.data?.name||'Новая запись'));
+  let deleteCard=null;
+  if(item.kind==='character'&&!galleryOnly&&!item.deleted){
+   deleteCard=charIcon('Удалить карточку',['M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7'],guard(async()=>{
+    if(!item.id||item.deleted||deleteCard.disabled)return;
+    if(!confirm('Переместить карточку «'+item.name+'» в корзину? Все её чаты и изображения сохранятся.'))return;
+    deleteCard.disabled=true;body.inert=true;
+    try{
+     await root.starlightFlush?.();
+     const r=await api('/bulk',{op:'delete',items:[{id:item.id,revision:item.revision}]});
+     if(!r.results?.[0]?.ok)throw Error(r.results?.[0]?.error||'Не удалось удалить карточку');
+     savedCharacterNodes=null;selected.delete(item.id);await refresh(true);tell('Карточка в корзине · чаты сохранены');
+    }finally{body.inert=false;deleteCard.disabled=false}
+   }));
+   deleteCard.className='character-profile-delete';deleteCard.hidden=!item.id;bar.append(deleteCard);
+  }
   const hero=el('div','identity-hero');if(item.kind==='character'||item.kind==='persona')body.append(hero);
   const wardrobe=el('section','persona-wardrobe'),wardrobeUpload=el('div','wardrobe-upload');if(['character','persona'].includes(item.kind))body.append(wardrobe,wardrobeUpload);
   if(item.id&&item.kind==='persona'&&!galleryOnly){const binding=el('div','persona-binding-host');body.append(binding);bindingAuto=renderBinding(binding,item)}
@@ -346,12 +362,15 @@ export function mountIdentity(parent,mode,options={}){
   let portraitInput;
   function selectPortrait(h){if(['character','persona'].includes(item.kind)&&portrait&&portrait!==h&&!portraitVariants.includes(portrait)){if(portraitVariants.length>=40&&!portraitVariants.includes(h))throw Error('До 40 дополнительных портретов');portraitVariants.push(portrait)}portrait=h;portraitVariants=portraitVariants.filter(x=>x!==h);paint()}
   function paintWardrobe(){if(!['character','persona'].includes(item.kind))return;wardrobe.replaceChildren(el('h3','panel-section','✧ Гардероб портретов'));const grid=el('div','persona-wardrobe-grid');for(const h of [portrait,...portraitVariants].filter(Boolean)){const tile=button('',guard(async()=>selectPortrait(h)));tile.className='persona-outfit';tile.title=h===portrait?'Текущий портрет':'Выбрать портрет';tile.setAttribute('aria-label',tile.title);tile.setAttribute('aria-pressed',String(h===portrait));tile.append(image(h));if(h===portrait)tile.append(el('span','persona-outfit-star','✦'));const cell=el('div','persona-outfit-cell');cell.append(tile);if(h!==portrait)cell.append(button('×',()=>{portraitVariants=portraitVariants.filter(x=>x!==h);paint()}));grid.append(cell)}wardrobe.append(grid,el('p','panel-note',item.kind==='character'?'Один персонаж · разные образы. Выбранный портрет сохраняется автоматически. Карточка и чаты не меняются.':'Одна персона · разные образы. Выбранный портрет сохраняется автоматически. Имя, описание и Facets не меняются.'));}
-  function paint(){paintWardrobe();hero.replaceChildren();if(item.kind==='character'||item.kind==='persona'){const frame=button('',()=>portraitInput?.click());frame.className='identity-hero-frame';frame.title=portrait?'Заменить портрет':'Выбрать портрет';frame.setAttribute('aria-label',frame.title);frame.append(portrait?image(portrait,true):item.kind==='persona'?personaGlyph():el('span','identity-hero-placeholder','✧'));hero.append(frame)}pics.replaceChildren();if(portrait){const p=el('div','identity-ref');p.append(image(portrait),button('Убрать портрет',()=>{portrait=null;paint()}));pics.append(p)}for(const h of gallery){const p=el('div','identity-ref');p.append(image(h),button('В портрет',guard(async()=>selectPortrait(h))),button('Убрать',()=>{gallery=gallery.filter(x=>x!==h);paint()}));pics.append(p)}auto?.changed()}
+  const resetPortrait=guard(async()=>{if(!portrait)return;portrait=null;paint();await auto?.flush()});
+  function paint(){paintWardrobe();hero.replaceChildren();if(item.kind==='character'||item.kind==='persona'){const frame=button('',()=>portraitInput?.click());frame.className='identity-hero-frame';frame.title=portrait?'Заменить портрет':'Выбрать портрет';frame.setAttribute('aria-label',frame.title);frame.append(portrait?image(portrait,true):item.kind==='persona'?personaGlyph():el('span','identity-hero-placeholder','✧'));hero.append(frame);if(item.kind==='character'&&portrait){
+    const reset=charIcon('Удалить аватар и вернуть звёздочку',['m7 7 10 10M17 7 7 17'],resetPortrait);reset.className='character-avatar-reset';hero.append(reset)
+   }}pics.replaceChildren();if(portrait){const p=el('div','identity-ref');p.append(image(portrait),button('Убрать портрет',resetPortrait));pics.append(p)}for(const h of gallery){const p=el('div','identity-ref');p.append(image(h),button('В портрет',guard(async()=>selectPortrait(h))),button('Убрать',()=>{gallery=gallery.filter(x=>x!==h);paint()}));pics.append(p)}auto?.changed()}
   paint();portraitInput=fileInput(body,'Загрузить портрет','image/png,image/jpeg,image/webp',guard(async([f])=>{const cropped=await cropPortrait(f);if(cropped&&root.isConnected&&portraitInput?.isConnected)selectPortrait((await api('/asset',cropped,true)).hash)}),false,track);
   if(['character','persona'].includes(item.kind))fileInput(wardrobeUpload,item.kind==='character'?'Добавить портреты персонажа':'Добавить портреты персоны','image/png,image/jpeg,image/webp',guard(async files=>{for(const f of files){if(portraitVariants.length>=40)break;const h=(await api('/asset',f,true)).hash;if(h!==portrait&&!portraitVariants.includes(h))portraitVariants.push(h)}paint()}),true,track);
   fileInput(body,'Добавить изображения в галерею','image/png,image/jpeg,image/webp',guard(async files=>{for(const f of files){if(gallery.length>=40)break;const h=(await api('/asset',f,true)).hash;if(!gallery.includes(h))gallery.push(h)}paint()}),true,track);
   const snapshot=()=>({kind:item.kind,...collect(),portrait,gallery,...(['character','persona'].includes(item.kind)?{portraitVariants}:{})});
-  const persist=async fields=>{const saved=await api(item.id?'/'+item.id:'',{revision:item.revision,...fields});item=saved;document.dispatchEvent(new CustomEvent('starlight:identity-saved',{detail:saved}));return saved};
+  const persist=async fields=>{const saved=await api(item.id?'/'+item.id:'',{revision:item.revision,...fields});item=saved;if(deleteCard)deleteCard.hidden=!saved.id||saved.deleted===true;document.dispatchEvent(new CustomEvent('starlight:identity-saved',{detail:saved}));return saved};
   if(['character','persona'].includes(item.kind)){
    const indicator=el('small','identity-autosave-status','✧ Автосохранение');indicator.setAttribute('role','status');bar.append(indicator);
    const heading=body.querySelector('.identity-editor-name'),events=new AbortController();

@@ -287,3 +287,28 @@ test('character editor has large resizable description, portrait crop and wardro
  const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,100,100);return c.toDataURL('image/png').split(',')[1]});
  await page.getByLabel('Загрузить портрет',{exact:true}).setInputFiles({name:'portrait.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});await expect(page.locator('.portrait-crop-dialog')).toBeVisible();await page.getByRole('button',{name:'Обрезать и загрузить'}).click();await expect(page.locator('.portrait-crop-dialog')).toHaveCount(0);await expect(page.locator('.persona-wardrobe .persona-outfit')).toHaveCount(1);
 });
+
+test('character archive tools share one closed disclosure; profile avatar reset and trash preserve chat',async({page})=>{
+ await page.goto('/');const name='Profile actions '+randomUUID(),headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLZkAAAAASUVORK5CYII=','base64');
+ const asset=await(await page.request.post('/api/identity/asset',{headers:{...headers,'Content-Type':'application/octet-stream'},data:png})).json();
+ const card=await(await page.request.post('/api/identity',{headers,data:{kind:'character',payload:{name,description:'Keep definitions'},portrait:asset.hash}})).json();
+ await page.request.post('/api/identity',{headers,data:{kind:'character',payload:{name:name+' other'}}});
+ const story=await(await page.request.post('/api/stories',{headers,data:{title:name+' chat',text:'Keep this message',binding:{character:card.id}}})).json();
+ await panel(page,'Персонажи');
+ const drawer=page.locator('.character-library-tools');await expect(drawer).toHaveCount(1);
+ await expect(drawer.getByText('Импорт архива чатов (ZIP)',{exact:true})).toBeHidden();
+ await expect(drawer.getByText('Объединить карточки',{exact:true})).toBeHidden();
+ await drawer.locator('summary').click();await expect(drawer.getByText('Импорт архива чатов (ZIP)',{exact:true})).toBeVisible();await expect(drawer.getByText('Объединить карточки',{exact:true})).toBeVisible();
+ await drawer.locator('summary').click();await page.getByRole('button',{name:'Открыть '+name,exact:true}).click();await expect(page.locator('#panel')).toBeHidden();
+ await page.locator('#character-defs').click();await expect(page.locator('.identity-hero-frame img')).toBeVisible();
+ await page.getByRole('button',{name:'Удалить аватар и вернуть звёздочку',exact:true}).click();
+ await expect(page.locator('.identity-hero-placeholder')).toHaveText('✧');
+ await expect.poll(async()=> (await(await page.request.get('/api/identity/'+card.id)).json()).portrait).toBeNull();
+ await page.getByLabel('Описание',{exact:true}).fill('Save before trash');
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить карточку',exact:true}).click();
+ await expect(page.locator('.identity-character-grid')).toBeVisible();await expect(page.getByRole('button',{name:'Открыть '+name,exact:true})).toHaveCount(0);
+ const deleted=await(await page.request.get('/api/identity/'+card.id)).json();expect(deleted.deleted).toBe(true);expect(deleted.payload.description).toBe('Save before trash');expect(deleted.portrait).toBeNull();
+ const saved=await(await page.request.get('/api/stories/'+story.id)).json();expect(saved.identity.character).toBe(card.id);expect(saved.messages).toBe(1);
+ await expect(page.locator('.message .body')).toContainText('Keep this message');
+});

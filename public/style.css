@@ -1951,3 +1951,19 @@ body[data-incognito="on"] .portrait-crop-preview{filter:grayscale(100%) blur(22p
 .obs-copy-feedback{display:block;color:var(--muted);font-size:11px;font-weight:normal}
 .obs-copy-feedback:empty{display:none}
 body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+
+/* Quiet, collapsed library operations; both actions live in one disclosure. */
+#panel .character-library-tools{margin:0 0 8px;min-width:0;color:var(--muted)}
+#panel .character-library-tools>summary{width:fit-content;margin:0 auto;padding:2px 6px;cursor:pointer;font-size:11px;line-height:1.5;font-weight:400;color:var(--muted)}
+#panel .character-library-tools>summary:hover,#panel .character-library-tools[open]>summary{color:var(--ink)}
+#panel .character-library-tools>summary:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+#panel .character-library-tool{margin:5px 0;padding:9px 10px;border:1px solid var(--line);border-radius:6px;min-width:0}
+#panel .character-library-tool>h3{margin:0 0 6px;font-size:12px;font-weight:500;color:var(--ink)}
+#panel .character-library-tool .library-field{min-width:0}
+#panel .character-library-tool :is(input,select){max-width:100%}
+#panel .identity-view .library-bar>button.character-profile-delete{margin-left:auto!important;width:36px;min-width:36px;min-height:36px;padding:6px;display:grid;place-items:center;color:var(--muted);border:0;background:transparent;box-shadow:none}
+#panel .character-profile-delete[hidden]{display:none!important}
+#panel .character-profile-delete svg,#panel .character-avatar-reset svg{width:17px;height:17px;pointer-events:none}
+#panel .identity-hero:has(.character-avatar-reset){position:relative}
+#panel .identity-hero>button.character-avatar-reset{position:absolute;top:3px;left:calc(50% + min(72px,24vw) - 32px);z-index:1;display:grid;place-items:center;width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border:0;border-radius:50%;background:color-mix(in srgb,var(--surface) 82%,transparent);box-shadow:none;color:var(--ink)}
+#panel :is(.character-profile-delete,.character-avatar-reset):is(:hover,:focus-visible){color:var(--accent)}

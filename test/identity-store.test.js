@@ -91,3 +91,17 @@ test('character wardrobe retains old portraits and never changes card definition
  assert.deepEqual((await identity.list()).items.find(x=>x.id===v.id).portraitVariants,[a.hash]);
  v=await identity.save({revision:v.revision,portrait:a.hash},v.id);assert.deepEqual(v.portraitVariants,[b.hash]);
 });
+
+test('resetting a character avatar to the default preserves portrait variants, definitions and bound chats',async t=>{
+ const {identity,stories}=await setup(t);
+ const a=await identity.upload(pixel),b=await identity.upload(Buffer.concat([pixel,Buffer.from('alternate avatar')]));
+ const original={name:'Reset avatar',description:'Unchanged'};
+ let v=await identity.save({kind:'character',payload:original,portrait:a.hash,portraitVariants:[b.hash]});
+ const story=await stories.create({title:'Keep chat',text:'Still here',binding:{character:v.id}});
+ v=await identity.save({revision:v.revision,portrait:null,portraitVariants:[b.hash]},v.id);
+ assert.equal(v.portrait,null);assert.deepEqual(v.portraitVariants,[b.hash]);assert.deepEqual(v.payload,original);
+ assert.equal((await identity.list()).items.find(x=>x.id===v.id).portrait,null);
+ const result=await identity.bulk({op:'delete',items:[{id:v.id,revision:v.revision}]});assert.equal(result.results[0].ok,true);
+ assert.equal((await identity.list()).items.some(x=>x.id===v.id),false);assert.equal((await identity.get(v.id)).deleted,true);
+ const after=await stories.snapshot(story.id);assert.equal(after.identity.character,v.id);assert.equal(after.messages,1);assert.equal(after.revision,story.revision);
+});
