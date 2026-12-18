@@ -123,7 +123,7 @@ function closePersonas(){personaEpoch++;personaPopup.hidden=true;personaButton.s
 document.addEventListener('starlight:identity-saved',e=>{
  const item=e.detail;if(!active||!item?.id)return;
  if(active.identity?.persona===item.id){activePersona={name:item.facets?.find(f=>f.id===active.identity?.facet)?.name||item.name,portrait:facetPortrait(item,active.identity.facet)};refreshIdentityPortrait(active.id,'user',activePersona.portrait);paintPersonaButton()}
- if(active.identity?.character===item.id)refreshIdentityPortrait(active.id,'assistant',item.portrait);
+ if(active.assistant&&item.id==='assistant'||active.identity?.character===item.id)refreshIdentityPortrait(active.id,'assistant',item.portrait);
 });
 let paintedPersona='';
 function paintPersonaButton(){
@@ -279,7 +279,7 @@ export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,re
  if(v.trashed)throw Error('Чат находится в корзине. Сначала восстановите его.');
  if(v.lazy){if(ticket!==serial||!guard())return false;const loader=beginLoading('✧ Архив истории',{detail:'Подготавливаю историю…'});try{v=await(await api('/'+id+'/materialize',{})).json()}finally{loader.end()}if(ticket!==serial||!guard())return false}
  const links=v.identity||{};
- const [blob,identities]=await Promise.all([(await api('/'+id+'/jsonl?revision='+v.revision)).blob(),Promise.all([['assistant',links.character],['user',links.persona]].filter(([,id])=>id).map(async([role,id])=>{try{const res=await fetch('/api/identity/'+id);if(!res.ok)return [];const data=await res.json();return [role,{portrait:role==='user'?facetPortrait(data,links.facet):data.portrait,name:(role==='user'?data.facets?.find(f=>f.id===links.facet)?.name:null)||data.name}]}catch{return []}})).then(entries=>Object.fromEntries(entries.filter(x=>x.length===2)))]);
+ const [blob,identities]=await Promise.all([(await api('/'+id+'/jsonl?revision='+v.revision)).blob(),Promise.all([['assistant',v.assistant?'assistant':links.character],['user',links.persona]].filter(([,id])=>id).map(async([role,id])=>{try{const res=await fetch('/api/identity/'+id);if(!res.ok)return [];const data=await res.json();return [role,{portrait:role==='user'?facetPortrait(data,links.facet):data.portrait,name:(role==='user'?data.facets?.find(f=>f.id===links.facet)?.name:null)||data.name}]}catch{return []}})).then(entries=>Object.fromEntries(entries.filter(x=>x.length===2)))]);
  if(ticket!==serial||!guard())return false;
  const portraits=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.portrait])),names=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.name]));
  if(active?.id!==id){saveDraft(true);const saved=await readDraft(id);if(ticket!==serial||!guard())return false;saveDraft(true);draftState=saved;draft.value=saved.text;$('narrative-role').value=saved.role==='assistant'?'assistant':'user';draft.title=''}

@@ -1,3 +1,4 @@
+import {importArchive} from './lib/archive-import.js';
 import {startAwakeningModels} from './lib/awakening-models.js';
 import {createQuickReplyStore} from './lib/quick-reply-store.js';
 import {runScriptPreview} from './lib/stscript-service.js';
@@ -91,6 +92,7 @@ const project=fileURLToPath(new URL('./',import.meta.url)),instance=randomUUID()
 const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
+let archiveBusy=false,archiveProgress=null;
 let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false;
 function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>process.exit(75));setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
@@ -566,6 +568,28 @@ const server=createServer(async(req,res)=>{
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
       req.resume();try{json(res,200,await seedDemo())}catch(e){console.error('Demo seed failed',e.code||e.name);json(res,500,{error:'Не удалось заполнить демонстрацию. Повторный запуск пропустит уже созданные записи.'})}return;
     }
+    if(['/api/identity/archive','/api/identity/archive-status','/api/identity/merge'].includes(url.pathname)){
+     try{
+      if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      if(req.method==='GET'&&url.pathname.endsWith('/archive-status')){json(res,200,{busy:archiveBusy,progress:archiveProgress});return}
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host)throw new LibraryError('Local same-origin request required',403);
+      if(archiveBusy)throw new LibraryError('Импорт или объединение уже выполняется',409);
+      if(url.pathname.endsWith('/archive')){
+       if(req.headers['content-type']!=='application/octet-stream')throw new LibraryError('ZIP required',400);
+       if(Number(req.headers['content-length'])>8*1024**3)throw new LibraryError('ZIP превышает 8 GiB',413);
+       archiveBusy=true;archiveProgress={phase:'upload',bytes:0};const controller=new AbortController();
+       res.once('close',()=>controller.abort());res.setTimeout(0);
+       try{const result=await importArchive({root,library,identity,narrative,stream:req,signal:controller.signal,progress:p=>{archiveProgress=p}});if(!res.destroyed)json(res,200,result)}
+       finally{archiveBusy=false;archiveProgress=null}return;
+      }
+      if(!url.pathname.endsWith('/merge')||req.headers['content-type']!=='application/json')throw new LibraryError('Invalid request');
+      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>4096)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+      let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+      if(body?.consent!==true||activeRequests!==1||archiveBusy)throw new LibraryError('Заверши другие операции и подтверди объединение',409);
+      archiveBusy=true;updating=true;
+      try{json(res,200,await narrative.mergeCharacter(body.source,body.target))}finally{archiveBusy=false;updating=false}return;
+     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Импорт не завершён. Уже сохранённые истории останутся в библиотеке; повторный запуск пропустит точные дубли.'})}return;
+    }
     if(url.pathname.startsWith('/api/identity')){
      try{
       const p=url.pathname.split('/'),id=p[3],valid=/^[a-f0-9]{32}$/.test(id||'');
@@ -578,11 +602,12 @@ const server=createServer(async(req,res)=>{
         result.storyWarnings=data.warnings;
        }
        json(res,200,result);return}
+      if(req.method==='GET'&&id==='assistant'&&p.length===4){json(res,200,await identity.assistant());return}
       if(req.method==='GET'&&valid&&p.length===4){json(res,200,await identity.get(id));return}
       if(req.method==='GET'&&p.length===5&&id==='asset'){
        const a=await identity.asset(p[4]);res.writeHead(200,{'Content-Type':a.type,'Content-Length':a.bytes.length,'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Cache-Control':'private, max-age=86400'});res.end(a.bytes);return
       }
-      if(req.method==='POST'&&(url.pathname==='/api/identity'||url.pathname==='/api/identity/asset'||url.pathname==='/api/identity/png'||url.pathname==='/api/identity/bulk'||url.pathname==='/api/identity/persona-titles'||(valid&&p.length===4))){
+      if(req.method==='POST'&&(url.pathname==='/api/identity'||url.pathname==='/api/identity/asset'||url.pathname==='/api/identity/png'||url.pathname==='/api/identity/bulk'||url.pathname==='/api/identity/persona-titles'||url.pathname==='/api/identity/assistant'||(valid&&p.length===4))){
        const binary=['asset','png'].includes(id);
        if(req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!==(binary?'application/octet-stream':'application/json'))throw new LibraryError('Local same-origin request required',403);
        let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>12*1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
@@ -590,6 +615,7 @@ const server=createServer(async(req,res)=>{
        if(id==='asset'){json(res,201,await identity.upload(buf));return}
        if(id==='png'){const payload=pngCard(buf);const a=await identity.upload(buf);json(res,201,await identity.save({kind:'character',payload,portrait:a.hash}));return}
        let body;try{body=JSON.parse(buf.toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+       if(id==='assistant'){json(res,200,await identity.saveAssistant(body));return}
        if(id==='bulk'){json(res,200,await identity.bulk(body));return}
        if(id==='persona-titles'){json(res,200,await identity.restorePersonaTitles(body));return}
        json(res,valid?200:201,await identity.save(body,valid?id:null));return
@@ -707,4 +733,6 @@ const server=createServer(async(req,res)=>{
     catch{res.writeHead(500);res.end('Read error')}
     }finally{activeRequests--}
 });
+// Large local ZIP uploads may take longer than the default five-minute limit.
+server.requestTimeout=3600000;
 server.listen(port,'127.0.0.1',()=>{const url='http://127.0.0.1:'+port;console.log('First Light: '+url);const opener=browserLaunch({platform:process.platform,env:process.env,args:process.argv.slice(2),url});if(opener){try{const child=spawn(opener.command,opener.args,{detached:true,stdio:'ignore'});child.on('error',()=>console.log('Open the URL manually: '+url));child.unref()}catch{console.log('Open the URL manually: '+url)}}});

@@ -47,7 +47,7 @@ async function cropPortrait(file){
 function fileInput(root,label,accept,fn,multiple=false,track=null){const wrap=el('label','library-field',label),i=el('input');i.type='file';i.accept=accept;i.multiple=multiple;i.setAttribute('aria-label',label);i.onchange=async()=>{const files=Array.from(i.files||[]);i.value='';if(!files.length)return;i.disabled=true;try{const task=Promise.resolve().then(()=>fn(files));track?.(task);await task}finally{i.disabled=false}};wrap.append(i);root.append(wrap);return i}
 export function mountIdentity(parent,mode,options={}){
  const root=el('section','identity-view'),status=el('p','library-status','Загрузка…'),body=el('div','identity-body');root.append(status,body);parent.append(root);
- let token=0,catalog=[],initial=options.characterId??null,requestedAction=options.action??null,selecting=false,trash=false,selected=new Set(),inEditor=false,listScroll=0,catalogReady=false,returning=false,motion=null,savedCharacterNodes=null;
+ let assistant=null,token=0,catalog=[],initial=options.characterId??null,requestedAction=options.action??null,selecting=false,trash=false,selected=new Set(),inEditor=false,listScroll=0,catalogReady=false,returning=false,motion=null,savedCharacterNodes=null;
  const scroller=()=>root.closest('#panel-content');
  const alive=()=>root.isConnected&&(!root.closest('dialog')||root.closest('dialog').open);
  const canAnimate=()=>alive()&&document.body.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&typeof body.animate==='function';
@@ -94,9 +94,9 @@ export function mountIdentity(parent,mode,options={}){
   // Direct defs do not need chat counts. Read the card and lightweight catalogue
   // concurrently; never paint the catalogue before showing the requested editor.
   if(mode==='character'&&!direct)params.set('characterStats','1');if(trash)params.set('trash','1');
-  const [result,record]=await Promise.all([api('?'+params),direct&&direct!==ASSISTANT_SCOPE?api('/'+direct):Promise.resolve(null)]);
+  const [result,record,profile]=await Promise.all([api('?'+params),direct&&direct!==ASSISTANT_SCOPE?api('/'+direct):Promise.resolve(null),mode==='character'?api('/assistant'):Promise.resolve(null)]);
   if(!alive()||t!==token)return;
-  catalog=result.items;catalogReady=mode!=='character'||!direct;selected=new Set([...selected].filter(id=>catalog.some(x=>x.id===id)));
+  assistant=profile;catalog=result.items;catalogReady=mode!=='character'||!direct;selected=new Set([...selected].filter(id=>catalog.some(x=>x.id===id)));
   tell(result.warnings||result.storyWarnings?'Недоступные записи: '+(result.warnings||0)+' · истории: '+(result.storyWarnings||0)+' (счётчики могут быть неполными)':'');
   if(direct){initial=null;if(direct===ASSISTANT_SCOPE){assistantProfile();return}if(record?.kind==='character'){editor(record);return}}
   savedCharacterNodes=null;await revealCatalog(t,{back:back===true});
@@ -105,8 +105,18 @@ export function mountIdentity(parent,mode,options={}){
  function assistantProfile(){
   enterEditor();++token;root.starlightCleanup?.();root.starlightFlush=null;root.starlightDirty=null;body.replaceChildren();
   const bar=el('div','library-bar assistant-profile-navigation');bar.append(button('‹ Назад',leaveEditor));
-  const hero=el('div','identity-hero'),frame=el('div','identity-hero-frame');frame.append(el('span','identity-hero-placeholder','✧'));hero.append(frame);
-  body.append(bar,el('h3','panel-section identity-editor-name','Assistant'),hero,el('p','panel-note','Обычный разговор · без RP-пресета, дефов, персон и лорбуков.'));
+  const hero=el('div','identity-hero'),frame=button('',()=>upload.click());frame.className='identity-hero-frame';frame.title='Заменить аватар Assistant';frame.setAttribute('aria-label',frame.title);hero.append(frame);
+  function paint(){frame.replaceChildren(assistant.portrait?image(assistant.portrait,true):el('span','identity-hero-placeholder','✧'))}
+  body.append(bar,el('h3','panel-section identity-editor-name','Assistant'),hero);
+  const defs=definitionField(body,'Дефы Assistant',assistant.definitions,true);defs.maxLength=100000;
+  const actions=el('div','library-bar');body.append(actions);
+  let portrait=assistant.portrait;
+  const upload=fileInput(actions,'Аватар Assistant','image/png,image/jpeg,image/webp',guard(async([f])=>{const cropped=await cropPortrait(f);if(!cropped)return;portrait=(await api('/asset',cropped,true)).hash;frame.replaceChildren(image(portrait,true));auto.changed();await auto.flush()}));
+  actions.append(button('Убрать аватар',()=>{portrait=null;frame.replaceChildren(el('span','identity-hero-placeholder','✧'));auto.changed()}));
+  body.append(el('p','panel-note','Дефы отправляются как системное сообщение во всех чатах Assistant. RP-пресеты, персоны и лорбуки не подключаются.'));
+  const snapshot=()=>({definitions:defs.value,portrait});const auto=createIdentityAutosave({snapshot,initial:JSON.stringify(snapshot()),write:async fields=>{assistant=await api('/assistant',{revision:assistant.revision,...fields});savedCharacterNodes=null;document.dispatchEvent(new CustomEvent('starlight:identity-saved',{detail:assistant}));return assistant},onState:(state,error)=>tell(state==='error'?'Не сохранено · '+error.message:state==='saved'?'Сохранено':state==='saving'?'Сохраняется…':'Есть изменения')});
+  defs.addEventListener('input',()=>auto.changed());root.starlightFlush=()=>auto.flush();root.starlightDirty=()=>auto.dirty;root.starlightCleanup=()=>{};
+  paint();
   mountCharacterChats(body,ASSISTANT_SCOPE,()=>parent.closest('dialog')?.close());settle();
  }
  function renderList(){
@@ -128,6 +138,36 @@ export function mountIdentity(parent,mode,options={}){
    }
    const characterImport=fileInput(createActions,'Импорт карточки JSON / PNG','.json,.png,application/json,image/png',guard(async([f])=>{if(f.size>12*1024*1024)throw Error('Файл слишком большой');if(f.name.toLowerCase().endsWith('.png')){const saved=await api('/png',f,true);await api('/'+saved.id,{revision:saved.revision,worldInfoIdentity:{filename:f.name,tagIds:null}})}else await api('',{kind:'character',payload:JSON.parse(await f.text())});await refresh()}));
    const importLabel=characterImport.parentElement;importLabel.firstChild.textContent='';characterImport.tabIndex=-1;characterImport.setAttribute('aria-hidden','true');const importButton=charIcon('Импорт карточки JSON / PNG',['M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4'],()=>characterImport.click());importButton.title='Импорт карточки JSON или PNG';importButton.setAttribute('aria-label','Импорт карточки JSON / PNG');importLabel.before(importButton);importLabel.classList.add('visually-file-only');
+   if(!trash){
+    const archive=el('details','panel-card');archive.append(el('summary','','Импорт архива чатов (ZIP)'),el('p','panel-note','Существующие карточки не перезаписываются. Карточки без чатов пропускаются. Точные дубли историй пропускаются.'));
+    const progress=el('p','panel-note'),results=el('div','library-bar');archive.append(progress,results);
+    fileInput(archive,'ZIP с папками чатов и карточками','.zip,application/zip',guard(async([f])=>{
+     if(f.size>8*1024**3)throw Error('ZIP превышает 8 GiB');if(!confirm('Импортировать архив в текущую библиотеку? Оригинальный ZIP не изменится.'))return;
+     results.replaceChildren();progress.textContent='Подготовка ZIP…';
+     let pollBusy=false;const tick=async()=>{if(pollBusy)return;pollBusy=true;try{const r=await fetch('/api/identity/archive-status',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)return;const {progress:p}=await r.json();if(!p)return;progress.textContent=p.phase==='upload'?'Загрузка ZIP · '+Math.round(p.bytes/f.size*100)+'%':p.phase==='cards'?'Проверка карточек · '+p.done+' / '+p.total:'Импорт чатов · '+p.done+' / '+p.total+' · добавлено '+p.imported+' · дубли '+p.duplicates+' · ошибки '+p.errors}catch{}finally{pollBusy=false}};
+     const timer=setInterval(tick,1000);let r;try{r=await api('/archive',f,true)}finally{clearInterval(timer)}
+     await refresh();tell('ZIP: '+r.imported+' чатов · '+r.duplicates+' дублей · '+r.errors.length+' ошибок. Новых карт: '+r.created+' · без карты: '+r.placeholders);
+     const report=el('details','panel-card');report.open=true;report.append(el('summary','','Отчёт импорта'),el('p','panel-note','Существующие: '+r.existing+' · новые: '+r.created+' · пустые карточки: '+r.placeholders+' · карточки без импортированных чатов: '+r.ignoredCards));
+     report.append(button('Скачать отчёт JSON',()=>download('starlight-zip-import',r)));
+     for(const g of r.groups)report.append(el('p','panel-note',g.folder+' → '+g.name+' · '+g.count+' чатов'+(g.warning?' · '+g.warning:'')));
+     for(const e of r.errors)report.append(el('p','panel-note',e.path+' · '+e.error));if(body.isConnected)body.prepend(report);
+    }));
+    createActions.after(archive);
+    const choices=catalog.filter(x=>x.kind==='character');if(choices.length>1){
+     const merge=el('details','panel-card');merge.append(el('summary','','Объединить карточки'),el('p','panel-note','Чаты первой карточки перейдут во вторую. Её дефы и аватар останутся прежними; первая карта уйдёт в корзину.'));
+     const opts=[['','Выбрать карточку'],...choices.map(x=>[x.id,x.name+' · '+(x.chatCount??0)+' чатов · '+x.id.slice(0,6)])];
+     const source=select(merge,'Перенести чаты из',opts),target=select(merge,'Оставить карточку',opts),apply=button('Объединить',guard(async()=>{
+      if(!source.value||!target.value||source.value===target.value)throw Error('Выбери две разные карточки');
+      const from=choices.find(x=>x.id===source.value),to=choices.find(x=>x.id===target.value);
+      if(!confirm('Перенести все чаты «'+from.name+'» в «'+to.name+'»? Исходная карточка сохранится в корзине.'))return;
+      apply.disabled=true;const story=currentStory();
+      try{const r=await api('/merge',{source:from.id,target:to.id,consent:true});if(story?.identity?.character===from.id)await openStory(story.id);await refresh();
+       tell('Перенесено: '+r.moved+(r.archived?' · исходная карточка в корзине':' · исходная карточка сохранена')+(r.failures.length?' · ошибок: '+r.failures.length:''));
+       if(r.failures.length){const errors=el('details','panel-card');errors.open=true;errors.append(el('summary','','Не перенесено'));for(const e of r.failures)errors.append(el('p','panel-note',e.title+' · '+e.error));body.prepend(errors)}
+      }finally{apply.disabled=false}
+     }));merge.append(apply);archive.after(merge);
+    }
+   }
    const filters=el('div','character-filters panel-card');filters.hidden=!filtersOpen;const sortButton=charIcon('Сортировка и фильтры',['M4 5h16M4 10h11M4 15h6M18 10v10m-3-3 3 3 3-3'],()=>{filtersOpen=!filtersOpen;filters.hidden=!filtersOpen;sortButton.setAttribute('aria-expanded',String(filtersOpen))});sortButton.setAttribute('aria-expanded',String(filtersOpen));createActions.append(sortButton);const order=select(filters,'Сортировка персонажей',sortOptions,characterSort),filter=select(filters,'Фильтр персонажей',[['all','Все персонажи'],['favorite','Только избранные'],['empty','Без чатов']],characterFilter),query=field(filters,'Поиск по имени',characterQuery);query.type='search';order.onchange=()=>{characterSort=order.value;rememberSort();paintCharacters()};filter.onchange=()=>{characterFilter=filter.value;rememberSort();paintCharacters()};query.oninput=()=>{characterQuery=query.value;paintCharacters()};createActions.after(filters);
   }
   if(mode==='lore'){
@@ -152,7 +192,7 @@ export function mountIdentity(parent,mode,options={}){
   function paintCharacters(){
    if(mode!=='character')return;list.replaceChildren();
    if(!selecting&&!trash&&characterFilter==='all'&&!characterQuery.trim()){
-   const avatar=el('div','identity-avatar-wrap'),art=el('div','library-cover','✧');
+   const avatar=el('div','identity-avatar-wrap'),art=assistant?.portrait?image(assistant.portrait):el('div','library-cover','✧');
    avatar.append(art);if(currentStory()?.assistant)avatar.append(el('span','identity-active-star','✦'));
    const openAssistant=guard(async()=>{const ticket=++token,dialog=parent.closest('dialog'),valid=()=>ticket===token&&alive();tile.disabled=true;try{if(await openLatestCharacterStory(ASSISTANT_SCOPE,valid)){if(valid())dialog?.close()}else if(valid())assistantProfile()}finally{tile.disabled=false}});
     const tile=characterTile('Assistant',avatar,openAssistant,!!currentStory()?.assistant);tile.classList.add('assistant-card');tile.dataset.characterId=ASSISTANT_SCOPE;
