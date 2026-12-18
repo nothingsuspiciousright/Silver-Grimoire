@@ -621,7 +621,7 @@ export async function createEmptyCharacterStory(characterId,guard=()=>true){
 export async function createAssistantStory(title,guard=()=>true){
  const v=await(await api('',{title,assistant:true})).json();if(guard()&&await openStory(v.id,0,guard))return v;return null;
 }
-export async function characterStoriesPage(characterId,offset=0,limit=24,preview=false,options={}){return (await api('/page?'+new URLSearchParams({...(characterId===ASSISTANT_SCOPE?{kind:'assistant'}:{character:characterId,kind:'rp'}),offset:String(offset),limit:String(limit),...(preview?{preview:'1'}:{}),...(options.trash?{trash:'1'}:{}),...(options.favorites?{favorites:'1'}:{}),...(options.query?{query:options.query}:{})}))).json()}
+export async function characterStoriesPage(characterId,offset=0,limit=24,preview=false,options={}){return (await api('/page?'+new URLSearchParams({...(characterId===ASSISTANT_SCOPE?{kind:'assistant'}:{character:characterId,kind:'rp'}),offset:String(offset),limit:String(limit),...(preview?{preview:'1'}:{}),...(options.trash?{trash:'1'}:{}),...(options.favorites?{favorites:'1'}:{}),...(options.query?{query:options.query}:{}),...(options.sort?{sort:options.sort}:{})}))).json()}
 const chatIcons={import:'M10 13V2.5M6 6.5l4-4 4 4M3 12v5.5h14V12',new:'M3 3h14v10H8l-5 4V3z M10 5.5v5m-2.5-2.5h5',search:'M14 14l4 4M15 9a6 6 0 1 1-12 0 6 6 0 0 1 12 0',clear:'M5 5l10 10M15 5 5 15',bookmark:'M5 2.5h10v17l-5-3.5-5 3.5z M10 5.5l1.1 2.4 2.6 1-2.6 1.1-1.1 2.6-1.1-2.6-2.6-1.1 2.6-1z',rename:'M4 14.5 3 18l3.5-1L16 7.5 12.5 4z M11 5.5 14.5 9 M13 3.5l1-1 3.5 3.5-1 1',jsonl:'M3 2.5h8l4 4v6 M11 2.5v4h4 M3 2.5v15h7 M11 13h7m-3-3 3 3-3 3',txt:'M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 10h6M7 13h6M7 15.5h4',trash:'M3.5 5h13M7 5V2.5h6V5M5 5l1 12.5h8L15 5M8 8v6m4-6v6',restore:'M4 8a7 7 0 1 1 1 8 M4 3v5h5',messages:'M3 3h14v10H9l-4 4v-4H3z M6 8h.1m4 0h.1m4 0h.1'};
 function chatGlyph(kind){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),p=document.createElementNS('http://www.w3.org/2000/svg','path');svg.setAttribute('viewBox','0 0 20 20');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.25');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');p.setAttribute('d',chatIcons[kind]);svg.append(p);return svg}
 function chatAction(kind,label,fn){const b=button('',fn);b.className='character-chat-action';b.title=label;b.setAttribute('aria-label',label);b.append(chatGlyph(kind));return b}
@@ -633,6 +633,13 @@ export function mountCharacterChats(parent,characterId,close){
  search.type='search';search.placeholder='Поиск чатов…';search.setAttribute('aria-label',characterId===ASSISTANT_SCOPE?'Поиск по названиям и содержимому чатов Assistant':'Поиск по названиям и содержимому чатов персонажа');search.maxLength=200;search.autocomplete='off';
  const clearSearch=chatAction('clear','Очистить поиск',()=>{search.value='';scheduleSearch(true);search.focus()});clearSearch.hidden=true;
  searchBox.append(chatGlyph('search'),search,clearSearch);
+ const sortBar=el('div','character-chat-sort-bar'),sort=el('select','library-select character-chat-sort');
+ sort.setAttribute('aria-label','Сортировка чатов');
+ for(const [value,label] of [['recent','Последнее изменение'],['custom','Сначала свои названия'],['messages','Больше сообщений'],['created','Сначала новые (создание)']]){const o=el('option','',label);o.value=value;sort.append(o)}
+ const sortKey='starlight-character-chat-sort-v1';try{const saved=localStorage.getItem(sortKey);if([...sort.options].some(o=>o.value===saved))sort.value=saved}catch{}
+ sort.addEventListener('change',()=>{try{localStorage.setItem(sortKey,sort.value)}catch{}scheduleSearch(true)});
+ sortBar.append(sort);
+
  function scheduleSearch(immediate=false){
   clearSearch.hidden=!search.value;clearTimeout(searchTimer);searchController?.abort();searchSession=null;sequence++;list.inert=nav.inert=true;
   if(composing&&!immediate)return;
@@ -666,7 +673,7 @@ export function mountCharacterChats(parent,characterId,close){
   }catch(e){if(guard())status.textContent='Импорт: '+e.message}
   finally{acting=false;importChat.disabled=!characterId||trash;newChat.disabled=!characterId;toggle.disabled=false;list.inert=nav.inert=false}
  };
- top.append(status,searchBox,newChat,importChat,toggle,importFile);root.append(top,list,nav);parent.append(root);
+ top.append(status,searchBox,newChat,importChat,toggle,importFile);root.append(top,sortBar,list,nav);parent.append(root);
  const guard=()=>root.isConnected&&(!root.closest('dialog')||root.closest('dialog').open);
  async function resolveStory(s){let v=await(await api('/'+s.id)).json();if(v.lazy)v=await(await api('/'+s.id+'/materialize',{})).json();return v}
  async function act(s,offset,job){
@@ -684,23 +691,23 @@ export function mountCharacterChats(parent,characterId,close){
  }
  async function exportCard(s,offset,format){await act(s,offset,async v=>{await downloadStoryFile(v,format);return false})}
  async function load(offset=0){
-  clearTimeout(searchTimer);const query=search.value.trim(),ticket=++sequence;status.textContent='Загрузка…';list.inert=nav.inert=true;
+  clearTimeout(searchTimer);const query=search.value.trim(),order=sort.value,ticket=++sequence;status.textContent='Загрузка…';list.inert=nav.inert=true;
   try{
    let data;
    if(query){
     searchController?.abort();const c=new AbortController();searchController=c;
-    const key=JSON.stringify([query,trash]);if(searchSession?.key!==key)searchSession={key,stories:[],next:null,complete:false,errors:0};
+    const key=JSON.stringify([query,trash,order]);if(searchSession?.key!==key)searchSession={key,stories:[],next:null,complete:false,errors:0};
     const session=searchSession;
     while(!session.complete&&session.stories.length<offset+25){
      if(!guard()||ticket!==sequence||c.signal.aborted)return;
-     const response=await fetch('/api/stories/search',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({mode:'chats',query,character:characterId,trash:trash?'1':'0',cursor:session.next,limit:24}),signal:c.signal});
+     const response=await fetch('/api/stories/search',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({mode:'chats',query,character:characterId,trash:trash?'1':'0',sort:order,cursor:session.next,limit:24}),signal:c.signal});
      const v=await response.json();if(!response.ok){searchSession=null;throw Error(v.error||'Ошибка поиска')}
      if(!guard()||ticket!==sequence||c.signal.aborted)return;
      session.stories.push(...v.stories);session.next=v.next;session.complete=!v.next;session.errors+=(v.errors?.length??0);
      status.textContent='Найдено: '+session.stories.length+' · проверено '+v.scanned+'/'+v.totalChats;
     }
     data={stories:session.stories.slice(offset,offset+24),total:session.stories.length,next:offset+24<session.stories.length||!session.complete?offset+24:null,partial:!session.complete,errors:session.errors};
-   }else data=await characterStoriesPage(characterId,offset,24,true,{trash,favorites:!trash});
+   }else data=await characterStoriesPage(characterId,offset,24,true,{trash,favorites:!trash&&order==='recent',sort:order});
    if(!guard()||ticket!==sequence)return;
    if(offset>0&&!data.stories.length){await load(Math.max(0,offset-24));return}
    list.replaceChildren();nav.replaceChildren();status.textContent=query?'Найдено: '+data.total+(data.partial?'+':'')+(data.errors?' · пропущено: '+data.errors:''):data.total?data.total+' · '+(trash?'в корзине':'чаты'):(trash?'Корзина пуста':'Пока нет чатов');if(query&&!data.total)list.append(el('p','panel-note','Совпадения в названиях и сообщениях не найдены.'));
@@ -711,8 +718,8 @@ export function mountCharacterChats(parent,characterId,close){
     if(current)heading.append(el('span','character-chat-mark','✧'));heading.append(title);b.append(heading);if(trash)b.disabled=true;
     const mark=chatAction(trash?'restore':'bookmark',trash?'Восстановить чат':s.favorite?'Убрать из избранного':'В избранное',()=>act(s,offset,async v=>{await mutateCard(s,v,trash?{op:'story-restore'}:{op:'story-favorite',favorite:!v.favorite});return true}));mark.classList.add('character-chat-bookmark');if(s.favorite&&!trash){mark.classList.add('is-favorite');mark.setAttribute('aria-pressed','true')}else if(!trash)mark.setAttribute('aria-pressed','false');
     head.append(mark,b);if(!trash)head.append(chatAction('rename','Переименовать чат',async()=>{if(acting||busy)return;const input=await ask('Название истории',{name:s.title});if(input?.title.trim()&&guard())await act(s,offset,async v=>{await mutateCard(s,v,{op:'rename',title:input.title});return true})}));card.append(head);
-    const meta=el('div','character-chat-meta'),info=el('span','character-chat-info'),date=new Date(s.updatedAt);
-    if(Number.isFinite(date.getTime()))info.append(el('span','',date.toLocaleString('ru-RU',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})));
+    const meta=el('div','character-chat-meta'),info=el('span','character-chat-info'),date=new Date(order==='created'?(s.createdAt??s.updatedAt):s.updatedAt);
+    if(Number.isFinite(date.getTime())){const stamp=el('span','',date.toLocaleString('ru-RU',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}));stamp.title=order==='created'?'Дата создания':'Последнее изменение';info.append(stamp)}
     const size=chatSize(s.bytes);if(size)info.append(el('span','',size));const count=el('span','character-chat-count');count.append(chatGlyph('messages'),document.createTextNode(String(s.messages)));info.append(count);meta.append(info);
     const actions=el('div','character-chat-actions');actions.append(chatAction('jsonl','Экспорт JSONL',()=>exportCard(s,offset,'jsonl')),chatAction('txt','Экспорт TXT',()=>exportCard(s,offset,'txt')));
     if(!trash)actions.append(chatAction('trash','Переместить в корзину',()=>{if(acting||busy||!confirm('Переместить чат «'+s.title+'» в корзину? История и память сохранятся.'))return;void act(s,offset,async v=>{await mutateCard(s,v,{op:'story-trash'});return true})}));meta.append(actions);card.append(meta);

@@ -691,7 +691,7 @@ const server=createServer(async(req,res)=>{
         if(req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
         let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8192)throw new LibraryError('Request too large',413);chunks.push(chunk)}
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
-        if(!body||typeof body.query!=='string'||['cursor','character','persona','story','role','field','mode','trash'].some(k=>body[k]!=null&&typeof body[k]!=='string'))throw new LibraryError('Invalid search');
+        if(!body||typeof body.query!=='string'||['cursor','character','persona','story','role','field','mode','trash','sort'].some(k=>body[k]!=null&&typeof body[k]!=='string'))throw new LibraryError('Invalid search');
         const controller=new AbortController();res.once('close',()=>controller.abort());const timer=setTimeout(()=>controller.abort(),30000);
         try{const value=await (body.mode==='chats'?sceneFinder.chatSearch(body,controller.signal):sceneFinder.search(body,controller.signal));if(!res.destroyed)json(res,200,value)}finally{clearTimeout(timer)}return;
        }

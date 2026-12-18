@@ -1967,3 +1967,7 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 #panel .identity-hero:has(.character-avatar-reset){position:relative}
 #panel .identity-hero>button.character-avatar-reset{position:absolute;top:3px;left:calc(50% + min(72px,24vw) - 32px);z-index:1;display:grid;place-items:center;width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border:0;border-radius:50%;background:color-mix(in srgb,var(--surface) 82%,transparent);box-shadow:none;color:var(--ink)}
 #panel :is(.character-profile-delete,.character-avatar-reset):is(:hover,:focus-visible){color:var(--accent)}
+
+/* Compact sort control for the character-scoped chat library. */
+.character-chat-sort-bar{display:flex;justify-content:flex-end;margin:0 0 6px}
+#panel .character-chat-sort{flex:0 1 auto;min-height:28px;max-width:100%;width:auto;padding:2px 6px;font-size:11px;color:var(--muted);border-radius:6px}

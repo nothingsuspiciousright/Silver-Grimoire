@@ -311,3 +311,6 @@ Core 658 pass / 2 fail / 33 skipped; strict native macros/STscript 47 pass / 0 f
 
 ## Macros completion gate (2026-12-10)
 Previous strict native suite 47/47 green. Expanded original registry invocation tests to all 124 names and aliases; added normal no-flag auto startup process test. Existing portable fixtures retained. No new runtime module or changes to generation behavior. Expanded CI requested; results not yet known. Scope is chat-completion preset macros, not arbitrary ST extensions or browser regex evaluator.
+
+## Character chat ordering
+The character-scoped chat library (including Assistant) has a compact remembered sort selector: recent activity (favorite-first default), custom titles, message count descending, and creation date descending. Ordering is global before pagination and applies to title/content search. Explicit sort modes do not pin favorites ahead of their chosen order. New revisions retain creation time and manual-name markers; old native stories recover creation from revision zero, imported ones from source header/date/filename, falling back to the available stored timestamp. Lazy archives remain lazy when listing. Four regression tests plus a browser interaction fixture added.

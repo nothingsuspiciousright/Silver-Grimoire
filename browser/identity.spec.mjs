@@ -312,3 +312,23 @@ test('character archive tools share one closed disclosure; profile avatar reset 
  const saved=await(await page.request.get('/api/stories/'+story.id)).json();expect(saved.identity.character).toBe(card.id);expect(saved.messages).toBe(1);
  await expect(page.locator('.message .body')).toContainText('Keep this message');
 });
+
+test('character chat sort controls preserve order during search and remember choice',async({page})=>{
+ await page.goto('/');const name='Sort '+randomUUID(),headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const card=await (await page.request.post('/api/identity',{headers,data:{kind:'character',payload:{name}}})).json();
+ const titles=[name+' · история',name+' special'],create=async title=>(await (await page.request.post('/api/stories',{headers,data:{title,text:'Shared phrase',binding:{character:card.id}}})).json());
+ let old=await create(titles[0]);
+ await page.waitForTimeout(15);
+ await create(titles[1]);
+ await page.request.post('/api/stories/'+old.id,{headers,data:{revision:old.revision,op:'append',role:'user',text:'Shared phrase again'}});
+ await page.evaluate(async id=>{const {mountCharacterChats}=await import('/narrative.js');const host=document.createElement('div');host.id='test-chat-sort';document.body.append(host);mountCharacterChats(host,id,()=>host.remove())},card.id);
+ const sort=page.getByLabel('Сортировка чатов'),rows=page.locator('#test-chat-sort .character-chat-title');
+ await sort.selectOption('custom');await expect(rows).toHaveText([titles[1],titles[0]]);
+ await sort.selectOption('messages');await expect(rows).toHaveText(titles);
+ await sort.selectOption('created');await expect(rows).toHaveText([titles[1],titles[0]]);
+ await page.getByLabel('Поиск по названиям и содержимому чатов персонажа').fill('Shared phrase');
+ await expect(rows).toHaveText([titles[1],titles[0]]);
+ await sort.selectOption('messages');await expect(rows).toHaveText(titles);
+ await page.evaluate(async id=>{const {mountCharacterChats}=await import('/narrative.js');const host=document.querySelector('#test-chat-sort');host.replaceChildren();mountCharacterChats(host,id,()=>host.remove())},card.id);
+ await expect(sort).toHaveValue('messages');await expect(rows).toHaveText(titles);
+});
