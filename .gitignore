@@ -29,3 +29,6 @@ dump_sl.wire.json
 
 # Private literary benchmark outputs; never track story or request reports.
 /literary-reports/
+
+# Private Starbridge snapshots, credentials and rollback data (never commit).
+.starlight-data.starbridge/

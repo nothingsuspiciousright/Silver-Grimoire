@@ -5,6 +5,7 @@ import {runScriptPreview} from './lib/stscript-service.js';
 import {createScriptDialogs} from './lib/stscript-dialog.js';
 import {createStoryScriptService} from './lib/stscript-story-service.js';
 import {createBackupManager} from './lib/backup-manager.js';
+import {createStarbridge,applyPendingStarbridge,pendingStarbridgeBrowser,ackStarbridgeBrowser,listStarbridgeRollbacks,restoreStarbridgeRollback} from './lib/starbridge.js';
 import {scanMigration} from './lib/migration-scan.js';
 import {migrationFolders} from './lib/migration-folders.js';
 import {inspectUpdate,applyUpdate,assertExclusiveLauncher} from './lib/updater.js';
@@ -49,6 +50,7 @@ await assertPublicAssets();
 const port=Number(process.env.PORT||8787);
 const selection=await createLibrarySelection(process.env.STARLIGHT_DATA||fileURLToPath(new URL('./.starlight-data/',import.meta.url)));
 const ignoreSelection=process.env.STARLIGHT_LIBRARY_BASE_ONLY==='1';
+if(!ignoreSelection)await applyPendingStarbridge(selection.base);
 let selected;try{selected=await selection.current({ignore:ignoreSelection})}catch(e){console.error('Active library unavailable. Preserve the data directories; launch once with STARLIGHT_LIBRARY_BASE_ONLY=1 to recover selection.');throw e}
 const root=selected.root;
 const quickReplies=createQuickReplyStore(root);
@@ -92,6 +94,7 @@ const project=fileURLToPath(new URL('./',import.meta.url)),instance=randomUUID()
 const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
+const starbridge=createStarbridge(selection.base,{version});
 let archiveBusy=false,archiveProgress=null;
 let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false;
 function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>process.exit(75));setTimeout(()=>process.exit(75),8000).unref()}
@@ -101,10 +104,42 @@ const server=createServer(async(req,res)=>{
     // Browser documents pin their server instance at HTML load. A stale tab
     // must not read or mutate a different library after a supervised restart.
     const browserFetch=req.headers['sec-fetch-dest']==='empty'||['cors','same-origin'].includes(req.headers['sec-fetch-mode']);
-    const restartProbe=req.method==='GET'&&['/api/update/status','/api/migration/libraries'].includes(url.pathname);
+    const restartProbe=req.method==='GET'&&['/api/update/status','/api/migration/libraries','/api/starbridge/download'].includes(url.pathname);
     if(url.pathname.startsWith('/api/')&&!restartProbe&&
        (req.headers['x-starlight-instance']!==undefined||browserFetch)&&req.headers['x-starlight-instance']!==instance){
       json(res,409,{code:'STALE_LIBRARY_SESSION',error:'Библиотека или сервер изменились. Сохрани черновик отдельно и обнови страницу.'});return;
+    }
+    if(url.pathname.startsWith('/api/starbridge/')){
+     try{
+      const action=url.pathname.split('/').at(-1);
+      if(req.method==='GET'&&action==='download'){await starbridge.download(res,url.searchParams.get('ticket'),req.headers.range);return}
+      if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      if(req.method==='GET'&&action==='pending'){json(res,200,await pendingStarbridgeBrowser(selection.base));return}
+      if(req.method==='GET'&&action==='rollbacks'){json(res,200,await listStarbridgeRollbacks(selection.base));return}
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host)throw new LibraryError('Local same-origin request required',403);
+      if(action!=='ack'&&(updating||checking||activeRequests))throw new LibraryError('Заверши генерацию и другие операции перед переездом',409);
+      if(action==='upload'){
+       if(req.headers['content-type']!=='application/octet-stream'||!supervised||ignoreSelection)throw new LibraryError('Запусти Звёздочку через npm start для переезда',409);
+       updating=true;try{await assertExclusiveLauncher(project,supervisorSession,supervisorPid);const result=await starbridge.receiveFile(req,req.headers['x-starbridge-key'],req.headers['x-starbridge-ticket']);res.once('finish',restartUpdatedServer);res.once('close',restartUpdatedServer);if(!res.destroyed)json(res,200,result);else restartUpdatedServer()}catch(e){updating=false;throw e}return;
+      }
+      if(req.headers['content-type']!=='application/json')throw new LibraryError('JSON required',403);
+      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>24*1024**2)throw new LibraryError('Настройки слишком большие',413);chunks.push(chunk)}
+      let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+      if(action==='ack'){json(res,200,await ackStarbridgeBrowser(selection.base,b.id));return}
+      if(b?.consent!==true)throw new LibraryError('Подтверди переезд',403);
+      if(updating||checking||activeRequests)throw new LibraryError('Заверши генерацию и другие операции перед переездом',409);
+      if(action==='cancel'){await starbridge.closeOffer();json(res,200,{ok:true});return}
+      if(action==='prepare'||action==='prepare-receive'||action==='receive'||action==='rollback'){
+       if(action!=='prepare'&&(!supervised||ignoreSelection))throw new LibraryError('Запусти Звёздочку через npm start для переезда',409);
+       updating=true;try{
+        if(supervised)await assertExclusiveLauncher(project,supervisorSession,supervisorPid);
+        if(action==='prepare'){const result=await starbridge.prepare(b.browser,{network:b.network===true,address:typeof b.address==='string'?b.address.trim():''});json(res,200,result);updating=false;return}
+        if(action==='prepare-receive'){const result=await starbridge.prepareReceive(b.browser);json(res,200,result);updating=false;return}
+        const result=action==='rollback'?await restoreStarbridgeRollback(selection.base,b.id,b.browser):await starbridge.receiveNetwork(b.code,b.ticket);res.once('finish',restartUpdatedServer);res.once('close',restartUpdatedServer);if(!res.destroyed)json(res,200,result);else restartUpdatedServer();
+       }catch(e){updating=false;throw e}return;
+      }
+      throw new LibraryError('Unknown Starbridge operation',404);
+     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:409,{error:e instanceof LibraryError?e.message:'Переезд не завершён. Проверь свободное место, код и сеть; исходные данные сохранены.'});else if(!res.destroyed)res.destroy()}return;
     }
     if(['/api/backup/list','/api/backup/create','/api/backup/verify','/api/backup/restore'].includes(url.pathname)){
      try{
@@ -729,7 +764,7 @@ const server=createServer(async(req,res)=>{
     }
     const pathname=new URL(req.url,'http://localhost').pathname;const route=routes.get(pathname);
     if(req.method!=='GET'||!route){res.writeHead(404);res.end('Not found');return}
-    try{let data=await readFile(new URL('./public/'+route[0],import.meta.url));if(pathname==='/')data=Buffer.from(data.toString('utf8').replace('content="STARLIGHT_INSTANCE_PLACEHOLDER"','content="'+instance+'"').replace('content="STARLIGHT_DRAFT_SCOPE_PLACEHOLDER"','content="'+draftScope+'"'));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors "+(pathname==='/'?"'self'":"'none'")+"; frame-src 'self'; base-uri 'none'"});res.end(data)}
+    try{let data=await readFile(new URL('./public/'+route[0],import.meta.url));if(pathname==='/')data=Buffer.from(data.toString('utf8').replace('content="STARLIGHT_INSTANCE_PLACEHOLDER"','content="'+instance+'"').replace('content="STARLIGHT_DRAFT_SCOPE_PLACEHOLDER"','content="'+draftScope+'"').replace('content="STARBRIDGE_PENDING_PLACEHOLDER"','content="'+(await pendingStarbridgeBrowser(selection.base)?'1':'0')+'"'));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors "+(pathname==='/'?"'self'":"'none'")+"; frame-src 'self'; base-uri 'none'"});res.end(data)}
     catch{res.writeHead(500);res.end('Read error')}
     }finally{activeRequests--}
 });

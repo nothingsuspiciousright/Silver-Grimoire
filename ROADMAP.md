@@ -24,7 +24,7 @@
 
 ### Owner-approved future package · ✧ Starbridge (2026-12-18)
 
-Planned, not implemented. Keep the stabilization queue above unchanged until the owner schedules implementation.
+First functional increment implemented at owner request on 2026-12-18. Keep the stabilization queue above unchanged. Real Android-to-Android acceptance remains open (see HANDOFF).
 
 - **One-step move to a new phone:** in the source Starlight, choose «Переехать»; on a fresh, running Starlight installation, choose «Принять» and pair via QR/one-time code. Restore the complete usable instance, not just its stories. No manual reconstruction of settings or re-entering API keys.
 - **Full instance snapshot:** all libraries (including trash, IDs and relationships), stories/branches/swipes, selected variants, Chronicle/Genesis/Anima and their immutable evidence and references, memory settings, character/Assistant/persona/Facet definitions and portraits, media, lorebooks, presets, regex, modules, UI/appearance, browser-local preferences, selected workspace/story, and all provider connections **including their actual API credentials**, selections and model parameters. Explicitly distinguish rebuildable caches from required data; report any unsupported or device-specific component.

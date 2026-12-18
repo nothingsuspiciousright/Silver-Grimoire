@@ -7,6 +7,7 @@ import {smoothStreamingEnabled,setSmoothStreaming} from './smooth-presenter.js';
 import {recentMessageLimit,setRecentMessageLimit,refreshHeaderWeather} from './reader.js';
 import {mountVariables} from './variables.js';
 import {mountBackups,mountSettingsCheckpoint} from './backup.js';
+import {mountStarbridge} from './starbridge.js';
 import {flushIdentityEdits} from './identity-autosave.js';
 import {initWorkspace,mountWorkspace,bindPanelReorder,finishPanelReorder} from './workspace.js';
 // Native workspace navigation; only implemented panels are mounted.
@@ -30,7 +31,7 @@ const $=id=>document.getElementById(id);
 const groups=[
  ['Пространство',[['search','⌕','Scene Finder'],['character','♙','Персонажи'],['persona','✧','Персоны'],['gallery','▧','Celestial Gallery'],['lore','◇','Лорбуки']]],
  ['Повествование',[['memory','◈','Chronicle · Anima'],['summary','▱','Summary · Palimpest'],['arcana','♧','Arcana & Origin']]],
- ['Система',[['prompt','≋','Prompt Engine'],['regex','⌁','Regex & Macros'],['providers','⇄','Подключения'],['observatory','◉','Observatory'],['recovery','↻','Recovery Vault'],['appearance','☼','Appearance Studio'],['atmosphere','☾','Атмосфера'],['luminance','✦','Luminance'],['backup','▣','Backup Manager'],['migration','⇥','Migration Studio'],['settings','☷','Настройки']]]];
+ ['Система',[['prompt','≋','Prompt Engine'],['regex','⌁','Regex & Macros'],['providers','⇄','Подключения'],['observatory','◉','Observatory'],['recovery','↻','Recovery Vault'],['appearance','☼','Appearance Studio'],['atmosphere','☾','Атмосфера'],['luminance','✦','Luminance'],['backup','▣','Backup Manager'],['starbridge','⇄','Starbridge · Переехать'],['migration','⇥','Migration Studio'],['settings','☷','Настройки']]]];
 // One visual identity per navigation destination, across desktop, Atlas and Orbit.
 const sectionGlyphs=new Map(groups.flatMap(([,items])=>items.map(([key,glyph])=>[key,glyph])));
 sectionGlyphs.set('chatLore',sectionGlyphs.get('lore'));
@@ -72,6 +73,7 @@ const catalog={
  atmosphere:"Celestial Atmosphere",
  luminance:"Luminance",
  backup:"Backup Manager",
+ starbridge:"Starbridge · Переехать",
  migration:"Migration Studio",
  settings:"Silver Control Atlas"
 };
@@ -206,6 +208,7 @@ function show(id,remember=true,diagnostic=null){
  if(id==='providers')stage(()=>mountConnections(content,currentStory()));
  if(id==='observatory'){stage(()=>mountObservatory(content,currentStory()));const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
  if(id==='migration')stage(()=>mountMigration(content));
+ if(id==='starbridge')mountStarbridge(content,{currentStory,flushIdentityEdits});
  if(id==='backup'){mountSettingsCheckpoint(content,{currentStory,saveSpectrum,saveMemory,flushIdentityEdits});mountBackups(content,()=>show('migration',false))}
  if(id==='recovery')mountRecoveryVault(content,()=>panel.close());
  if(id==='search')mountSceneFinder(content,()=>panel.close());
@@ -301,4 +304,4 @@ const orbit=$('orbit-menu'),orbitToggle=$('orbit-toggle');function closeOrbit(){
  document.addEventListener('starlight:new-story',e=>{if(currentStory()?.id===e.detail.id&&!currentStory()?.assistant)showChapter(e.detail.title)});
  document.addEventListener('starlight:opening',dismissChapter);document.addEventListener('starlight:closed',dismissChapter);
 // Shell initialization complete; late subscribers receive upstream sticky events.
-void (async()=>{await initializeExtensions();await eventSource.emit(event_types.APP_INITIALIZED);await eventSource.emit(event_types.APP_READY)})();
+void (async()=>{await initializeExtensions();await eventSource.emit(event_types.APP_INITIALIZED);await eventSource.emit(event_types.APP_READY);const moved=sessionStorage.getItem('starbridge-open-story');if(moved){sessionStorage.removeItem('starbridge-open-story');try{await openStory(moved)}catch{document.getElementById('status').textContent='Переезд завершён. Открой историю из библиотеки.'}}})();

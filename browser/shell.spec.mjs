@@ -316,3 +316,20 @@ test('Chronicle locks settings while a local operation waits for autosave and re
  await page.locator('#panel-close').click();await expect(page.locator('#panel')).toBeHidden();await open();await expect(budget).toHaveValue(next);
  await budget.fill(prior);await expect.poll(read).toBe(Number(prior));await page.locator('#panel-close').click();
 });
+
+test('Starbridge exposes full move, preserves browser connection settings, and displays local QR',async({page})=>{
+ const profile='11111111-1111-4111-8111-111111111111';
+ await page.addInitScript(id=>localStorage.setItem('starlight-connections-v1',JSON.stringify({selected:id,profiles:[{id,endpoint:'https://fixture.example/v1',model:'fixture'}]})),profile);
+ let payload;await page.route('**/api/starbridge/prepare',async route=>{
+  payload=route.request().postDataJSON();await route.fulfill({json:{files:3,bytes:1234,ticket:'fixture-ticket',key:'fixture-key',codes:[{ip:'192.168.1.2',code:'SB1.fixture-code'}]}});
+ });
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('[data-section-key="starbridge"]').click();await expect(page.locator('.starbridge')).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Переехать по Wi-Fi'}).click();
+ await expect(page.locator('.starbridge-qr')).toBeVisible();
+ await expect(page.locator('.starbridge-qr')).toHaveAttribute('src',/^data:image\/gif;base64,/);
+ await expect(page.getByRole('link',{name:'Скачать .starlight'})).toBeVisible();
+ expect(payload.consent).toBe(true);expect(payload.network).toBe(true);
+ const settings=JSON.parse(payload.browser.local.find(([k])=>k==='starlight-connections-v1')[1]);expect(settings.selected).toBe(profile);
+});
+
