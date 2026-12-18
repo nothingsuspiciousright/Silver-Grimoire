@@ -13,6 +13,22 @@ function button(host,label,fn){const b=el('button','',label);b.type='button';b.o
 function section(host,title){const c=el('section','panel-card');c.append(el('h3','',title));host.append(c);return c}
 function details(host,title,key){const d=el('details','panel-card');if(key)d.dataset.memoryViewKey=key;d.append(el('summary','',title));host.append(d);return d}
 function note(host,t){host.append(el('p','panel-note',t))}
+const recapReasons={
+ 'recap-envelope':'Незакрытый, повторный или не последний блок <en>',
+ 'echo-format':'ECHO вне установленного формата',
+ 'echo-json':'Ошибка JSON в ECHO',
+ 'echo-fields':'Некорректные поля ECHO',
+ 'echo-source':'Нет доступной предыдущей реплики игрока',
+ 'echo-mismatch':'Цитата не совпадает с оригиналом',
+ 'echo-limit':'Больше двух ECHO в ответе',
+ 'echo-duplicate':'Повтор ECHO',
+ 'echo-restricted':'Конфликт hidden и knows · только закрытый кандидат',
+ 'psyche-plain':'Возможная пометка вне формата Psyche',
+ 'invalid-owner-or-audience':'Не указан владелец или круг осведомлённых',
+ 'malformed-lacuna-thread':'Ошибка идентификатора Lacuna',
+ 'malformed-psyche-arc':'Ошибка линии изменений Psyche',
+ 'malformed-psyche-annotation':'Ошибка формата Psyche'
+};
 function lazyNote(host,t){let loaded=false;const render=()=>{if(!loaded&&host.open){loaded=true;note(host,t);host.removeEventListener('toggle',render)}};host.addEventListener('toggle',render);render()}
 function download(data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='starlight-memory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 let sharedSettingsQueue=Promise.resolve();
@@ -55,7 +71,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  function syncStopButtons(){for(const b of root.querySelectorAll('[data-memory-stop]')){b.hidden=!streamController;b.disabled=!streamController||streamController.signal.aborted;}}
  function stopButton(host,label){const b=button(host,label,()=>{if(operation){operation.stopping=true;syncOverview()}streamController?.abort();syncStopButtons()});b.dataset.memoryStop='true';b.hidden=!streamController;b.disabled=!streamController||streamController.signal.aborted;return b}
  function setStream(controller){streamController=controller;if(controller){operation={text:'подготовка запроса',stopping:false};outcome=null;syncOverview()}syncStopButtons()}
- const run=(fn,{singleAudit=false}={})=>async()=>{if(busy||!same()||singleAudit&&remoteStatus?.busy)return;const automated=automaticClick;if(singleAudit){clearTimeout(autoTimer);autoTimer=null;nextAutomatic=null}busy=true;liveRun=false;operation=null;syncOverview();const fields=chronicleFields,previous=fields.map(i=>i.disabled);try{const pendingSettings=flushChronicleSettings?.();for(const i of fields)i.disabled=true;await pendingSettings;if(!same())return;await fn(automated);if(liveRun&&same())live?.finish(status.textContent||'Ответ получен · итог в карточке памяти')}catch(e){if(same()){const stopped=e.name==='AbortError'||operation?.stopping;status.textContent=stopped?'Запрос остановлен · проверь сохранённое состояние':e.message;outcome={state:stopped?'stopped':'error',text:stopped?'Запрос остановлен':'Ошибка запроса: '+e.message};if(liveRun)live?.finish(status.textContent);if(operation){try{await load(true)}catch{storedStatus='Сохранение не подтверждено. Открой память заново для проверки.'}}}}finally{liveRun=false;operation=null;fields.forEach((i,k)=>i.disabled=previous[k]);busy=false;syncStopButtons();syncOverview();remotePoll();if(singleAudit){nextAutomatic=null}else scheduleAutomatic();if(background&&autoTimer===null&&(!nextAutomatic||outcome?.state==='error'||outcome?.state==='stopped'||remoteStatus?.busy))onSettled(outcome)}};
+ const run=(fn,{singleAudit=false,localRecaps=false}={})=>async()=>{if(busy||!same()||singleAudit&&remoteStatus?.busy)return;const automated=automaticClick;if(singleAudit){clearTimeout(autoTimer);autoTimer=null;nextAutomatic=null}busy=true;liveRun=false;operation=null;syncOverview();const fields=chronicleFields,previous=fields.map(i=>i.disabled);try{const pendingSettings=flushChronicleSettings?.(!localRecaps);for(const i of fields)i.disabled=true;await pendingSettings;if(!same())return;await fn(automated);if(liveRun&&same())live?.finish(status.textContent||'Ответ получен · итог в карточке памяти')}catch(e){if(same()){const stopped=e.name==='AbortError'||operation?.stopping;status.textContent=stopped?'Запрос остановлен · проверь сохранённое состояние':e.message;outcome={state:stopped?'stopped':'error',text:stopped?'Запрос остановлен':'Ошибка запроса: '+e.message};if(liveRun)live?.finish(status.textContent);if(operation){try{await load(true)}catch{storedStatus='Сохранение не подтверждено. Открой память заново для проверки.'}}}}finally{liveRun=false;operation=null;fields.forEach((i,k)=>i.disabled=previous[k]);busy=false;syncStopButtons();syncOverview();remotePoll();if(singleAudit){nextAutomatic=null}else scheduleAutomatic();if(background&&autoTimer===null&&(!nextAutomatic||outcome?.state==='error'||outcome?.state==='stopped'||remoteStatus?.busy))onSettled(outcome)}};
  const action=a=>run(async()=>{story=await saveMemory(story,a);if(!same())return;await load();status.textContent='✧ Сохранено'});
  async function evidenceRequest(payload){
   liveRun=true;operationText(memoryProgressText(payload.auditOnly?'audit':'candidates','preparing'));live?.begin(payload.auditOnly?'audit':'candidates');
@@ -260,18 +276,48 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    note(switches,'Экспериментальный смысловой поиск через локальные модели E5 и BGE. Требует включённого Умного контекста. При недоступности моделей работает обычная память. Без дополнительных API-запросов.');
    const psycheControls=details(settings,'✧ Psyche · психологическая память');
    const psycheEnabled=field(psycheControls,'✧ Psyche · психологическая память',(global?.psycheEnabled??s.psycheEnabled)!==false,'checkbox');
-   note(psycheControls,'Возвращает значимые переживания, убеждения и открытые вопросы.');
+   note(psycheControls,'Предлагает модели отмечать важные изменения в рекапах и возвращает значимые переживания, убеждения и открытые вопросы.');
    const psycheMotifs=field(psycheControls,'Palimpsest · эмоциональные ассоциации',(global?.psycheMotifsEnabled??s.psycheMotifsEnabled)!==false,'checkbox');
    note(psycheControls,'Личные ассоциации с вещами, музыкой и местами.');
    const psycheResonance=field(psycheControls,'Resonance · двуязычный поиск',(global?.psycheResonanceEnabled??s.psycheResonanceEnabled)!==false,'checkbox');
-   note(psycheControls,'Русская сцена может найти английскую запись. Отключение этих опций меняет только выборочное извлечение, не архивы, проверку канона или знания NPC.');
+   note(psycheControls,'Русская сцена может найти английскую запись. Архивы, проверка канона и знания NPC сохраняются при отключении этих опций.');
    note(switches,'Рекомендуемый базовый бюджет: 20 000 токенов. Общий лимит модели задаётся в Prompt Engine.');
    note(eternal,'Adaptive Composer: защищённое ядро, актуальные состояния, ограничения знаний и проверенные связи остаются в промпте. Исторические публичные факты выбираются под текущую сцену и бюджет памяти (рекомендуется 20000). Отложенные записи остаются на диске; обязательные архивы могут временно превысить цель.');
    note(eternal,'Последняя применённая эпоха остаётся в контексте, более ранние переходят в выборочный поиск. Секреты, Genesis, актуальная Anima и свежая история остаются обязательными. При отключённом поиске или пустых подсказках эпохи остаются полными. Возможны пропуски старых подробностей; отключение возвращает полные синтезы.');
    note(eternal,'Memory settings are automatically saved for all chats. No archive or source messages are changed.');
    note(eternal,'Local bilingual word/concept and unique name matching. Optional private Linguistica pack adds morphology and sense-aware search; absent/unavailable pack falls back to baseline. No embeddings or paid requests. Optional recall never displaces allocated history. Marked secret volumes remain full. Turning this on also enables source-bound branch inheritance.');
    button(eternal,'Inspect current recall',run(async()=>{const r=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision})});const v=await r.json();if(!r.ok)throw Error(v.error||'Preview failed');const d=v.memory?.stable,focus=v.memory?.focus;status.textContent=d?'Epochs: '+(d.epochs??0)+' · epoch savings ≈ '+(d.epochSavings??0)+' · Living: '+(d.living?.coldEpochs??0)+' cold / '+(d.living?.hotEpochs??0)+' hot · saved ≈ '+(d.living?.saved??0)+' · Stable: '+d.stable+' · full: '+d.full+' · protected: '+d.protectedFull+' · recalled: '+(d.included??0)+' · Anima lifecycle: '+JSON.stringify(v.memory?.evidence?.lifecycle??{})+' · Deduplicated Genesis: '+(v.memory?.evidence?.deduplicated??0)+' · Astral Focus: '+(focus?focus.rows+' scene rows, '+focus.factHints+' verified cues, '+(focus.motifNodes??0)+' motif nodes, '+(focus.emotionalHints??0)+' emotional echoes, '+(focus.anticipatedHints??0)+' upcoming, '+(focus.inertiaHints??0)+' inertia, '+focus.characters+' chars':'not available')+' · Eternal Core: '+(v.memory?.evidence?.core?.protected??0)+' protected · Astral Ledger: '+(v.memory?.evidence?.ledger?.state??'not configured')+' · Adaptive Budget: '+(d.adaptive?d.adaptive.plannedTokens+'/'+d.adaptive.available+' tokens, '+d.adaptive.selected+' selected':'off')+' · Composer: '+(v.memory?.evidence?.composer?JSON.stringify({selected:v.memory.evidence.composer.selected,deferred:v.memory.evidence.composer.deferred,protectedOverflow:v.memory.evidence.composer.protectedOverflow}):'off')+' · Linguistica: '+(d.linguistic?.state??'not requested')+' · '+d.recall.map(x=>x.volume.slice(0,8)+': '+x.status+' ('+x.score+')').join(' · '):'No Stable Memory projection'}));
-   const psycheDetails=details(body,'✧ Psyche & Relicarium · архив и диагностика'),psycheResult=el('div','navigator-results');
+   const psycheDetails=details(body,'✧ Psyche & Relicarium · архив и диагностика','psyche-archive'),psycheResult=el('div','navigator-results');
+   const diagnostics=el('div','navigator-results');
+   const checkRecaps=button(psycheDetails,'Проверить рекапы · без API',run(async()=>{
+    const expected={id:data.story,revision:data.revision};
+    diagnostics.replaceChildren();note(diagnostics,'Проверяю выбранные ответы…');
+    const r=await fetch('/api/stories/'+expected.id+'/memory-page?revision='+expected.revision+'&collection=recapDiagnostics',{headers:{'X-Starlight-Import':'1'}});
+    if(!r.ok){diagnostics.replaceChildren();throw Error('Проверка рекапов · HTTP '+r.status)}
+    const {report:v}=await r.json();
+    if(!same()||!diagnostics.isConnected||currentStory()?.revision!==expected.revision)return;
+    diagnostics.replaceChildren();
+    note(diagnostics,'Рекапы в ответах · '+v.recaps+' из '+v.answers+' · записей Psyche · '+v.psyche);
+    note(diagnostics,'ECHO · '+v.echoes+' с точной цитатой · учтено ранее '+v.known+' · в последних защищённых сообщениях '+v.recent+' · доступно для аудита '+v.missing);
+    for(const issue of v.issues){
+     const positions=issue.positions.map(p=>'№'+p.message+(p.line?' (стр. '+p.line+')':'')).join(', ');
+     note(diagnostics,(recapReasons[issue.code]??issue.code)+' · '+issue.count+' · '+positions+(issue.count>issue.positions.length?' …':''));
+    }
+    if(!v.messages.length)return;
+    if(s.mode!=='chronicle'||s.memoryPaused||s.evidenceConfig?.genesis===false){
+     note(diagnostics,'Для восстановления включи Chronicle и Genesis.');return;
+    }
+    note(diagnostics,'В очередь попадут только кандидаты. Аудит запускается отдельно. За один раз проверяется до 50 сообщений.');
+    button(diagnostics,'Добавить пропущенные ECHO в очередь',run(async()=>{
+     if(!diagnostics.isConnected||currentStory()?.revision!==expected.revision)throw Error('История изменилась. Повтори проверку рекапов.');
+     story=await saveMemory(story,{type:'evidence-recover-echoes',messages:v.messages});
+     if(!same())return;
+     const fresh=await load(),count=fresh?.memory?.evidenceReport?.results?.length??0;
+     status.textContent='✧ ECHO · добавлено в очередь '+count+(auditorSetting()==='manual'?' · открой список кандидатов':' · для проверки открой Astral Auditor')+(v.missing>count?' · повтори поиск для следующей партии':'');
+    },{singleAudit:true,localRecaps:true}));
+   },{singleAudit:true,localRecaps:true}));
+   checkRecaps.disabled=!!jobState?.busy;
+   psycheDetails.append(diagnostics);
    note(psycheDetails,'Просмотр по запросу. Скрытые сведения не показываются в каталоге; отображаются только проверенные открытые записи с номерами источников.');
    button(psycheDetails,'Обновить каталог и статистику',run(async()=>{
     const expected={...story};
@@ -349,7 +395,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     sharedSettingsQueue=task;return task;
    };
    const report=e=>{if(scopeLabel.isConnected)scopeLabel.textContent='⚠ Shared settings not saved · '+e.message;if(same())status.textContent='⚠ Настройки памяти не сохранены · '+e.message;};
-   flushChronicleSettings=()=>background?Promise.resolve():persist({force:true}).catch(e=>{report(e);throw e});
+   flushChronicleSettings=(force=true)=>background?Promise.resolve():persist({force}).catch(e=>{report(e);throw e});
    if(!applyEpochGen.checked)enableAutoEpoch=run(async()=>{applyEpochGen.checked=true;await persist({force:true});if(same()){await load();status.textContent='✧ Автоприменение обычных эпох включено для всех историй'}});
    closeChronicleSettings=()=>{if(timer!==null||JSON.stringify(collectSettings())!==(saved??initial))persist().catch(report)};
    for(const i of editFields){
