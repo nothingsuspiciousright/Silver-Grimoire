@@ -1,5 +1,10 @@
 # ✧ Handoff — current development checkpoint
 
+## Updater reload handoff — 2026-12-18
+
+- Owner reported a brief return of the old updater window after a successful update. The success branch now keeps the loading cover and controls locked until navigation rather than ending the loader in `finally`; a per-tab, instance-scoped one-use marker suppresses the redundant home initialization splash on the confirmed new server only. If navigation stalls for 20 seconds, offer a manual reload, not a second update. Normal startup and failed updates retain their existing behavior.
+- `public/updater.js`, `public/shell.js`, `test/updater-handoff.test.js`, `browser/shell.spec.mjs`. Targeted delayed-navigation regression passed using the real updater with a dialog DOM fixture; 46/46 locally available server/unit tests passed. Browser navigation regression authored, not executed locally (Chromium unavailable).
+
 ## Connection key retention — 2026-12-18
 
 - Owner requested retaining an API key when editing the connection address. The profile keeps its existing encrypted key; paths share the same origin, a port change on the same host/protocol reuses the key when the address edit finishes, and a new unbound host requires one confirmation (or explicit «Оставить прежний ключ»). Existing destination bindings and previous origin bindings are retained. No plaintext key is returned or put in browser storage. Unconfirmed/partially typed endpoints cannot receive the saved key.

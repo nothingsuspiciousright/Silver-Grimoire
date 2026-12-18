@@ -20,7 +20,7 @@ import {mountSummary} from './summary.js';
 import {mountObservatory,refreshOrbitContext} from './observatory.js';
 import {beginLoading,restorePanelPosition} from './loading.js';
 import {mountMigration} from './migration.js';
-import {mountUpdater} from './updater.js';
+import {mountUpdater,consumeUpdaterHandoff} from './updater.js';
 import {mountLinguisticInstall} from './linguistic-install.js';
 import {openStory,currentStory,readyChronicle,saveSpectrum,saveMemory,generateOpening,createCharacterStory,createEmptyCharacterStory,ASSISTANT_SCOPE,mountCharacterChats,mountSceneFinder,mountStoryLuminance,mountRecoveryVault} from './narrative.js';
 import {mountConnections,selectedConnection} from './connections.js';
@@ -300,7 +300,7 @@ const orbit=$('orbit-menu'),orbitToggle=$('orbit-toggle');function closeOrbit(){
  fetch('/api/stories/page?'+new URLSearchParams({character:character.id,kind:'rp',limit:'2'})).then(r=>r.ok?r.json():{stories:[]}).then(v=>{if(stage.isConnected&&v.stories.some(s=>!s.assistant&&s.id!==story?.id&&s.identity?.character===character.id))actions.append(button('Выбрать старый',()=>choose('old')))}).catch(()=>{});
  }
  document.addEventListener('starlight:empty-story',()=>{const story=currentStory();if(story&&!story.messages&&story.identity?.character)emptyCharacter({id:story.identity.character,name:story.title},story)});
- document.addEventListener('starlight:closed',e=>{switchStory(null);if(e.detail?.character)emptyCharacter(e.detail.character);else showHome()});apply(false);applyWonders();applyAtmosphere();showHome(true);
+ document.addEventListener('starlight:closed',e=>{switchStory(null);if(e.detail?.character)emptyCharacter(e.detail.character);else showHome()});apply(false);applyWonders();applyAtmosphere();showHome(!consumeUpdaterHandoff(document.querySelector('meta[name="starlight-instance"]')?.content));
  document.addEventListener('starlight:new-story',e=>{if(currentStory()?.id===e.detail.id&&!currentStory()?.assistant)showChapter(e.detail.title)});
  document.addEventListener('starlight:opening',dismissChapter);document.addEventListener('starlight:closed',dismissChapter);
 // Shell initialization complete; late subscribers receive upstream sticky events.

@@ -6,6 +6,13 @@ async function api(path,body,signal){
  const v=await r.json();if(!r.ok)throw Error(v.error||'Updater unavailable');return v;
 }
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const handoffKey='starlight-updater-handoff-v1';
+// The marker is per browser tab, one-shot, and scoped to the exact new server.
+// Ordinary reloads still use the normal delayed initialization loader.
+export function rememberUpdaterHandoff(instance,storage){try{if(typeof instance==='string'&&instance)(storage??globalThis.sessionStorage)?.setItem(handoffKey,instance)}catch{}}
+export function consumeUpdaterHandoff(instance,storage){
+ try{const store=storage??globalThis.sessionStorage,pending=store?.getItem(handoffKey);store?.removeItem(handoffKey);return typeof instance==='string'&&!!instance&&pending===instance}catch{return false}
+}
 export function mountUpdater(host){
  const card=el('section','panel-card updater-card'),title=el('h3','panel-section','✧ Starlight Updater'),version=el('p','panel-note','Версия…'),status=el('p','panel-note','Проверка по твоей команде. Никаких фоновых загрузок.'),check=el('button','','Проверить обновления'),apply=el('button','','Обновить и перезапустить'),bar=el('div','library-bar');
  check.type=apply.type='button';apply.disabled=true;bar.append(check,apply);status.setAttribute('role','status');card.append(title,version,bar,status);host.append(card);
@@ -27,6 +34,7 @@ export function mountUpdater(host){
   if(!confirm('Обновить '+info.branch+' до '+info.target.slice(0,7)+' и перезапустить сервер? Сохрани открытые редакторы и черновики, заверши генерацию и закрой другие экземпляры Starlight. Текущая история может закрыться после обновления страницы.'))return;
   busy=true;check.disabled=apply.disabled=true;status.textContent='Загружаю обновление и проверяю зависимости…';
   const loader=beginLoading('✧ Starlight Updater',{detail:'Проверка новой версии · установка зависимостей при необходимости…'});
+  let navigating=false;
   try{
    const v=await api('apply',{consent:true,expected:info.head,target:info.target});
    if(!v.restarting)throw Error('Restart not confirmed');
@@ -34,10 +42,20 @@ export function mountUpdater(host){
    for(let i=0;i<45;i++){
     await pause(1000);
     let next;try{next=await api('status',undefined,AbortSignal.timeout(1800))}catch{continue}
-    if(next.instance!==v.instance&&!next.updating){status.textContent='Обновлено. Перезагружаю страницу…';window.location.reload();return}
+    if(next.instance&&next.instance!==v.instance&&!next.updating){
+     status.textContent='Обновлено. Перезагружаю страницу…';loader.update({detail:'Обновлено · открываю новую версию…'});
+     rememberUpdaterHandoff(next.instance);navigating=true;info=null;
+     // reload() starts an asynchronous navigation. Removing the cover in
+     // finally would reveal the old updater dialog until the response commits.
+     try{window.location.reload()}catch(e){navigating=false;throw e}
+     // Only recover the controls if the navigation really stalls (e.g. an
+     // unsaved-draft beforeunload prompt is cancelled). Never apply twice.
+     setTimeout(()=>{if(!navigating)return;navigating=false;loader.end();busy=false;status.textContent='Обновление завершено. Перезагрузи страницу.';apply.textContent='Перезагрузить страницу';apply.disabled=false;apply.onclick=()=>{rememberUpdaterHandoff(next.instance);window.location.reload()}},20000);
+     return;
+    }
    }
    throw Error('Код обновлён, но новый сервер не ответил. Проверь терминал и запусти Starlight обычным способом.');
   }catch(e){status.textContent=e.message;info=null}
-  finally{loader.end();busy=false;check.disabled=false;apply.disabled=true}
+  finally{if(!navigating){loader.end();busy=false;check.disabled=false;apply.disabled=true}}
  };
 }

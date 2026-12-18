@@ -333,3 +333,20 @@ test('Starbridge exposes full move, preserves browser connection settings, and d
  const settings=JSON.parse(payload.browser.local.find(([k])=>k==='starlight-connections-v1')[1]);expect(settings.selected).toBe(profile);
 });
 
+
+test('successful updater does not reveal the old menu while the new document is loading',async({page})=>{
+ let applied=false,realInstance='',releaseReload,notifyReload,closed=0;
+ const hold=new Promise(resolve=>{releaseReload=resolve}),reloadStarted=new Promise(resolve=>{notifyReload=resolve});
+ await page.exposeFunction('recordOldUpdaterCoverClose',()=>{closed++});
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'fixture',instance:applied?realInstance:'old-fixture',supervised:true,updating:false}}));
+ await page.route('**/api/update/check',r=>r.fulfill({json:{version:'fixture',branch:'fixture',head:'a'.repeat(40),target:'b'.repeat(40),behind:1,available:true,supervised:true}}));
+ await page.route('**/api/update/apply',r=>{applied=true;return r.fulfill({json:{instance:'old-fixture',restarting:true}})});
+ await page.goto('/');realInstance=await page.locator('meta[name="starlight-instance"]').getAttribute('content');
+ await page.route(page.url(),async r=>{if(applied&&r.request().isNavigationRequest()){notifyReload();await hold}await r.continue()});
+ await page.locator('.header-actions [data-panel="settings"]').click();await page.getByRole('button',{name:'Проверить обновления',exact:true}).click();
+ const apply=page.getByRole('button',{name:'Обновить и перезапустить',exact:true});await expect(apply).toBeEnabled();
+ await page.evaluate(()=>{const loader=document.getElementById('starlight-loading');new MutationObserver(records=>{if(records.some(r=>r.oldValue!==null)&&!loader.open)window.recordOldUpdaterCoverClose()}).observe(loader,{attributes:true,attributeFilter:['open'],attributeOldValue:true})});
+ page.once('dialog',d=>d.accept());await apply.click();
+ try{await reloadStarted;await page.waitForTimeout(200);expect(closed).toBe(0)}finally{releaseReload()}
+ await page.waitForLoadState('domcontentloaded');await expect(page.locator('#panel')).toBeHidden();await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('starlight-updater-handoff-v1'))).toBeNull();
+});
