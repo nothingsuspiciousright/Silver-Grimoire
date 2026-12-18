@@ -22,6 +22,17 @@
 | LR06 | STscript and compatibility (FA06) | Audit approved scope, classify supported/deferred behavior; pinned fixtures for Semi-strict, macros, regex including U+2800, tokenizer and transport. No blanket parity claim. |
 | LR07 | Release readiness (FA07) | Current green CI, backup/restore, updater rollback, documentation and compatibility matrix. No tag or main merge until gates are accepted. |
 
+### Owner-approved future package · ✧ Starbridge (2026-12-18)
+
+Planned, not implemented. Keep the stabilization queue above unchanged until the owner schedules implementation.
+
+- **One-step move to a new phone:** in the source Starlight, choose «Переехать»; on a fresh, running Starlight installation, choose «Принять» and pair via QR/one-time code. Restore the complete usable instance, not just its stories. No manual reconstruction of settings or re-entering API keys.
+- **Full instance snapshot:** all libraries (including trash, IDs and relationships), stories/branches/swipes, selected variants, Chronicle/Genesis/Anima and their immutable evidence and references, memory settings, character/Assistant/persona/Facet definitions and portraits, media, lorebooks, presets, regex, modules, UI/appearance, browser-local preferences, selected workspace/story, and all provider connections **including their actual API credentials**, selections and model parameters. Explicitly distinguish rebuildable caches from required data; report any unsupported or device-specific component.
+- **Credential portability is mandatory for full migration**, owner-approved for this private project. Pairing/initiating the full move is the single consent; do not require per-key confirmation or omit credentials silently. Transfer directly over a protected session or in a portable encrypted archive; do not put keys in Git, logs, plaintext manifests or unrelated network requests. Re-import into the target credential store, remapping any provider credential references without changing their intended connections.
+- Local Wi-Fi/hotspot as primary transport, versioned portable `.starlight` archive as offline fallback; Bluetooth/system sharing is optional if supported by the platform. No cloud account or relay required. Stream large archives, display progress, resume interrupted transfers, verify integrity before activation, and retain the source unchanged.
+- On a fresh target, activate the restored snapshot atomically; on a non-empty target offer safe replacement with rollback or conflict-aware merge (no silent overwrites). Reuse backup/restore and integrity verification where feasible.
+- Acceptance: Android/Termux to Android/Termux on two real devices, fresh installation, large library, interruption/retry, migration across supported schema versions, complete semantic equality including credentials and chosen models, and a successful first generation using the moved connection (real paid calls only with explicit approval). A user can open the same story and continue without recreating connections or memory.
+
 ### Permanent working rules
 
 - Prefer coherent batches and targeted regressions; do not weaken tests to obtain green CI.
