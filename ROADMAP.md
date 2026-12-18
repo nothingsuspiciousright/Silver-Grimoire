@@ -1,5 +1,41 @@
 # ✧ Starlight Constellations — Roadmap
 
+## ✧ Living Roadmap — 2026-12-18
+
+**Working branch:** `experiment/silly-streaming` (owner confirmed). Version in package.json: 0.5.0-dev.10. Keep main untouched. This section is the current navigation layer; historical plans below remain preserved. [Final Ascension](docs/FINAL-ASCENSION.md) remains the acceptance register, [HANDOFF](HANDOFF.md) the development journal, and [TODO](TODO.md) the detailed scope. No duplicate independent acceptance checklist.
+
+### Current checkpoint and evidence
+
+- Repository documentation records green baseline e967726 / CI 49153419974 (398 browser checks and 2 Custom Ascension scenarios); this is historical evidence, not verification of the current head.
+- FA01 and automated FA02 are documented as closed; FA03–FA07 remain open in the acceptance register. Provider-cache stability is explicitly deferred. Real provider parity is not established by synthetic fixtures.
+- Owner's recent development reports include adaptive memory budget, evidence-audit recovery, selected-swipe source correctness and long-context benchmarks. Reconcile these reports against current branch code, commits and CI before marking any new item accepted.
+
+### Next work, in order
+
+| ID | Work | Acceptance / status |
+| --- | --- | --- |
+| LR01 | Reconcile current branch head, recent commits, CI and acceptance register | First action; identify latest verified baseline and actual remaining regressions. |
+| LR02 | Memory lifecycle and temporal continuity (FA03) | Verify Chronicle, Genesis, Anima, evidence audit, quarantine/recovery, changed swipes, hidden knowledge, historical vs current states, branch isolation and adaptive budget. No silent loss. |
+| LR03 | Long-context literary benchmark (FA04) | Continue 10k progression and 30k benchmark work; inspect continuity, recall and state changes, not just token growth. Target 100k context; reserve 8k for output where configured. Real paid tests only with explicit approval and available provider. |
+| LR04 | Provider and recap reliability | Investigate preset/provider-specific missing recaps and incomplete responses using sanitized exact payloads and finish/usage diagnostics. Distinguish provider behavior from compiler bugs. Cache stability remains deferred. |
+| LR05 | Android and UI regression (FA05) | Preserve compact silver UI, daily controls, hidden advanced settings, and real-device responsiveness. Collect reproducible defects; no unnecessary redesign. |
+| LR06 | STscript and compatibility (FA06) | Audit approved scope, classify supported/deferred behavior; pinned fixtures for Semi-strict, macros, regex including U+2800, tokenizer and transport. No blanket parity claim. |
+| LR07 | Release readiness (FA07) | Current green CI, backup/restore, updater rollback, documentation and compatibility matrix. No tag or main merge until gates are accepted. |
+
+### Permanent working rules
+
+- Prefer coherent batches and targeted regressions; do not weaken tests to obtain green CI.
+- Preserve original stories, variants, evidence and hidden-knowledge boundaries. Never silently truncate mandatory memory.
+- Keep canon protection enabled; ordinary long-RP controls compact, advanced controls behind disclosure.
+- No new memory architecture or unrelated feature expansion during stabilization without owner approval.
+- No credentials, private stories or raw private prompts in Git. No automatic paid calls.
+- At the end of each coherent batch, update HANDOFF with branch, commit, changed files, tests actually run/results, open defects and exact next action. Update Final Ascension/TODO when evidence or acceptance changes; update this roadmap when priorities change.
+- On resuming a new chat: read this section, Final Ascension and latest HANDOFF; verify current branch head and CI; continue first unresolved item. Historical checkpoints must not override the owner-confirmed working branch.
+
+**Next action:** LR01. This documentation refresh does not run tests or establish current-head acceptance.
+
+---
+
 **Current checkpoint (2026-12-13):** [Final Ascension](docs/FINAL-ASCENSION.md) is the active acceptance queue. Earlier milestones and checklist entries below are historical; implemented features are not automatically accepted.
 
 > Every story is a star. Every world, a constellation.
