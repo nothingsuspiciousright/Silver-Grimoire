@@ -81,3 +81,19 @@ test('Generation options persist in the built-in preset rather than connection p
  await temp.fill('0');await expect.poll(async()=>(await read())?.temperature).toBe(0);await page.locator('#panel-close').click();await page.reload();await open();
  await expect(temp).toHaveValue('0');await expect(top).toHaveValue('0.95');await settings.locator('details > summary').click();await expect(settings.getByLabel(/Запрашивать logprobs/)).toBeChecked();
 });
+
+test('editing connection URL preserves saved API key, including a port change and confirmed new host',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions > [data-panel="providers"]').click();
+ await page.route('**/api/models/health',r=>r.fulfill({json:{status:'unsupported',rows:[],local:[]}}));
+ const address=page.getByLabel('API Base URL'),model=page.getByLabel('ID модели'),secret=page.getByLabel('API ключ',{exact:true});
+ await page.getByLabel('Название подключения').fill('Retained key fixture');await address.fill('https://proxy.example/v1');await secret.fill('synthetic-edit-fixture');await model.fill('fixture-model');await model.blur();
+ await expect(page.locator('.connection-save-status')).toContainText('сохранён');await expect(secret).toHaveValue('');await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).profiles[0]);const id=(await read()).id;
+ // Change only the path, then the port. Neither should require entering the key.
+ for(const value of ['https://proxy.example/v2','https://proxy.example:8443/v3']){await address.fill(value);await address.blur();await expect.poll(async()=>(await read()).endpoint).toBe(value);await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(secret).toHaveValue('')}
+ // A different host is not authorized until the user finishes editing and confirms.
+ const next='https://other.invalid/v1';await address.fill(next);await expect(page.locator('.credential-status')).toContainText('Прежний ключ сохранён');expect((await read()).endpoint).toBe('https://proxy.example:8443/v3');
+ page.once('dialog',d=>d.dismiss());await address.blur();await expect(page.locator('.connection-save-status')).toContainText('Прежний ключ сохранён');expect((await read()).endpoint).toBe('https://proxy.example:8443/v3');await page.getByRole('button',{name:'Оставить прежний ключ'}).click();await expect.poll(async()=>(await read()).endpoint).toBe(next);await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(secret).toHaveValue('');expect((await read()).id).toBe(id);expect(JSON.stringify(await read())).not.toContain('synthetic-edit-fixture');
+ const saved=await page.evaluate(async({id,endpoint})=>{const r=await fetch('/api/credentials',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op:'status',id,endpoint})});return r.json()},{id,endpoint:next});expect(saved.saved).toBe(true);
+ await page.reload();await page.locator('.header-actions > [data-panel="providers"]').click();await expect(address).toHaveValue(next);await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(secret).toHaveValue('');
+});

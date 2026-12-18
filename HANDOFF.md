@@ -1,5 +1,10 @@
 # ✧ Handoff — current development checkpoint
 
+## Connection key retention — 2026-12-18
+
+- Owner requested retaining an API key when editing the connection address. The profile keeps its existing encrypted key; paths share the same origin, a port change on the same host/protocol reuses the key when the address edit finishes, and a new unbound host requires one confirmation (or explicit «Оставить прежний ключ»). Existing destination bindings and previous origin bindings are retained. No plaintext key is returned or put in browser storage. Unconfirmed/partially typed endpoints cannot receive the saved key.
+- Files: `lib/credentials.js`, `server.js`, `public/connections.js`, `test/credentials.test.js`, `browser/model-catalog.spec.mjs`. 45/45 locally available server tests passed, plus direct real HTTP route check for consent and old/new key bindings. Syntax checked. Browser regression added; not run because local Chromium was unavailable. No external provider call.
+
 ## ✧ Starbridge — first functional increment (2026-12-18)
 
 - Owner explicitly requested implementation now. Working branch `experiment/silly-streaming`; main untouched. Full-instance transfer includes the actual encrypted credential vault and device key within an authenticated encrypted archive, preserving API key bindings and recovery password without individual prompts.

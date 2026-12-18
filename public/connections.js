@@ -7,6 +7,7 @@ import {geminiSafetySettings,geminiSafetyThresholds,geminiSafetyPolicy} from './
 const KEY='starlight-connections-v1';
 async function credential(op,id,endpoint,key,extra={}){const r=await fetch('/api/credentials',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op,id,endpoint,key,...extra})});const v=await r.json();if(!r.ok)throw Error(v.error||'Ошибка хранилища ключей');return v}
 function sameOrigin(a,b){try{return new URL(a).origin===new URL(b).origin}catch{return false}}
+function sameHost(a,b){try{const x=new URL(a),y=new URL(b);return x.hostname===y.hostname&&x.protocol===y.protocol}catch{return false}}
 function read(){try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');return {profiles:Array.isArray(v.profiles)?v.profiles.filter(p=>p&&typeof p.id==='string'&&typeof p.endpoint==='string'&&typeof p.model==='string').slice(0,30):[],geminiSafety:geminiSafetyPolicy(v.geminiSafety),showReasoning:v.showReasoning!==false,consoleTrace:v.consoleTrace===true,selected:v.selected??null,lastEdited:v.lastEdited??null,stories:v.stories&&typeof v.stories==='object'?v.stories:{}}}catch{return {profiles:[],geminiSafety:geminiSafetyPolicy(),showReasoning:true,consoleTrace:false,selected:null,lastEdited:null,stories:{}}}}
 let state=read();
 function applyReasoningDisplay(){if(typeof document!=='undefined')document.documentElement.dataset.reasoningDisplay=state.showReasoning===false?'off':'on'}
@@ -62,9 +63,9 @@ export function mountConnections(parent,story){
   pick.onchange=async()=>{const id=pick.value;pick.disabled=true;global.disabled=true;try{await flushIdentityEdits();if(id)persist({...state,selected:id,lastEdited:id});render(id)}catch(e){pick.value=profile.id??'';say(e.message)}finally{pick.disabled=false;global.disabled=false}};
   let profile=state.profiles.find(p=>p.id===pick.value)??blank();const draftId=profile.id??crypto.randomUUID(),card=el('div','panel-card');body.append(card);
   const name=field(card,'Название подключения',profile.name),endpoint=field(card,'API Base URL',profile.endpoint),key=field(card,'API ключ','','password');
-  const keyStatus=el('p','panel-note credential-status');key.parentElement.after(keyStatus);let stored=false,keyTicket=0,poolBusy=false,poolData={entries:[],attachedId:null,passwordConfigured:false};
+  const keyStatus=el('p','panel-note credential-status');key.parentElement.after(keyStatus);let stored=false,storedAddress='',retained=false,endpointEditing=false,approvedOrigin='',declinedOrigin='',keyTicket=0,poolBusy=false,poolData={entries:[],attachedId:null,passwordConfigured:false};
   const vault=el('details','connection-help panel-card');vault.append(el('summary','','✧ Пул API-ключей'));keyStatus.after(vault);
-  vault.append(el('p','panel-note','Ключи сохраняются независимо от профиля и библиотеки. Привязка разрешена только к исходному серверу.'));
+  vault.append(el('p','panel-note','Ключи сохраняются независимо от профиля и библиотеки. При редактировании адреса ключ профиля сохраняется. На новом сервере его можно использовать после подтверждения.'));
   const pool=select(vault,'Сохранённый ключ',[['','Выбрать ключ']],'');
   const keyName=field(vault,'Название ключа',''),vaultStatus=el('p','panel-note');
   const password=field(vault,'Пароль раскрытия','','password');password.autocomplete='new-password';
@@ -79,15 +80,31 @@ export function mountConnections(parent,story){
    pool.value=poolData.entries.some(e=>e.id===prior)?prior:poolData.attachedId??'';
    setup.hidden=poolData.passwordConfigured;
   }
-  async function checkKey(){
-   const ticket=++keyTicket,address=endpoint.value.trim();stored=false;key.placeholder='Проверка…';keyStatus.textContent='Проверяю хранилище ключей…';
+  const reuseKey=button('Оставить прежний ключ',()=>{
+   try{approvedOrigin=new URL(endpoint.value.trim()).origin;declinedOrigin='';endpointEditing=false;changed(true)}catch{keyStatus.textContent='Укажи корректный адрес'}
+  });reuseKey.hidden=true;keyStatus.after(reuseKey);
+  function keyHint(text){key.placeholder='•••••••• · сохранён';keyStatus.textContent=text}
+  async function checkKey(health=true){
+   const ticket=++keyTicket,address=endpoint.value.trim(),previous=profile.endpoint;
+   if(!sameOrigin(storedAddress,address)){retained=retained||stored;stored=false}
+   reuseKey.hidden=true;
+   if(retained||stored)keyHint('Сохранённый ключ остаётся в профиле.');else{key.placeholder='Проверка…';keyStatus.textContent='Проверяю хранилище ключей…'}
    try{
-    const v=await credential('list',draftId,address||undefined);
+    if(!address||!sameOrigin(address,address)){
+     if(!address){const v=await credential('list',draftId,undefined);if(ticket!==keyTicket||!key.isConnected||endpoint.value.trim()!==address)return;poolData=v;paintPool()}
+     key.placeholder=retained||stored?'•••••••• · сохранён':'Введи API-ключ';keyStatus.textContent=retained||stored?'Сохранённый ключ не изменён. Закончи редактирование адреса.':'Укажи корректный адрес';return
+    }
+    const v=await credential('list',draftId,address);
     if(ticket!==keyTicket||!key.isConnected||endpoint.value.trim()!==address)return;
-    poolData=v;stored=!!v.attachedId;paintPool();key.placeholder=stored?'•••••••• · сохранён':'Введи API-ключ';
-    keyStatus.textContent=key.value?'Новый ключ ещё не сохранён'+(stored?' · предыдущий ключ сохранён':''):stored?'Ключ сохранён в зашифрованном пуле. Пустое поле оставляет его без изменений.':'Ключ не сохранён';
-    void refreshHealth();
-   }catch(e){if(ticket===keyTicket&&key.isConnected){key.placeholder='Введи API-ключ';keyStatus.textContent='Не удалось проверить ключ: '+e.message}}
+    let previousSaved=false;
+    if(!v.attachedId&&profile.id&&previous&&!sameOrigin(previous,address))previousSaved=(await credential('status',draftId,previous)).saved===true;
+    if(ticket!==keyTicket||!key.isConnected||endpoint.value.trim()!==address)return;
+    poolData=v;stored=!!v.attachedId;storedAddress=stored?address:'';retained=stored||previousSaved;paintPool();
+    key.placeholder=retained?'•••••••• · сохранён':'Введи API-ключ';
+    keyStatus.textContent=key.value?'Новый ключ ещё не сохранён'+(retained?' · предыдущий ключ сохранён':''):stored?'Ключ сохранён в зашифрованном пуле. Пустое поле оставляет его без изменений.':previousSaved?'Прежний ключ сохранён. Он не сбрасывается при изменении адреса.':'Ключ не сохранён';
+    reuseKey.hidden=!(previousSaved&&!stored&&!key.value);
+    if(health&&!endpointEditing)void refreshHealth();
+   }catch(e){if(ticket===keyTicket&&key.isConnected){key.placeholder=retained||stored?'•••••••• · сохранён':'Введи API-ключ';keyStatus.textContent=retained||stored?'Сохранённый ключ не изменён. '+e.message:'Не удалось проверить ключ: '+e.message}}
   }
   async function saveEnteredKey(){
    const secret=key.value,address=endpoint.value.trim();if(!secret)throw Error('Введи API-ключ');
@@ -129,13 +146,24 @@ export function mountConnections(parent,story){
   }
   const autosave=createIdentityAutosave({snapshot:snapshotProfile,delay:650,onState:(phase,error)=>{const message=phase==='pending'?'✧ Есть изменения':phase==='saving'?'✧ Сохраняется…':phase==='saved'?'Профиль сохранён и активен.':'⚠ Не сохранено: '+error.message;saveStatus.textContent=message;say(message)},write:async({v,keyRevision:revision})=>{
     const secret=revision===keyRevision&&sameOrigin(v.endpoint,endpoint.value)?key.value:'',old=state.profiles.find(p=>p.id===v.id);
+    const moved=!!old&&!sameOrigin(old.endpoint,v.endpoint),targetOrigin=new URL(v.endpoint).origin;
+    // Do not authorize an incomplete URL while the user is still typing.
+    if(moved&&endpointEditing)throw Error('Закончи редактирование адреса. Ключ сохранён.');
     if(secret)await credential('set',v.id,v.endpoint,secret,{name:keyName.value||v.name});
-    if(!v.keyless&&!(await credential('status',v.id,v.endpoint)).saved)throw Error('Ключ не сохранён для этого сервера. Введи его или выбери из пула.');
+    if(!v.keyless&&!(await credential('status',v.id,v.endpoint)).saved){
+     if(!moved||!(await credential('status',v.id,old.endpoint)).saved)throw Error('Ключ не сохранён для этого сервера. Введи его или выбери из пула.');
+     if(!sameOrigin(v.endpoint,endpoint.value)||endpointEditing)throw Error('Адрес изменился. Прежний ключ сохранён.');
+     if(!sameHost(old.endpoint,v.endpoint)&&approvedOrigin!==targetOrigin){
+      if(declinedOrigin===targetOrigin||!confirm('Использовать сохранённый API-ключ для нового сервера '+targetOrigin+'? Прежняя привязка сохранится.')){declinedOrigin=targetOrigin;reuseKey.hidden=false;throw Error('Прежний ключ сохранён. Подтверди его использование для нового адреса или введи другой ключ.');}
+      approvedOrigin=targetOrigin;
+     }
+     await credential('rebind',v.id,v.endpoint,undefined,{fromEndpoint:old.endpoint,consent:true});
+    }
     const profiles=[...state.profiles],existing=profiles.findIndex(p=>p.id===v.id);if(existing<0)profiles.push(v);else profiles[existing]=v;
     persist({...state,profiles,selected:v.id,lastEdited:v.id});
-    profile=v;if(secret&&key.value===secret)key.value='';
+    profile=v;approvedOrigin='';declinedOrigin='';if(secret&&key.value===secret)key.value='';
     for(const dropdown of [global,pick]){let option=[...dropdown.options].find(o=>o.value===v.id);if(!option){option=el('option','',v.name);option.value=v.id;dropdown.append(option)}option.textContent=v.name;dropdown.value=v.id}
-    updateActive();if(secret||!old||!sameOrigin(old.endpoint,v.endpoint))await checkKey();
+    updateActive();if(secret||!old||old.endpoint!==v.endpoint)await checkKey();
   }});
   function changed(immediate=false){
    if(!name.value.trim()||!endpoint.value.trim()||!model.value.trim()||(!profile.id&&!key.value&&!stored&&!keyless.checked)){saveStatus.textContent='Заполни название, адрес, модель и ключ (или режим без ключа).';return}
@@ -158,7 +186,7 @@ export function mountConnections(parent,story){
    return {remote,local,state};
   }
   async function refreshHealth(force=false){
-   if(!root.isConnected||!endpoint.value||(!stored&&!key.value&&!keyless.checked))return;
+   if(!root.isConnected||endpointEditing||!endpoint.value||(!stored&&!key.value&&!keyless.checked))return;
    const scope=catalogScope(endpoint.value,discovery.value),ticket=++healthTicket;if(!scope)return;const inputKey=key.value;pulse.disabled=true;
    try{const r=await fetch('/api/models/health',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:inputKey,profileId:stored?draftId:undefined,keyless:keyless.checked,force:force===true})});const v=await r.json();if(ticket!==healthTicket||scope!==catalogScope(endpoint.value,discovery.value)||inputKey!==key.value||!picker.isConnected)return;health=r.ok?v:{status:'unavailable',rows:[],local:[]};paint()}catch{if(ticket===healthTicket&&picker.isConnected){health={status:'unavailable',rows:[],local:[]};paint()}}finally{if(ticket===healthTicket)pulse.disabled=false}
   }
@@ -177,7 +205,8 @@ export function mountConnections(parent,story){
     badge.textContent=(selection?'Выбрано: '+selection.name+' · '+selection.label:'Ручной ID')+' · '+routeProtocol(selection)+(url?' · '+url:'')+(protocol==='gemini'?' · метод генерации определяется пресетом':'');
    }
   function invalidate(){health=null;healthTicket++;pulse.disabled=false;selection=null;group='all';limit=60;showSelection();paint()}
-  endpoint.addEventListener('input',()=>{invalidate();checkKey()});discovery.onchange=invalidate;
+  endpoint.addEventListener('input',()=>{endpointEditing=true;approvedOrigin='';declinedOrigin='';invalidate();void checkKey(false)});
+  endpoint.addEventListener('blur',()=>{if(endpointEditing){endpointEditing=false;changed(true)}});discovery.onchange=invalidate;
   search.oninput=()=>{limit=60;list.scrollTop=0;paint()};key.addEventListener('input',()=>{health=null;healthTicket++;pulse.disabled=false;paint()});
   function paint(){
    const data=entry(),models=Array.isArray(data.models)?data.models:[],pins=Array.isArray(data.pins)?data.pins:[],pinSet=new Set(pins);

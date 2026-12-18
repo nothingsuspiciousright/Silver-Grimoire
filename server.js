@@ -351,6 +351,7 @@ const server=createServer(async(req,res)=>{
       if(b.op==='set')json(res,200,await credentials.set(b.id,b.endpoint,b.key,b.name))
       else if(b.op==='list')json(res,200,await credentials.list(b.id,b.endpoint))
       else if(b.op==='attach')json(res,200,await credentials.attach(b.id,b.endpoint,b.entryId))
+      else if(b.op==='rebind')json(res,200,await credentials.rebind(b.id,b.fromEndpoint,b.endpoint,b.consent))
       else if(b.op==='rename')json(res,200,await credentials.renameKey(b.entryId,b.name))
       else if(b.op==='setup-password')json(res,200,await credentials.setupPassword(b.password))
       else if(b.op==='reveal')json(res,200,await credentials.reveal(b.entryId,b.password))

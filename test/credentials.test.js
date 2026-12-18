@@ -32,3 +32,17 @@ test('legacy key migrates from an alternate library without losing its profile b
  const next=createCredentials(root);assert.equal((await next.resolve({profileId:id,endpoint:url,key:''})).key,'legacy-fixture-secret');
  assert(!(await readFile(join(root,'credentials','vault-v1.json'),'utf8')).includes('legacy-fixture-secret'));
 });
+
+test('an edited address retains the profile key on path and port changes, and can explicitly rebind to a new host',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-rebind-'));t.after(()=>rm(root,{recursive:true,force:true}));const id=randomUUID(),other=randomUUID(),from='https://proxy.example/v1',port='https://proxy.example:8443/v2',host='https://other.invalid/v1',secret='fixture-retained-secret';
+ const c=createCredentials(root);await c.set(id,from,secret,'Personal');
+ assert.equal((await c.resolve({profileId:id,endpoint:'https://proxy.example/v2'})).key,secret);
+ assert.deepEqual(await c.status(id,port),{saved:false});await assert.rejects(c.resolve({profileId:id,endpoint:port}),/not saved/);
+ await assert.rejects(c.rebind(id,from,port,false),e=>e.status===403);await assert.rejects(c.rebind(other,from,port,true),e=>e.status===404);
+ assert.deepEqual(await c.rebind(id,from,port,true),{saved:true});assert.deepEqual(await c.rebind(id,port,host,true),{saved:true});
+ const restarted=createCredentials(root);for(const endpoint of [from,port,host])assert.equal((await restarted.resolve({profileId:id,endpoint,key:''})).key,secret);
+ assert.equal((await restarted.list(id,host)).entries.length,3);assert.equal((await restarted.list(id,host)).entries.every(x=>x.name==='Personal'),true);
+ assert(!JSON.stringify(await restarted.list(id,host)).includes(secret));assert(!(await readFile(join(root,'credentials','vault-v1.json'),'utf8')).includes(secret));
+ await restarted.rebind(id,from,host,true);assert.equal((await restarted.list(id,host)).entries.length,3);
+ await restarted.set(id,host,'different-fixture-key');assert.deepEqual(await restarted.rebind(id,from,host,true),{saved:true,reusedExisting:true});assert.equal((await restarted.resolve({profileId:id,endpoint:host})).key,'different-fixture-key');assert.equal((await restarted.resolve({profileId:id,endpoint:from})).key,secret);
+});
