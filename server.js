@@ -701,6 +701,17 @@ const server=createServer(async(req,res)=>{
         let size=0;for await(const chunk of req){size+=chunk.length;if(size>1024)throw new LibraryError('Request too large',413)}
         json(res,200,await narrative.materialize(id));return;
        }
+       if(req.method==='POST'&&valid&&p.length===5&&p[4]==='discard-empty'){
+        if(req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
+        let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+        let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+        if(!Number.isSafeInteger(body?.revision)||body.revision<0)throw new LibraryError('Invalid revision');
+        const value=await drafts.discardEmpty(id,()=>narrative.discardUnstarted(id,body.revision,async()=>{
+         if(recoveryVault.hasActiveStory(id))return false;
+         const recovery=await recoveryVault.list(id);return !recovery.warnings&&!recovery.entries.length&&!recoveryVault.hasActiveStory(id);
+        }));
+        json(res,200,value);return;
+       }
        if(req.method==='GET'&&valid&&p.length===4){json(res,200,await narrative.snapshot(id));return}
        if(valid&&p.length===5&&p[4]==='draft'){
         if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
@@ -708,7 +719,7 @@ const server=createServer(async(req,res)=>{
         if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
         let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>2*1024*1024)throw new LibraryError('Draft too large',413);chunks.push(chunk)}
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
-        json(res,200,{draft:await drafts.write(id,body)});return;
+        json(res,200,{draft:await drafts.write(id,body,()=>narrative.assertDraftStory(id))});return;
        }
        if(req.method==='GET'&&valid&&p.length===5&&p[4]==='memory'){if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);const rev=url.searchParams.get('revision'),view=url.searchParams.get('view');if(rev!==null&&!/^\d{1,10}$/.test(rev)||view!==null&&view!=='review')throw new LibraryError('Invalid memory view request');const value=await narrative.memory(id,rev===null?undefined:Number(rev),{review:view==='review'});if(view==='review')value.autonomy={blockedExtractionKeys:await extractEvidence.blockedPlans(id,value.evidencePlans??[])};json(res,200,value);return;}
        if(req.method==='GET'&&valid&&p.length===5&&p[4]==='memory-page'){

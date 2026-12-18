@@ -17,7 +17,9 @@ import {observeStory,openPromptView,openMessageItemization,openMemoryDelivery} f
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
-async function api(path,body){const r=await fetch('/api/stories'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(body)});if(!r.ok){let msg='Ошибка '+r.status;try{msg=(await r.json()).error||msg}catch{}throw Error(msg)}if(path===''&&body!==undefined){try{const created=await r.clone().json();void revisionEvents.committed(null,created,{op:'create'})}catch{}}return r}
+const pendingDiscards=new Map();
+const waitForDiscards=()=>Promise.allSettled([...pendingDiscards.values()]);
+async function api(path,body){if(body===undefined&&(path===''||path.startsWith('/page?')))await waitForDiscards();const r=await fetch('/api/stories'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(body)});if(!r.ok){let msg='Ошибка '+r.status;try{msg=(await r.json()).error||msg}catch{}throw Error(msg)}if(path===''&&body!==undefined){try{const created=await r.clone().json();void revisionEvents.committed(null,created,{op:'create'})}catch{}}return r}
  // Use the session-pinned fetch rather than a browser download navigation.
  // The complete response must arrive successfully before a file is offered.
  export async function downloadLocalFile(path,name){
@@ -190,13 +192,14 @@ const draftScope=document.querySelector('meta[name="starlight-draft-scope"]')?.c
 const draftKey=id=>'starlight-draft:v2:'+draftScope+':'+id;
 const emptyDraft=()=>({text:'',role:'user',updatedAt:0});
 let draftState=emptyDraft();
-const pendingDrafts=new Map();
+const pendingDrafts=new Map(),draftTransfers=new Map();
 function localDraft(id){try{const v=JSON.parse(localStorage.getItem(draftKey(id))||'null');return v&&typeof v.text==='string'&&Number.isSafeInteger(v.updatedAt)?v:null}catch{return null}}
 function rememberDraft(id,v){try{localStorage.setItem(draftKey(id),JSON.stringify(v));return true}catch{return false}}
 function flushDraft(id){
  const p=pendingDrafts.get(id);if(!p)return;clearTimeout(p.timer);pendingDrafts.delete(id);
  const body=JSON.stringify(p.record);
- fetch('/api/stories/'+id+'/draft',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body,keepalive:new TextEncoder().encode(body).length<=48000}).then(r=>{if(!r.ok)throw Error('Draft write failed');if(active?.id===id&&!p.local)draft.title='Черновик сохранён на устройстве'}).catch(()=>{if(active?.id===id&&!p.local)draft.title='Не удалось сохранить черновик. Скопируй текст перед закрытием.'});
+ const transfer=fetch('/api/stories/'+id+'/draft',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body,keepalive:new TextEncoder().encode(body).length<=48000}).then(r=>{if(!r.ok)throw Error('Draft write failed');if(active?.id===id&&!p.local)draft.title='Черновик сохранён на устройстве';return true}).catch(()=>{if(active?.id===id&&!p.local)draft.title='Не удалось сохранить черновик. Скопируй текст перед закрытием.';return false});
+ draftTransfers.set(id,transfer);void transfer.finally(()=>{if(draftTransfers.get(id)===transfer)draftTransfers.delete(id)});return transfer;
 }
 function queueDraft(id,record,local){const old=pendingDrafts.get(id);if(old)clearTimeout(old.timer);pendingDrafts.set(id,{record,local,timer:setTimeout(()=>flushDraft(id),250)})}
 function saveDraft(flush=false){
@@ -212,6 +215,25 @@ async function readDraft(id){
  if(local&&(!remote||local.updatedAt>remote.updatedAt)){queueDraft(id,local,rememberDraft(id,local));return local}
  if(remote){rememberDraft(id,remote);return remote}
  return emptyDraft();
+}
+// Called only after leaving an active chat (or failing to open a just-created one).
+// The server independently checks the exact revision, durable draft and recovery.
+function discardOnExit(story,{unopened=false,closing=false}={}){
+ if(!story?.unstarted||story.revision!==0||pendingDiscards.has(story.id))return;
+ const id=story.id,isCurrent=active?.id===id;
+ if(isCurrent&&(draft.value.trim()||generation||failedVault))return;
+ if(!isCurrent&&!unopened)return;
+ if(localDraft(id)?.text.trim())return;
+ const transfer=draftTransfers.get(id);
+ if(closing&&transfer)return; // do not race pending writes during document unload
+ const send=async()=>{
+  if(!closing&&active?.id===id)return;
+  if(localDraft(id)?.text.trim())return;
+  const r=await fetch('/api/stories/'+id+'/discard-empty',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({revision:story.revision}),keepalive:true});
+  if(r.ok&&(await r.json()).discarded&&!localDraft(id)?.text.trim()){try{localStorage.removeItem(draftKey(id));localStorage.removeItem('starlight-draft:'+id)}catch{}}
+ };
+ const task=(transfer?transfer.then(ok=>{if(ok)return send()}):Promise.resolve().then(send)).catch(()=>{});
+ pendingDiscards.set(id,task);void task.finally(()=>{if(pendingDiscards.get(id)===task)pendingDiscards.delete(id)});
 }
 let marks=new Map(),marksSerial=0;
 function marksFor(row){return marks.get(active?.rowIds[row.id])??[]}
@@ -265,12 +287,12 @@ $('narrative-export').addEventListener('click',async e=>{
  catch(error){if(active?.id===story.id)$('composer-status').textContent='Экспорт: '+error.message}
  finally{exportingChat=false;link.removeAttribute('aria-busy')}
 });
-function clear(){const previous=active?.id;failedVault=null;++vaultEpoch;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true;quickReplyMenu.close();generation?.controller.abort();saveDraft(true);active=null;activePersona=null;marks=new Map();marksSerial++;serial++;draftState=emptyDraft();draft.value='';draft.title='';sync();if(previous)void eventSource.emit(event_types.CHAT_CHANGED,null)}
+function clear(){const previous=active?.id;saveDraft(true);discardOnExit(active);failedVault=null;++vaultEpoch;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true;quickReplyMenu.close();generation?.controller.abort();active=null;activePersona=null;marks=new Map();marksSerial++;serial++;draftState=emptyDraft();draft.value='';draft.title='';sync();if(previous)void eventSource.emit(event_types.CHAT_CHANGED,null)}
 document.addEventListener('starlight:opening',()=>{if(!opening)clear()});
 document.addEventListener('starlight:closed',clear);
 document.addEventListener('starlight:connections',sync);
 document.addEventListener('starlight:quick-replies-preference',sync);
-draft.addEventListener('input',()=>saveDraft());$('narrative-role').onchange=()=>saveDraft();window.addEventListener('pagehide',()=>{saveDraft(true);for(const id of pendingDrafts.keys())flushDraft(id)});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveDraft(true)});
+draft.addEventListener('input',()=>saveDraft());$('narrative-role').onchange=()=>saveDraft();window.addEventListener('pagehide',event=>{saveDraft(true);for(const id of pendingDrafts.keys())flushDraft(id);if(!event.persisted)discardOnExit(active,{closing:true})});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveDraft(true)});
 export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,revealNonstream=false}={}){
  if(active?.id!==id&&hasPendingIdentityEdits())await flushIdentityEdits();
  if(generation&&active?.id!==id){generation.controller.abort();discardLive(false)}
@@ -282,7 +304,7 @@ export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,re
  const [blob,identities]=await Promise.all([(await api('/'+id+'/jsonl?revision='+v.revision)).blob(),Promise.all([['assistant',v.assistant?'assistant':links.character],['user',links.persona]].filter(([,id])=>id).map(async([role,id])=>{try{const res=await fetch('/api/identity/'+id);if(!res.ok)return [];const data=await res.json();return [role,{portrait:role==='user'?facetPortrait(data,links.facet):data.portrait,name:(role==='user'?data.facets?.find(f=>f.id===links.facet)?.name:null)||data.name}]}catch{return []}})).then(entries=>Object.fromEntries(entries.filter(x=>x.length===2)))]);
  if(ticket!==serial||!guard())return false;
  const portraits=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.portrait])),names=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.name]));
- if(active?.id!==id){saveDraft(true);const saved=await readDraft(id);if(ticket!==serial||!guard())return false;saveDraft(true);draftState=saved;draft.value=saved.text;$('narrative-role').value=saved.role==='assistant'?'assistant':'user';draft.title=''}
+ if(active?.id!==id){saveDraft(true);const saved=await readDraft(id);if(ticket!==serial||!guard())return false;saveDraft(true);discardOnExit(active);draftState=saved;draft.value=saved.text;$('narrative-role').value=saved.role==='assistant'?'assistant':'user';draft.title=''}
  if(active?.id!==id){marks=new Map();marksSerial++;failedVault=null;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true}
  const previousStory=active?.id;active=v;activePersona=identities.user??null;if(!v.assistant&&links.persona&&identities.user&&lastPersona()===null)rememberLastPersona(links);opening=true;try{openHistory(new File([blob],v.title,{type:'application/json'}),{id,anchor,action,editTicket,marksFor,portraits,names,swipeState,preset:v.spectrum?.preset??null,character:links.character??null,assistant:v.assistant===true,revealNonstream})}finally{opening=false}sync();refreshMarks(id);void refreshVaultNotice();if(previousStory!==id)void eventSource.emit(event_types.CHAT_CHANGED,id);if(newStory&&!v.assistant)document.dispatchEvent(new CustomEvent('starlight:new-story',{detail:{id,title:v.title}}));return true;
 }
@@ -600,7 +622,7 @@ export function mountStories(parent,close,{query='',sort='recent'}={}){
 }
 sync();
 
-export async function createCharacterStory(character,title,text,guard=()=>true){const v=await(await api('',{title,text,empty:!text.trim(),role:'assistant',name:character.name,binding:{character:character.id,...await newStoryPersona()}})).json();if(guard()&&await openStory(v.id,0,guard,{newStory:true}))return v;return null}
+export async function createCharacterStory(character,title,text,guard=()=>true){const v=await(await api('',{title,text,empty:!text.trim(),role:'assistant',name:character.name,binding:{character:character.id,...await newStoryPersona()}})).json();let opened=false;try{opened=guard()&&await openStory(v.id,0,guard,{newStory:true});return opened?v:null}finally{if(!opened)discardOnExit(v,{unopened:true})}}
 // Shared fresh-chat action. Never copy messages or mutate the source story.
 export const ASSISTANT_SCOPE='assistant';
 export async function createEmptyCharacterStory(characterId,guard=()=>true){
@@ -619,7 +641,7 @@ export async function createEmptyCharacterStory(characterId,guard=()=>true){
 }
 
 export async function createAssistantStory(title,guard=()=>true){
- const v=await(await api('',{title,assistant:true})).json();if(guard()&&await openStory(v.id,0,guard))return v;return null;
+ const v=await(await api('',{title,assistant:true})).json();let opened=false;try{opened=guard()&&await openStory(v.id,0,guard);return opened?v:null}finally{if(!opened)discardOnExit(v,{unopened:true})}
 }
 export async function characterStoriesPage(characterId,offset=0,limit=24,preview=false,options={}){return (await api('/page?'+new URLSearchParams({...(characterId===ASSISTANT_SCOPE?{kind:'assistant'}:{character:characterId,kind:'rp'}),offset:String(offset),limit:String(limit),...(preview?{preview:'1'}:{}),...(options.trash?{trash:'1'}:{}),...(options.favorites?{favorites:'1'}:{}),...(options.query?{query:options.query}:{}),...(options.sort?{sort:options.sort}:{})}))).json()}
 const chatIcons={import:'M10 13V2.5M6 6.5l4-4 4 4M3 12v5.5h14V12',new:'M3 3h14v10H8l-5 4V3z M10 5.5v5m-2.5-2.5h5',search:'M14 14l4 4M15 9a6 6 0 1 1-12 0 6 6 0 0 1 12 0',clear:'M5 5l10 10M15 5 5 15',bookmark:'M5 2.5h10v17l-5-3.5-5 3.5z M10 5.5l1.1 2.4 2.6 1-2.6 1.1-1.1 2.6-1.1-2.6-2.6-1.1 2.6-1z',rename:'M4 14.5 3 18l3.5-1L16 7.5 12.5 4z M11 5.5 14.5 9 M13 3.5l1-1 3.5 3.5-1 1',jsonl:'M3 2.5h8l4 4v6 M11 2.5v4h4 M3 2.5v15h7 M11 13h7m-3-3 3 3-3 3',txt:'M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 10h6M7 13h6M7 15.5h4',trash:'M3.5 5h13M7 5V2.5h6V5M5 5l1 12.5h8L15 5M8 8v6m4-6v6',restore:'M4 8a7 7 0 1 1 1 8 M4 3v5h5',messages:'M3 3h14v10H9l-4 4v-4H3z M6 8h.1m4 0h.1m4 0h.1'};
@@ -694,6 +716,7 @@ export function mountCharacterChats(parent,characterId,close){
   clearTimeout(searchTimer);const query=search.value.trim(),order=sort.value,ticket=++sequence;status.textContent='Загрузка…';list.inert=nav.inert=true;
   try{
    let data;
+   await waitForDiscards();if(!guard()||ticket!==sequence)return;
    if(query){
     searchController?.abort();const c=new AbortController();searchController=c;
     const key=JSON.stringify([query,trash,order]);if(searchSession?.key!==key)searchSession={key,stories:[],next:null,complete:false,errors:0};

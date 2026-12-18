@@ -332,3 +332,21 @@ test('character chat sort controls preserve order during search and remember cho
  await page.evaluate(async id=>{const {mountCharacterChats}=await import('/narrative.js');const host=document.querySelector('#test-chat-sort');host.replaceChildren();mountCharacterChats(host,id,()=>host.remove())},card.id);
  await expect(sort).toHaveValue('messages');await expect(rows).toHaveText(titles);
 });
+
+test('leaving an untouched new chat cleans it up, while an unsent draft stays',async({page})=>{
+ await page.goto('/');const name='Abandoned '+randomUUID(),headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const card=await (await page.request.post('/api/identity',{headers,data:{kind:'character',payload:{name}}})).json();
+ const create=()=>page.evaluate(async character=>{const {createCharacterStory}=await import('/narrative.js');return await createCharacterStory(character,character.name+' · история','')},{id:card.id,name});
+ const first=await create();expect(first.unstarted).toBe(true);
+ const second=await create();expect(second.id).not.toBe(first.id);
+ await expect.poll(async()=>(await page.request.get('/api/stories/'+first.id)).status()).toBe(404);
+ await page.locator('#narrative-draft').fill('Keep this unsent draft');
+ await page.evaluate(async()=>{const {closeHistory}=await import('/reader.js');closeHistory()});
+ await expect.poll(async()=>{const r=await page.request.get('/api/stories/'+second.id+'/draft',{headers:{'X-Starlight-Import':'1'}});return (await r.json()).draft?.text}).toBe('Keep this unsent draft');
+ expect((await page.request.get('/api/stories/'+second.id)).status()).toBe(200);
+ const third=await create();await page.evaluate(async()=>{const {closeHistory}=await import('/reader.js');closeHistory()});
+ await expect.poll(async()=>(await page.request.get('/api/stories/'+third.id)).status()).toBe(404);
+ const assistant=await page.evaluate(async()=>{const {createAssistantStory}=await import('/narrative.js');return createAssistantStory('Assistant')});
+ await page.evaluate(async()=>{const {closeHistory}=await import('/reader.js');closeHistory()});
+ await expect.poll(async()=>(await page.request.get('/api/stories/'+assistant.id)).status()).toBe(404);
+});

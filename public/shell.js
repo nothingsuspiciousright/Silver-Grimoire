@@ -22,7 +22,7 @@ import {beginLoading,restorePanelPosition} from './loading.js';
 import {mountMigration} from './migration.js';
 import {mountUpdater,consumeUpdaterHandoff} from './updater.js';
 import {mountLinguisticInstall} from './linguistic-install.js';
-import {openStory,currentStory,readyChronicle,saveSpectrum,saveMemory,generateOpening,createCharacterStory,createEmptyCharacterStory,ASSISTANT_SCOPE,mountCharacterChats,mountSceneFinder,mountStoryLuminance,mountRecoveryVault} from './narrative.js';
+import {openStory,currentStory,readyChronicle,saveSpectrum,saveMemory,generateOpening,createCharacterStory,createEmptyCharacterStory,characterStoriesPage,ASSISTANT_SCOPE,mountCharacterChats,mountSceneFinder,mountStoryLuminance,mountRecoveryVault} from './narrative.js';
 import {mountConnections,selectedConnection} from './connections.js';
 import {normalizeTheme,themeDocument,glassPresets} from './theme-core.js';
 import {mountIdentity} from './identity.js';
@@ -297,7 +297,7 @@ const orbit=$('orbit-menu'),orbitToggle=$('orbit-toggle');function closeOrbit(){
  const choose=kind=>show('character',true,{characterId:character.id,action:kind});
  if(story){const star=button('✧',()=>{if(!selectedConnection(story.id)){show('providers');return}generateOpening()});star.className='opening-star';star.title='Сгенерировать первое сообщение';star.setAttribute('aria-label',star.title);actions.append(star)}
  const newChat=button('Начать новый чат',async()=>{newChat.disabled=true;try{if(story){await choose('new');return}await createCharacterStory(character,character.name+' · история','',()=>stage.isConnected)}catch(e){if(stage.isConnected)newChat.title=e.message;$('status').textContent=e.message}finally{newChat.disabled=false}});actions.append(newChat,button('Дефы персонажа',()=>choose(null)));
- fetch('/api/stories/page?'+new URLSearchParams({character:character.id,kind:'rp',limit:'2'})).then(r=>r.ok?r.json():{stories:[]}).then(v=>{if(stage.isConnected&&v.stories.some(s=>!s.assistant&&s.id!==story?.id&&s.identity?.character===character.id))actions.append(button('Выбрать старый',()=>choose('old')))}).catch(()=>{});
+ characterStoriesPage(character.id,0,2).then(v=>{if(stage.isConnected&&v.stories.some(s=>!s.assistant&&s.id!==story?.id&&s.identity?.character===character.id))actions.append(button('Выбрать старый',()=>choose('old')))}).catch(()=>{});
  }
  document.addEventListener('starlight:empty-story',()=>{const story=currentStory();if(story&&!story.messages&&story.identity?.character)emptyCharacter({id:story.identity.character,name:story.title},story)});
  document.addEventListener('starlight:closed',e=>{switchStory(null);if(e.detail?.character)emptyCharacter(e.detail.character);else showHome()});apply(false);applyWonders();applyAtmosphere();showHome(!consumeUpdaterHandoff(document.querySelector('meta[name="starlight-instance"]')?.content));
