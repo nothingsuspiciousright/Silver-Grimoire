@@ -139,17 +139,18 @@ export function mountIdentity(parent,mode,options={}){
    const characterImport=fileInput(createActions,'Импорт карточки JSON / PNG','.json,.png,application/json,image/png',guard(async([f])=>{if(f.size>12*1024*1024)throw Error('Файл слишком большой');if(f.name.toLowerCase().endsWith('.png')){const saved=await api('/png',f,true);await api('/'+saved.id,{revision:saved.revision,worldInfoIdentity:{filename:f.name,tagIds:null}})}else await api('',{kind:'character',payload:JSON.parse(await f.text())});await refresh()}));
    const importLabel=characterImport.parentElement;importLabel.firstChild.textContent='';characterImport.tabIndex=-1;characterImport.setAttribute('aria-hidden','true');const importButton=charIcon('Импорт карточки JSON / PNG',['M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4'],()=>characterImport.click());importButton.title='Импорт карточки JSON или PNG';importButton.setAttribute('aria-label','Импорт карточки JSON / PNG');importLabel.before(importButton);importLabel.classList.add('visually-file-only');
    if(!trash){
-    const archive=el('details','panel-card');archive.append(el('summary','','Импорт архива чатов (ZIP)'),el('p','panel-note','Существующие карточки не перезаписываются. Карточки без чатов пропускаются. Точные дубли историй пропускаются.'));
+    const archive=el('details','panel-card');archive.append(el('summary','','Импорт архива чатов (ZIP)'),el('p','panel-note','Существующие карточки не перезаписываются. Карточки без чатов пропускаются. Точные дубли и уже существующие названия чатов пропускаются.'));
     const progress=el('p','panel-note'),results=el('div','library-bar');archive.append(progress,results);
     fileInput(archive,'ZIP с папками чатов и карточками','.zip,application/zip',guard(async([f])=>{
      if(f.size>8*1024**3)throw Error('ZIP превышает 8 GiB');if(!confirm('Импортировать архив в текущую библиотеку? Оригинальный ZIP не изменится.'))return;
      results.replaceChildren();progress.textContent='Подготовка ZIP…';
      let pollBusy=false;const tick=async()=>{if(pollBusy)return;pollBusy=true;try{const r=await fetch('/api/identity/archive-status',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)return;const {progress:p}=await r.json();if(!p)return;progress.textContent=p.phase==='upload'?'Загрузка ZIP · '+Math.round(p.bytes/f.size*100)+'%':p.phase==='cards'?'Проверка карточек · '+p.done+' / '+p.total:'Импорт чатов · '+p.done+' / '+p.total+' · добавлено '+p.imported+' · дубли '+p.duplicates+' · ошибки '+p.errors}catch{}finally{pollBusy=false}};
      const timer=setInterval(tick,1000);let r;try{r=await api('/archive',f,true)}finally{clearInterval(timer)}
-     await refresh();tell('ZIP: '+r.imported+' чатов · '+r.duplicates+' дублей · '+r.errors.length+' ошибок. Новых карт: '+r.created+' · без карты: '+r.placeholders);
+     await refresh();tell('ZIP: '+r.imported+' чатов · '+r.duplicates+' дублей (по названию: '+r.duplicateTitles+') · '+r.errors.length+' ошибок. Новых карт: '+r.created+' · без карты: '+r.placeholders);
      const report=el('details','panel-card');report.open=true;report.append(el('summary','','Отчёт импорта'),el('p','panel-note','Существующие: '+r.existing+' · новые: '+r.created+' · пустые карточки: '+r.placeholders+' · карточки без импортированных чатов: '+r.ignoredCards));
      report.append(button('Скачать отчёт JSON',()=>download('starlight-zip-import',r)));
      for(const g of r.groups)report.append(el('p','panel-note',g.folder+' → '+g.name+' · '+g.count+' чатов'+(g.warning?' · '+g.warning:'')));
+     for(const t of r.skippedTitles)report.append(el('p','panel-note',t.path+' · совпало название чата'));
      for(const e of r.errors)report.append(el('p','panel-note',e.path+' · '+e.error));if(body.isConnected)body.prepend(report);
     }));
     createActions.after(archive);
