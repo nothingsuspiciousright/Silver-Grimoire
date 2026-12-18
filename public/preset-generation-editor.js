@@ -8,6 +8,7 @@ export function mountGenerationEditor(host,preset,profile,changed,{stored=null,s
  const field=(parent,key,label,type,opts)=>{const l=el('label',label),n=el(type==='select'?'select':type==='textarea'?'textarea':'input');l.className=type==='checkbox'?'setting-toggle':'library-field';n.setAttribute('aria-label',label);if(type==='select'){for(const [v,t] of opts){const o=el('option',t);o.value=v;n.append(o)}if(![...n.options].some(o=>o.value===String(current[key]??''))){const o=el('option',String(current[key])+' · сохранено');o.value=current[key];n.append(o)}}else if(type!=='textarea')n.type=type;
  if(type==='checkbox')n.checked=current[key];else n.value=key==='stopSequences'?current[key].join('\n'):current[key]??'';l.append(n);parent.append(l);fields[key]=n;return n};
  const num=(p,key,label,min,max,step)=>{const n=field(p,key,label,'number');n.min=min;n.max=max;n.step=step;n.placeholder=current.inheritPresetSettings&&protocol==='openai'&&preset?.[key]!==undefined?'Из ST: '+preset[key]:'По умолчанию';return n};
+ field(root,'stream','Потоковая генерация — получение ответа от модели частями','checkbox');
  const temp=num(root,'temperature','Temperature',0,2,.05),topP=num(root,'top_p','Top P',0,1,.05);
  if(official){temp.disabled=topP.disabled=true;const p=el('p','На официальном Gemini 4 эти параметры не отправляются.');p.className='panel-note';root.append(p)}
  const levels=profile?[...(reasoningOffMode(model,protocol,endpoint)?['off']:[]),...reasoningLevels(model,protocol)]:['low','medium','high','xhigh'];
