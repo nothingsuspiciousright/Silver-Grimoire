@@ -24,7 +24,8 @@ const recapReasons={
  'echo-limit':'Больше двух ECHO в ответе',
  'echo-duplicate':'Повтор ECHO',
  'echo-restricted':'Конфликт hidden и knows · только закрытый кандидат',
- 'psyche-plain':'Возможная пометка вне формата Psyche',
+ 'psyche-plain':'Psyche · не удалось однозначно разобрать пометку',
+ 'psyche-recovered':'Psyche · распознано в свободном тексте',
  'invalid-owner-or-audience':'Не указан владелец или круг осведомлённых',
  'malformed-lacuna-thread':'Ошибка идентификатора Lacuna',
  'malformed-psyche-arc':'Ошибка линии изменений Psyche',
@@ -305,6 +306,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      const positions=issue.positions.map(p=>'№'+p.message+(p.line?' (стр. '+p.line+')':'')).join(', ');
      note(diagnostics,(recapReasons[issue.code]??issue.code)+' · '+issue.count+' · '+positions+(issue.count>issue.positions.length?' …':''));
     }
+    if(v.issues.some(issue=>issue.code==='psyche-recovered'))note(diagnostics,'При применении нового тома Psyche сохранит такие наблюдения автоматически. Они не дают персонажам новых знаний. Ранее применённые тома не меняются.');
     if(!v.messages.length)return;
     if(s.mode!=='chronicle'||s.memoryPaused||s.evidenceConfig?.genesis===false){
      note(diagnostics,'Для восстановления включи Chronicle и Genesis.');return;
