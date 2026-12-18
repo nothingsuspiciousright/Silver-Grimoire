@@ -51,8 +51,33 @@ test('Contradictory audience stays restricted, with exact words and named audien
  const result=await memoryAction(s,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'public',reason:'Test'}]},refs,async()=>source);
  assert.equal(result.facts.length,0);assert.equal(result.evidenceQuarantine.length,1);
 });
+test('ECHO scan, recovery and Genesis agree on restored originals, privacy, protected tail and deduplication',async()=>{
+ const plain='Время пришло.';
+ for(const [original,quote] of [[line,plain],[plain,line]]){
+  const mes=turn(marker({quote}),original),rows=[row(mes),row('Next',2)],refs=rows.map(r=>r._memoryRef);
+  const read=async ref=>rows[refs.indexOf(ref)];
+  const v=await inspectRecaps(state(),rows,rows.length);
+  assert.equal(v.echoes,1);assert.equal(v.missing,1);
+  assert.deepEqual(v.issues.map(w=>w.code),['echo-spaces-restored','echo-restricted']);
+  assert.ok(!JSON.stringify(v).includes('Время'));
+  const protectedScan=await inspectRecaps({...state(),recent:2},rows,rows.length);
+  assert.equal(protectedScan.recent,1);assert.equal(protectedScan.missing,0);
+  const recovery={type:'evidence-recover-echoes',messages:v.messages};
+  const batch={type:'evidence-batch',origin:'model',kind:'genesis',from:1,to:1,items:[]};
+  const parallel={...collectEchoCandidates([{message:1,row:rows[0]}])[0],quote:plain,hidden:false,knows:[]};
+  for(const action of [recovery,batch,{...batch,items:[parallel]}]){
+   const s=await memoryAction(state(),action,refs,read);
+   assert.equal(s.facts.length,0);assert.equal(s.candidates.length,1);
+   const [c]=s.candidates;assert.equal(c.quote,original);assert.equal(c.hidden,true);
+   assert.deepEqual(c.knows,['Ada','Bea']);
+   assert.equal((await inspectRecaps(s,rows,rows.length)).known,1);
+   assert.equal((await memoryAction(s,recovery,refs,read)).candidates.length,1);
+   assert.equal(rows[0].mes,mes);
+  }
+ }
+});
 test('Diagnostics never expose text or alter archived Psyche validation',async()=>{
- const record=row(turn(['HIDDEN (known only to Ada): Secret','INTERIOR [PRIVATE | owner: Ada | known: Ada]: Lasting intent.', 'ECHO {bad}',marker({quote:'Время пришло.'}),marker({source:'previous_user'}),'~~~',marker(),'~~~'].join('\n')));
+ const record=row(turn(['HIDDEN (known only to Ada): Secret','INTERIOR [PRIVATE | owner: Ada | known: Ada]: Lasting intent.', 'ECHO {bad}',marker({quote:'Время пришло!'}),marker({source:'previous_user'}),'~~~',marker(),'~~~'].join('\n')));
  const old=readPsycheAnnotations(record,recapEnvelope(record.mes));assert.equal(old.warnings.length,0);
  const v=await inspectRecaps(state(),[record,row(turn()+' trailer',2),{...row(turn(),3),is_user:true},{...row(turn(),4),extra:{excludeFromContext:true}}],4);
  assert.equal(v.psyche,1);assert.equal(v.echoes,0);assert.equal(v.recaps,1);

@@ -40,8 +40,22 @@ test('Braille ECHO delimiter is accepted without relaxing the original quote che
  const q='Я⠀вернусь.';
  const r=row('<ru>'+q+'</ru><en>Recap.\n'+marker(q).replace('ECHO ','ECHO⠀')+'</en>');
  assert.equal(collectEchoCandidates([{message:1,row:r}])[0].quote,q);
- const bad=row('<ru>'+q+'</ru><en>'+marker('Я вернусь.').replace('ECHO ','ECHO⠀')+'</en>');
+ const bad=row('<ru>'+q+'</ru><en>'+marker('Я вернусь!').replace('ECHO ','ECHO⠀')+'</en>');
  assert.deepEqual(collectEchoCandidates([{message:1,row:bad}]),[]);
+});
+
+test('ECHO repairs only a unique display-space mismatch in original prose and keeps verification literal',()=>{
+ const q='Я⠀вернусь к⠀морю.',plain='Я вернусь к морю.';
+ const scan=(body,quote=plain)=>collectEchoCandidates([{message:1,row:row('<ru>'+body+'</ru><en>'+marker(quote)+'</en>')}]);
+ const [c]=scan('«'+q+'»');
+ assert.equal(c.quote,q);
+ assert.equal(validEchoSource({...c,quote:plain},row('<ru>'+q+'</ru>')),false);
+ assert.equal(scan(plain,q)[0].quote,plain);
+ assert.equal(scan(q+' '+q,q)[0].quote,q);
+ for(const body of [q+' '+q,q+' '+q.replace(' к','⠀к'),q.replace('⠀','  '),q.replace('⠀','\t'),q.replace('⠀','\u00a0'),q.toLowerCase(),q.replace('морю','маю'),q.replace('.','!'),''])assert.deepEqual(scan(body),[]);
+ const previous=row(q,'u',true),answer=row('<ru>'+plain+'</ru><en>'+marker(plain,{source:'previous_user'})+'</en>');
+ const [userQuote]=collectEchoCandidates([{message:2,row:previous},{message:3,row:answer}]);
+ assert.equal(userQuote.message,2);assert.equal(userQuote.quote,q);
 });
 
 test('Echoes Resonance recalls original circumstances without requiring the old words or repeating the scene',()=>{

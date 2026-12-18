@@ -20,6 +20,7 @@ const recapReasons={
  'echo-fields':'Некорректные поля ECHO',
  'echo-source':'Нет доступной предыдущей реплики игрока',
  'echo-mismatch':'Цитата не совпадает с оригиналом',
+ 'echo-spaces-restored':'Пробелы в цитате восстановлены по оригиналу',
  'echo-limit':'Больше двух ECHO в ответе',
  'echo-duplicate':'Повтор ECHO',
  'echo-restricted':'Конфликт hidden и knows · только закрытый кандидат',
@@ -299,6 +300,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     diagnostics.replaceChildren();
     note(diagnostics,'Рекапы в ответах · '+v.recaps+' из '+v.answers+' · записей Psyche · '+v.psyche);
     note(diagnostics,'ECHO · '+v.echoes+' с точной цитатой · учтено ранее '+v.known+' · в последних защищённых сообщениях '+v.recent+' · доступно для аудита '+v.missing);
+    if(v.recent)note(diagnostics,'Защита сохраняет последние сообщения целиком (до '+s.recent+', включая твои реплики и ответы модели). Цитаты из них пока не добавляются в очередь восстановления. Можно продолжать игру.');
     for(const issue of v.issues){
      const positions=issue.positions.map(p=>'№'+p.message+(p.line?' (стр. '+p.line+')':'')).join(', ');
      note(diagnostics,(recapReasons[issue.code]??issue.code)+' · '+issue.count+' · '+positions+(issue.count>issue.positions.length?' …':''));
