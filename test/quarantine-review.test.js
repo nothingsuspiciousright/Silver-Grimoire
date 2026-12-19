@@ -147,3 +147,17 @@ test('compact covered disposition resolves same-source public duplicate without 
  await evidenceAction(s,{type:'evidence-audit',items:[v]},refs,read);
  assert.deepEqual(s.facts,before);assert.equal(s.candidates.length,0);assert.equal(s.evidenceReport.results[0].status,'consolidated');
 });
+
+test('redundant original proof is a no-op only for the same exact original and still needs a privacy verdict',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ const proof=(candidate,message,quote)=>({...audit(candidate,'approve'),privacy:'public',originalProof:{message,quote}});
+ await evidenceAction(s,{type:'evidence-audit',items:[
+  proof(a,1,a.quote),proof(b,2,'lantern was lit.'),proof(c,1,a.quote)
+ ]},refs,read);
+ assert.deepEqual(s.facts.map(f=>f.id),[a.id]);assert.equal(s.facts[0].quote,a.quote);
+ assert.equal(s.facts[0].auditRevision,undefined);
+ assert.deepEqual(s.evidenceQuarantine.map(q=>q.id),[b.id,c.id]);
+ const other=await fixture(),[x]=other.candidates;
+ await evidenceAction(other,{type:'evidence-audit',items:[{...audit(x,'approve'),originalProof:{message:1,quote:x.quote}}]},refs,read);
+ assert.equal(other.facts.length,0);assert.equal(other.evidenceQuarantine[0].id,x.id);
+});

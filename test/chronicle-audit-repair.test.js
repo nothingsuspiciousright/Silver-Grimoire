@@ -80,6 +80,8 @@ test('A shifted range uses live numbers before sending and rejects a stale answe
  const m=(await a.n.memory(a.id)).memory;
  assert.deepEqual(m.volumes.map(v=>[v.from,v.to]),[[1,2]]);assert.equal(m.candidates[0].message,1);
  const b=await setup(t,true),old=await b.generate([{...item,message:2}],2);await b.removeFirst();
+ const checkpoint=await createChronicleService(b.root,b.n).status(b.id);
+ assert.equal(checkpoint.job.orphan,true);
  await assert.rejects(old(),e=>e.status===409);
  assert.equal((await b.n.memory(b.id)).memory.volumes.length,0);
 });

@@ -137,7 +137,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   const result=field(aux,'Результат генерации',job?.text??'','textarea'),meta=el('p','panel-note');aux.append(meta);
   const local=()=>!t||t.value===draft.text;
   async function jobAction(op,extra={}){if(!job)throw Error('Нет сохранённой генерации');const r=await fetch('/api/chronicle',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op,story:story.id,revision:story.revision,jobId:job.id,...extra})});const v=await r.json();if(!r.ok)throw Error(v.error||'Ошибка Chronicle');return v}
-  function show(v){job=v;result.value=v?.text??'';meta.textContent=v?'#'+v.from+'–'+v.to+' · '+(v.orphan?'⚠ исходный черновик изменён · ': '')+(v.finish??v.status)+' · '+v.text.length+' символов'+(v.evidenceCount?' · Genesis/Anima '+v.evidenceCount:'')+(v.evidenceWarning?' · '+v.evidenceWarning:''): 'Готово к отдельному запросу';result.readOnly=!!streamController;}
+  function show(v){job=v;result.value=v?.text??'';meta.textContent=v?'#'+v.from+'–'+v.to+' · '+(v.orphan?'⚠ Источники или черновик изменились. Текст сохранён отдельно · ': '')+(v.finish??v.status)+' · '+v.text.length+' символов'+(v.evidenceCount?' · Genesis/Anima '+v.evidenceCount:'')+(v.evidenceWarning?' · '+v.evidenceWarning:''): 'Готово к отдельному запросу';result.readOnly=!!streamController;}
   const generate=op=>run(async()=>{
    if(!local())throw Error('Сначала сохрани правки локального черновика');
    if(!draft||job?.orphan)throw Error('Исходный черновик недоступен');
