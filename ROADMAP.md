@@ -1,20 +1,35 @@
 # ✧ Starlight Constellations — Roadmap
 
-## ✧ Living Roadmap — 2026-12-18
+## ✧ Living Roadmap — 2026-12-19
 
 **Working branch:** `experiment/silly-streaming` (owner confirmed). Version in package.json: 0.5.0-dev.10. Keep main untouched. This section is the current navigation layer; historical plans below remain preserved. [Final Ascension](docs/FINAL-ASCENSION.md) remains the acceptance register, [HANDOFF](HANDOFF.md) the development journal, and [TODO](TODO.md) the detailed scope. No duplicate independent acceptance checklist.
 
 ### Current checkpoint and evidence
 
-- Repository documentation records green baseline e967726 / CI 49153419974 (398 browser checks and 2 Custom Ascension scenarios); this is historical evidence, not verification of the current head.
-- FA01 and automated FA02 are documented as closed; FA03–FA07 remain open in the acceptance register. Provider-cache stability is explicitly deferred. Real provider parity is not established by synthetic fixtures.
-- Owner's recent development reports include adaptive memory budget, evidence-audit recovery, selected-swipe source correctness and long-context benchmarks. Reconcile these reports against current branch code, commits and CI before marking any new item accepted.
+- LR01 complete. Verified application baseline [8c9ea87](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8c9ea87f6143d71896413ea419b0cc866b0d9218) on `experiment/silly-streaming`. All three jobs passed in [50483427153](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50483427153). See [Final Ascension](docs/FINAL-ASCENSION.md) for the evidence and the remaining acceptance work.
+- Already implemented on this branch — Assistant editing, ZIP chat import and character merge, chat sorting, untouched empty-chat cleanup, streaming switch, updater cover, connection key retention and the first Starbridge package. Verify reported failures separately.
+- The latest Chronicle changes handle unknown candidate types in the audit, check Psyche ownership, distinguish actual end citations from dates, refresh source numbering and keep extraction bundled for larger volumes. Existing volumes retain their original interpretation. No production story was rewritten.
+
+### Working target through 29 December 2026
+
+Aim for a reproducible release candidate on the working branch. Dates are planning targets in Moscow time. Reproduce defects early, keep the final day free for fixes and retests. Record missing external evidence explicitly.
+
+| Target dates | Work and concrete result |
+| --- | --- |
+| 19–20 Dec | LR02 and early LR05 triage. Reproduce character cards that occasionally do nothing when tapped using existing cards with and without imported chats. Check catalog, linked story and profile separately. Replay one complete memory cycle with a malformed candidate, a hidden thought, a changed swipe and an interrupted save. |
+| 21–22 Dec | LR02–03. Use nonprivate equivalents of the second lesson and indirect place cue. Check that a prior success changes the next scene without inventing mastery, an old fact can surface without its name, current and past states remain distinct and another character learns no secret. Record the actual final prompt under budget pressure. |
+| 23–24 Dec | LR04. Compare two presets with fixed scene and model settings. Locate the first difference in the compiled request, streamed response, finish reason, continuation, selected swipe and saved recap. Use sanitized fixtures first. Keep provider-dependent results separate. |
+| 25–26 Dec | LR05 and Starbridge. Measure long-chat behavior on Android when available. Verify phone-to-phone move, interruption, recovery and data continuity on two same-version installations when available. Start device checks earlier when possible. |
+| 27–28 Dec | LR06–07. Update compatibility evidence for STscript, macros, regex, tokenizer and transport. Verify backup, restoration, updater failure and rollback on disposable copies. |
+| 29 Dec | LR07. Recheck the candidate revision, review failures and skipped tests, record open risks and freeze the candidate only if supported by evidence. Leave 30 Dec outside the critical path. |
+
+Additional scope after stabilization, if separately approved — local conversation import into Assistant with roles, dates, branches and available attachments. This remains separate from character archive import. Personal context can only be reconstructed from supplied data.
 
 ### Next work, in order
 
 | ID | Work | Acceptance / status |
 | --- | --- | --- |
-| LR01 | Reconcile current branch head, recent commits, CI and acceptance register | First action; identify latest verified baseline and actual remaining regressions. |
+| LR01 | Reconcile current branch head, recent commits, CI and acceptance register | Completed 19 Dec against 8c9ea87. Recheck on the release candidate. |
 | LR02 | Memory lifecycle and temporal continuity (FA03) | Verify Chronicle, Genesis, Anima, evidence audit, quarantine/recovery, changed swipes, hidden knowledge, historical vs current states, branch isolation and adaptive budget. No silent loss. |
 | LR03 | Long-context literary benchmark (FA04) | Continue 10k progression and 30k benchmark work; inspect continuity, recall and state changes, not just token growth. Target 100k context; reserve 8k for output where configured. Real paid tests only with explicit approval and available provider. |
 | LR04 | Provider and recap reliability | Investigate preset/provider-specific missing recaps and incomplete responses using sanitized exact payloads and finish/usage diagnostics. Distinguish provider behavior from compiler bugs. Cache stability remains deferred. |
@@ -43,7 +58,7 @@ First functional increment implemented at owner request on 2026-12-18. Keep the 
 - At the end of each coherent batch, update HANDOFF with branch, commit, changed files, tests actually run/results, open defects and exact next action. Update Final Ascension/TODO when evidence or acceptance changes; update this roadmap when priorities change.
 - On resuming a new chat: read this section, Final Ascension and latest HANDOFF; verify current branch head and CI; continue first unresolved item. Historical checkpoints must not override the owner-confirmed working branch.
 
-**Next action:** LR01. This documentation refresh does not run tests or establish current-head acceptance.
+**Next action:** LR02. Trace a complete volume through the auditor and final RP request, including an interruption and a changed swipe. Investigate the intermittent character-opening report early in the same window.
 
 ---
 

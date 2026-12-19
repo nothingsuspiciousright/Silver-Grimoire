@@ -2,6 +2,14 @@
 
 2026-12-13 · v0.5.0-dev.10 · experiment/silly-streaming
 
+## 19 December 2026 · Application evidence
+
+- Source [8c9ea87](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8c9ea87f6143d71896413ea419b0cc866b0d9218), run [50483427153](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50483427153). Upstream, deployment and browser jobs succeeded. Main suite 1,250 passed, 35 skipped, 0 failed. Browser regression 426 passed plus 2 separate Ascension checks.
+- FA03 progress. Delayed Chronicle autosave and retained budget passed in desktop and mobile Chromium. Coverage now includes an interrupted generation, a shifted source range, a 202-message volume, candidate type correction with original evidence and Psyche owner conflicts. The auditor response was simulated. Verify ordinary play across a new archive, a changed swipe and the following request before closing.
+- FA04 progress. Grand Narrative and Elastic Memory tests passed at 1,000, 10,000 and 30,000 source messages. These exercise compilation and delivery. Literary quality and behavior of an actual provider remain open.
+- FA05 progress. Both browser profiles passed the Starbridge UI and local QR scenario. Camera pairing, large transfers across two real Android devices, long-chat measurements and the intermittent character-opening report remain open.
+- FA06 and FA07 remain open. See [current targets](../ROADMAP.md) for sequencing. Historical evidence below remains attached to its original revision.
+
 ## Verified baseline
 - Commit dc6becf, run 49149866097: upstream and deployment passed. Full suite 1004 passed, 35 skipped, 0 failed; original macro suite 180 passed; Infinity, Infinity Requiem, Munich and Living World synthetic checks passed.
 - Browser regression 356 passed / 22 failed (11 scenarios repeated across desktop/mobile). Separate original Custom Ascension: 2/2 passed (saved revision, exact wire audit and recoverable partial). No green overall claim.

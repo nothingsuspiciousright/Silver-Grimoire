@@ -1,5 +1,15 @@
 # ✧ Handoff — current development checkpoint
 
+## 19 December 2026 · Chronicle, Psyche and stabilization queue
+
+Working branch `experiment/silly-streaming`. Latest verified application revision [8c9ea87](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8c9ea87f6143d71896413ea419b0cc866b0d9218). The current plan and acceptance register were reconciled against GitHub Actions [50483427153](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50483427153). All three jobs passed.
+
+- Since the 18 Dec checkpoint, `4b71267`, `ec16be9` and `e1c7eb7` added character chat sorting, safe empty-chat cleanup and the preset streaming control. The intermittent failure to open some character profiles still needs a reproduction.
+- `45cf897` through `a1739e7` improved recap and ECHO diagnostics, original spacing, protection boundaries, Psyche recovery, candidate templates and memory settings. `8c9ea87` added original-proof classification in the existing audit, owner conflict checks, end-citation checks, current range numbering and bundled extraction beyond 200 messages. Standalone extraction retains its 200-message cap.
+- Files in the last application batch — `lib/astral-auditor.js`, `lib/candidate-contract.js`, `lib/chronicle-evidence.js`, `lib/chronicle-service.js`, `lib/evidence-core.js`, `lib/evidence-service.js`, `lib/memory-auxiliary.js`, `lib/memory-core.js`, `lib/psyche-ledger.js`, `lib/psyche-prose.js`, `lib/psyche-recap.js`, `public/memory.js`, `test/chronicle-audit-repair.test.js`.
+- Local application batch passed 385 tests. CI passed 1,250 main tests with 35 skipped, 426 browser regressions and two Ascension checks. The model responses for the new audit tests were fixtures. The planning update touches only `ROADMAP.md`, `HANDOFF.md` and `docs/FINAL-ASCENSION.md`.
+- Next — LR02. Start with a synthetic story, archive an ambiguous candidate alongside a valid one, resume an interrupted job, check proof and privacy, switch the source swipe and inspect the next compiled prompt. Also reproduce the reported card-opening bug on a disposable library early. Keep live provider and two-device checks separate and preserve the scope of [Final Ascension](docs/FINAL-ASCENSION.md).
+
 ## Updater reload handoff — 2026-12-18
 
 - Owner reported a brief return of the old updater window after a successful update. The success branch now keeps the loading cover and controls locked until navigation rather than ending the loader in `finally`; a per-tab, instance-scoped one-use marker suppresses the redundant home initialization splash on the confirmed new server only. If navigation stalls for 20 seconds, offer a manual reload, not a second update. Normal startup and failed updates retain their existing behavior.
