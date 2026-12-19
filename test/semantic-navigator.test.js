@@ -91,3 +91,21 @@ test('Polyglot: Russian-only declined nouns and adjectives yield independent con
  const n=searchNavigator({accepted,query:'Шерстяными перчатками у деревянных перил',manual:false});assert.equal(n.hits[0].volume,'v0');
  const absent=searchNavigator({accepted:[{v:vol(0,'The wooden railing was polished.'),start:0,end:1}],query:'бронзовый кулон у перил',manual:false});assert.equal(absent.hits.length,0);
 });
+
+test('distinctive evidence reaches local validation despite repeated archive boilerplate',()=>{
+ const target='The violinist kept a faded slip marked «Билет на автобус».';
+ const volumes=Array.from({length:144},(_,i)=>vol(i,i===143?target:'A ticket for the morning bus was left on desk '+i+'.'));
+ const accepted=volumes.map((v,i)=>({v,start:i,end:i+1}));
+ const before=structuredClone(accepted);
+ for(const astral of [null,{}]){
+  const search=query=>searchNavigator({accepted,query,manual:false,limit:3,astral});
+  const result=search('The violinist left a crimson bus ticket on the desk.');
+  assert.equal(result.shortlisted,96);
+  assert.equal(result.hits[0]?.text,target);
+  assert.equal(result.hits[0]?.volume,volumes.at(-1).id);
+  assert.equal(result.hits[0]?.autoEligible,true);
+  // A distinctive single word still cannot establish automatic eligibility.
+  assert.equal(search('The violinist arrived.').hits.length,0);
+ }
+ assert.deepEqual(accepted,before);
+});
