@@ -109,3 +109,12 @@ test('distinctive evidence reaches local validation despite repeated archive boi
  }
  assert.deepEqual(accepted,before);
 });
+
+test('literal matches before the last twelve clauses reach scoring without relaxing automatic evidence',()=>{
+ const v=vol(0,'The cartographer repaired a sextant during his voyage.');
+ const accepted=[{v,start:0,end:1}];
+ const search=(words,manual)=>searchNavigator({accepted,query:words+'. '+'Silence fell. '.repeat(12),manual}).hits;
+ assert.equal(search('Cartographer sextant',false)[0]?.volume,v.id);
+ assert.equal(search('Cartographer',true)[0]?.volume,v.id);
+ assert.equal(search('Cartographer',false).length,0);
+});
