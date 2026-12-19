@@ -7,3 +7,14 @@ function engine(){const reads=[];return {reads,engine:createLocalLinguistics({ve
 test('missing private pack falls back without reading shards or loading morphology',async()=>{let calls=0;const e=createLocalLinguistics({readJSON:async()=>{calls++;throw Error('absent')},morph:async()=>{throw Error('must not run')}});const a=await e.prepare('фонарь');assert.equal(a.status.state,'not installed');assert.equal(calls,1);assert.deepEqual(a.anchors,[])});
 test('lazy shard selection, lemma and cross-language independent retrieval',async()=>{const {engine:e,reads}=engine(),p=await e.prepare('фонарём маяк');assert.equal(p.status.morphology,'ready');assert(reads.length<=6);assert(p.anchors.some(a=>a.variants.some(v=>v.term==='lantern')));assert.equal(linguisticHits(p,'lantern near beacon').length,2);const hits=recallRank('фонарём маяк',[{id:'a',title:'Scene',text:'lantern near beacon'},{id:'b',title:'Scene',text:'lantern'}],[],p);assert.equal(hits[0].volume,'a');assert(!hits.some(x=>x.volume==='b'));assert.equal(hits[0].linguistic.length,2)});
 test('ambiguous sense never emits unrelated translation without distinguishing context',async()=>{const {engine:e}=engine();const p=await e.prepare('лук');assert.deepEqual(p.anchors,[]);const q=await e.prepare('лук weapon');assert(q.anchors.some(a=>a.variants.some(v=>v.term==='bow')));assert(!q.anchors.some(a=>a.variants.some(v=>v.term==='onion')))});
+test('episode recall uses prepared local senses only in the original clause',async()=>{
+ const {episodeConstellations}=await import('../lib/episode-constellations.js');
+ const {engine:e}=engine();
+ const archive=[{id:'coast',episodeCard:true,sourceRanges:[[1,2]],f:{text:'The beacon and lantern went dark.'}}];
+ const cue='фонарём маяк',prepared=await e.prepare(cue);
+ const recall=(q,linguistic)=>episodeConstellations(archive,[],{cues:[q],linguistic}).episodes.has('coast');
+ assert.equal(recall(cue,null),false);
+ assert.equal(recall(cue,prepared),true);
+ assert.equal(recall('маяк рядом с фонарём',prepared),false);
+ assert.equal(recall('маяк',await e.prepare('маяк')),false);
+});

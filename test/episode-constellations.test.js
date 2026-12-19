@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {archiveHandProjection} from '../lib/stable-memory.js';
+import {archiveHandProjection,hasNumberedEpisodes} from '../lib/stable-memory.js';
 import {episodeConstellations,constellationForeground} from '../lib/episode-constellations.js';
 import {balanceLivingMemory} from '../lib/eternal-memory.js';
 const text=[
@@ -198,4 +198,38 @@ test('foreground moves complete selected chains, repeats only an exact foundatio
  assert(result.diagnostics.selectedTokens<=2000);
  assert(result.content.includes('[ASTRAL RESONANCE'));
  for(const r of child)assert.equal(result.content.split(r.line).length,2);
+});
+
+test('Russian prompts reach a linked English episode with two independent clues',()=>{
+ assert.equal(hasNumberedEpisodes([{text:'An ordinary archive.'}]),false);
+ assert.equal(hasNumberedEpisodes([{text}]),true);
+ assert.equal(hasNumberedEpisodes([{text:'# Chronicle\n-⠀**Event⠀2 (Dawn)** A quiet morning. [m2]'}]),true);
+ const recall=(...cues)=>episodeConstellations(cards,[fact],{cues});
+ for(const cue of ['Проверка полётов начнётся утром.', 'Перед полетом каждому выдадут метлу.', 'На занятие по полётам принесли мётлы.']){
+  const match=recall(cue);
+  assert.equal(match.facts.get('brother')?.path.length,3,cue);
+ }
+ for(const cues of [['Кладовщик взял метлу и вымел песок.'],['Будет проверка документов.'],['Полёт, полеты, полётов.'],['Полёт','полётам'],['flying','полеты']]){
+  assert.equal(recall(...cues).episodes.size,0,cues.join(' '));
+ }
+ const secret={...fact,f:{...fact.f,hidden:true,knows:['Anne']}};
+ const match=episodeConstellations(cards,[secret],{cues:['Проверка полётов']});
+ assert.equal(match.episodes.size,2);assert.equal(match.facts.size,0);
+});
+
+test('independent bilingual clues distinguish rail, music, harbour and infirmary episodes',()=>{
+ const scenes=[
+  ['rail','The ticket was by the station exit.','Билет нашли на станции.'],
+  ['music','A violin and a piano were heard.','Вечером зазвучали скрипка и пианино.'],
+  ['coast','The lantern lit the compass.','Свет фонаря упал на компас.'],
+  ['care','The nurse waved to the doctor.','Спросили врача и медсестру.']
+ ];
+ const archive=scenes.map(([id,text],i)=>({id,episodeCard:true,sourceRanges:[[i+1,i+1]],f:{text}}));
+ for(const [id,,cue] of scenes){
+  const found=episodeConstellations(archive,[],{cues:[cue]});
+  assert.deepEqual([...found.episodes.keys()],[id],cue);
+ }
+ for(const cue of ['На станции продавали пианино.','Station stations станции.','Свет фонаря погас.']){
+  assert.equal(episodeConstellations(archive,[],{cues:[cue]}).episodes.size,0,cue);
+ }
 });
