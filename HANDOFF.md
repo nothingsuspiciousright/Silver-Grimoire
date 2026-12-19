@@ -1,5 +1,15 @@
 # ✧ Handoff — current development checkpoint
 
+## 20 December 2026 · Bilingual episodes and archive selection
+
+Working branch `experiment/silly-streaming`. The earlier Chronicle and character recovery package at `7f636e2` passed [all three jobs](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50526926404), including 1,252 main tests with 35 skipped and 432 + 2 browser checks.
+
+- [da63e38](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/da63e38d8c70b4cc0346915c62fbe4f72257ce3b) — `lib/episode-constellations.js`, `lib/linguistic-lexicon.js`, `lib/spectrum-store.js`, `lib/stable-memory.js` and the episode, compiler and local dictionary tests. Numbered episodes can use the local dictionary before a capsule exists. The query clause must match. Inflections and translations of one clue count once. The built-in vocabulary now also covers lessons, inspections, flying and brooms. A fixture tests optional local senses without installing a language pack.
+- The 10k and 30k synthetic memory runs use 100k context and reserve 8k output. They check prior practice, the current object location, restricted knowledge and a two-episode chain ending in a reviewed fact. A single cleaning clue never activates that chain.
+- [0769cc9](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/0769cc995653a6dd468f8452d8fdf50f75809fb0) — `lib/semantic-navigator.js` and `test/semantic-navigator.test.js`. The index ranked a missed passage second, but the coarse sorter placed it 148th and only 96 advanced. The coarse stage now uses the final scorer’s existing word rarity weights. It preserves the cap and automatic evidence requirements. A separate 144-passage ticket test reproduces the issue with and without the index.
+- Combined local subset passed 501 Node tests. For 810 synthetic documents, the default and wide profiles each delivered 36/36 targets, previously 35/36. Disabled recall delivered 0/36. All three unrelated queries retrieved zero blocks. Similar competing passages still accompanied many targets. On the separate 16-query set, all targets reached the navigator and 15 reached the compiled request. The missed target ranked fourth for three slots. Both evaluation sets were left unchanged. No model calls or personal archives.
+- Next — LR02–03. Build separate synthetic scenes with swapped senders and recipients, changed objects and an unrelated branch. Compare the evidence and competing passages in the final request at 10k and 30k. Keep the existing holdout unchanged. Recheck ordinary play and device behavior separately.
+
 ## 19 December 2026 · Interrupted volumes and character access
 
 Working branch `experiment/silly-streaming`, starting from `2d1294c`. Two application commits plus this journal update.

@@ -1,6 +1,6 @@
 # ✧ Starlight Constellations — Roadmap
 
-## ✧ Living Roadmap — 2026-12-19
+## ✧ Living Roadmap — 2026-12-20
 
 **Working branch:** `experiment/silly-streaming` (owner confirmed). Version in package.json: 0.5.0-dev.10. Keep main untouched. This section is the current navigation layer; historical plans below remain preserved. [Final Ascension](docs/FINAL-ASCENSION.md) remains the acceptance register, [HANDOFF](HANDOFF.md) the development journal, and [TODO](TODO.md) the detailed scope. No duplicate independent acceptance checklist.
 
@@ -11,6 +11,8 @@
 - The latest Chronicle changes handle unknown candidate types in the audit, check Psyche ownership, distinguish actual end citations from dates, refresh source numbering and keep extraction bundled for larger volumes. Existing volumes retain their original interpretation. No production story was rewritten.
 
 - LR02 and early LR05, 19 Dec. [8963c57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8963c573b0dbd110e23f89aa0d5d0d26fdd9239b) exercises the full recovery and audit cycle through the next compiled request. [89c5823](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/89c58239f27f8c063430b513f3533a2481e708a8) opens the profile when a chat fails to load. Local synthetic and browser results are in [HANDOFF](HANDOFF.md). The cause of the original device incident remains unconfirmed.
+
+- LR02–03, 20 Dec. [da63e38](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/da63e38d8c70b4cc0346915c62fbe4f72257ce3b) and [0769cc9](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/0769cc995653a6dd468f8452d8fdf50f75809fb0) cover bilingual event links and early archive selection. Default synthetic target delivery improved to 36/36. Independent delivery remains 15/16, with a sender and recipient near miss. See [HANDOFF](HANDOFF.md) for limitations.
 
 ### Working target through 29 December 2026
 
@@ -60,7 +62,7 @@ First functional increment implemented at owner request on 2026-12-18. Keep the 
 - At the end of each coherent batch, update HANDOFF with branch, commit, changed files, tests actually run/results, open defects and exact next action. Update Final Ascension/TODO when evidence or acceptance changes; update this roadmap when priorities change.
 - On resuming a new chat: read this section, Final Ascension and latest HANDOFF; verify current branch head and CI; continue first unresolved item. Historical checkpoints must not override the owner-confirmed working branch.
 
-**Next action** — LR02–03. Replay a second lesson and an indirect location cue under a 10k memory budget. Check the final request for prior success without invented mastery, current versus historical state, private knowledge and branch isolation. Compare with 30k and record any omissions.
+**Next action** — LR02–03. Build separate synthetic scenes with swapped senders and recipients, changed objects and an unrelated branch. Compare the evidence and competing passages in the final request at 10k and 30k. Keep the existing holdout unchanged. Recheck ordinary play and device behavior separately.
 
 ---
 

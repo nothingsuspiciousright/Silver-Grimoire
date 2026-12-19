@@ -2,6 +2,11 @@
 
 2026-12-13 · v0.5.0-dev.10 · experiment/silly-streaming
 
+## 20 December 2026 · FA03 and FA04 progress
+
+- [da63e38](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/da63e38d8c70b4cc0346915c62fbe4f72257ce3b) and [0769cc9](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/0769cc995653a6dd468f8452d8fdf50f75809fb0). Russian cues reached the linked English events in compiled requests at both 10k and 30k. The local run passed 501 tests. One benchmark rose from 35/36 to 36/36 delivered targets at default and wide settings. The independent set remained at 15/16. Similar passages can appear alongside the right event.
+- These checks cover retrieval and final prompt content. The independent direction case, real provider behavior and literary quality remain open.
+
 ## 19 December 2026 · Local recovery checks
 
 - FA03, [8963c57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8963c573b0dbd110e23f89aa0d5d0d26fdd9239b). The synthetic cycle now reaches the next generation request after restart, classification, explicit quarantine recovery and undo. Changed sources and newly protected rows disable stale volume recovery. A hidden association retains unconfirmed knowledge permissions. Ordinary play and provider behavior remain open.
