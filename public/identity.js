@@ -191,12 +191,47 @@ export function mountIdentity(parent,mode,options={}){
   if(mode==='persona'&&!trash){const d=el('details','persona-title-import');d.append(el('summary','','Восстановить подписи из SillyTavern'));fileInput(d,'Исходный settings.json','.json,application/json',guard(async([f])=>{if(f.size>32*1024*1024)throw Error('Файл настроек слишком большой');const data=JSON.parse(await f.text()),descs=data?.power_user?.persona_descriptions;if(!descs||typeof descs!=='object'||Array.isArray(descs))throw Error('Нет persona_descriptions');const titles=Object.entries(descs).filter(([,v])=>typeof v?.title==='string'&&v.title.trim()&&v.title.length<=1000).map(([avatar,v])=>({avatar,title:v.title}));if(!titles.length){tell('В файле нет коротких подписей');return}const result=await api('/persona-titles',{titles});await refresh();tell('Подписей восстановлено: '+result.restored+' · пропущено: '+result.skipped)}));d.append(el('p','panel-note','Только подписи из файла; ключи и прочие настройки не передаются серверу. Существующие подписи не перезаписываются.'));body.append(d)}
   function characterTile(name,avatar,open,active=false){const tile=button('',open);tile.className='identity-card character-tarot-tile';tile.setAttribute('aria-label','Открыть '+name);tile.title=name;tile.append(avatar,el('span','character-tarot-name',name));if(active)tile.setAttribute('aria-current','true');return tile}
   const list=el('div','identity-list'+(mode==='character'?' identity-character-grid':''));body.append(list);
+  async function openCharacterTile(item,tile){
+   const ticket=++token,dialog=parent.closest('dialog'),valid=()=>ticket===token&&tile.isConnected&&alive();
+   tile.disabled=true;
+   try{
+    let opened;
+    try{opened=await openLatestCharacterStory(item.id,valid)}
+    catch(error){
+     if(!valid())return;
+     // The card can still be used when its latest chat cannot be read.
+     // Keep the active story and its draft until a chat actually opens.
+     let record;
+     try{record=await api('/'+item.id)}
+     catch(profileError){
+      if(valid()){
+       tell('Не удалось открыть карточку «'+item.name+'». '+profileError.message);
+       status.scrollIntoView({block:'nearest'});
+      }
+      return;
+     }
+     if(valid())editor(record,false,error.message||'Чат недоступен');
+     return;
+    }
+    if(!valid()||opened===null)return;
+    if(!opened)emptyCharacterStory({id:item.id,name:item.name});
+    dialog?.close();
+   }finally{tile.disabled=false}
+  }
   function paintCharacters(){
    if(mode!=='character')return;list.replaceChildren();
    if(!selecting&&!trash&&characterFilter==='all'&&!characterQuery.trim()){
    const avatar=el('div','identity-avatar-wrap'),art=assistant?.portrait?image(assistant.portrait):el('div','library-cover','✧');
    avatar.append(art);if(currentStory()?.assistant)avatar.append(el('span','identity-active-star','✦'));
-   const openAssistant=guard(async()=>{const ticket=++token,dialog=parent.closest('dialog'),valid=()=>ticket===token&&alive();tile.disabled=true;try{if(await openLatestCharacterStory(ASSISTANT_SCOPE,valid)){if(valid())dialog?.close()}else if(valid())assistantProfile()}finally{tile.disabled=false}});
+   const openAssistant=guard(async()=>{
+    const ticket=++token,dialog=parent.closest('dialog'),valid=()=>ticket===token&&tile.isConnected&&alive();
+    tile.disabled=true;
+    try{
+     const opened=await openLatestCharacterStory(ASSISTANT_SCOPE,valid);
+     if(!valid()||opened===null)return;
+     if(opened)dialog?.close();else assistantProfile();
+    }finally{tile.disabled=false}
+   });
     const tile=characterTile('Assistant',avatar,openAssistant,!!currentStory()?.assistant);tile.classList.add('assistant-card');tile.dataset.characterId=ASSISTANT_SCOPE;
     const shell=el('div','character-tile-shell'),count=el('small','character-chat-count','…');shell.append(tile,count);list.append(shell);
     void characterStoriesPage(ASSISTANT_SCOPE,0,1).then(data=>{if(count.isConnected)count.textContent=data.total+' чатов'}).catch(()=>{if(count.isConnected)count.textContent='—'});
@@ -204,7 +239,7 @@ export function mountIdentity(parent,mode,options={}){
    for(const item of characterItems()){
     const avatar=el('div','identity-avatar-wrap');if(item.portrait)avatar.append(image(item.portrait));else avatar.append(el('div','library-cover','✧'));
     const active=currentStory()?.identity?.character===item.id;if(active){const mark=el('span','identity-active-star','✦');mark.title='Текущая история';mark.setAttribute('aria-label','Персонаж текущей истории');avatar.append(mark)}
-    const tile=characterTile(item.name,avatar,guard(async()=>{const ticket=++token,dialog=parent.closest('dialog'),valid=()=>ticket===token&&root.isConnected&&dialog?.open;tile.disabled=true;try{if(!await openLatestCharacterStory(item.id,valid)&&valid())emptyCharacterStory({id:item.id,name:item.name});if(valid())dialog.close()}finally{tile.disabled=false}}),active);tile.dataset.characterId=item.id;const picking=selectable(tile,item);
+    const tile=characterTile(item.name,avatar,guard(()=>openCharacterTile(item,tile)),active);tile.dataset.characterId=item.id;const picking=selectable(tile,item);
     const wrap=el('div','character-tile-shell'),fav=button('',guard(async()=>{fav.disabled=true;try{const next=await api('/'+item.id,{revision:item.revision,favorite:!item.favorite});item.favorite=next.favorite;item.revision=next.revision;item.updatedAt=next.updatedAt;if(root.isConnected&&list.isConnected&&catalog.includes(item))paintCharacters()}finally{fav.disabled=false}}));fav.className='character-favorite';const star=document.createElementNS('http://www.w3.org/2000/svg','svg');star.setAttribute('viewBox','0 0 24 24');star.setAttribute('aria-hidden','true');const shape=document.createElementNS(star.namespaceURI,'path');shape.setAttribute('d','M12 2.5Q13.4 10.6 21.5 12Q13.4 13.4 12 21.5Q10.6 13.4 2.5 12Q10.6 10.6 12 2.5Z');star.append(shape);fav.append(star);fav.setAttribute('aria-label',(item.favorite?'Убрать из избранного: ':'В избранное: ')+item.name);fav.setAttribute('aria-pressed',String(item.favorite));fav.title=fav.getAttribute('aria-label');wrap.append(tile,...(picking?[]:[fav]),el('small','character-chat-count',(item.chatCount??0)+' чатов'));list.append(wrap);
    }
    if(!list.children.length)list.append(el('p','panel-empty','Нет подходящих персонажей.'));paintSelection();
@@ -220,11 +255,6 @@ export function mountIdentity(parent,mode,options={}){
     const activeFacet=activePersona?item.facets?.find(f=>f.id===activeBinding.facet):null;
     const portrait=activeFacet?.portrait??item.portrait;
    const card=el('article','identity-card'),info=el('div','identity-detail'),avatar=el('div','identity-avatar-wrap');if(portrait)avatar.append(image(portrait));else {const placeholder=el('div','library-cover',item.kind==='persona'?undefined:'✧');if(item.kind==='persona')placeholder.append(personaGlyph());avatar.append(placeholder)}
-   if(mode==='character'&&currentStory()?.identity?.character===item.id){const mark=el('span','identity-active-star','✦');mark.title='Текущая история';mark.setAttribute('aria-label','Персонаж текущей истории');avatar.append(mark)}
-   if(mode==='character'){const tile=characterTile(item.name,avatar,guard(async()=>{
-    const ticket=++token,dialog=parent.closest('dialog'),valid=()=>ticket===token&&root.isConnected&&dialog?.open;
-    tile.disabled=true;try{if(!await openLatestCharacterStory(item.id,valid)&&valid())emptyCharacterStory({id:item.id,name:item.name});if(valid())dialog.close()}finally{tile.disabled=false}
-   }),currentStory()?.identity?.character===item.id);tile.dataset.characterId=item.id;list.append(tile);continue}
    if(mode==='persona'){const tile=button('',guard(()=>openRecord(item.id)));tile.className='identity-card persona-profile-tile';tile.setAttribute('aria-label','Открыть '+item.name);const heading=el('div','persona-profile-heading'),counter=el('small','persona-token-count',tokenLabel(item.estimatedTokens??0));counter.title='Приблизительное число токенов Original';heading.append(el('span','persona-profile-name',item.name),counter);info.append(heading);if(item.shortTitle)info.append(el('span','persona-short-title',item.shortTitle));info.append(el('span','muted persona-profile-meta',item.facets.length+' Facets · '+((item.portrait?1:0)+(item.portraitVariants?.length??0))+' портр.'));tile.dataset.personaId=item.id;if(activePersona){info.append(el('span','identity-active-label','✦ '+(activeFacet?.name??'Original')+(activeBinding.locked?' · закреплена':' · текущая персона')));tile.setAttribute('aria-current','true')}tile.append(avatar,info);selectable(tile,item);list.append(tile);continue}
    card.append(avatar);
    info.append(el('h3','',item.name),el('p','muted',item.kind==='character'?'Character card':item.kind==='persona'?'Persona · '+item.facets.length+' Facets':item.global?'Global World Info':'Lorebook'),button(mode==='gallery'?'Галерея':'Открыть',guard(()=>openRecord(item.id,mode==='gallery'))));if(mode==='persona'&&currentStory()?.identity?.persona===item.id)info.append(el('p','identity-active-label','✦ Привязана к истории'));card.append(info);list.append(card);
@@ -298,8 +328,9 @@ export function mountIdentity(parent,mode,options={}){
   card.append(save);
 
  }
- function editor(item,galleryOnly=false){
-  enterEditor();++token;root.starlightCleanup?.();root.starlightFlush=null;root.starlightDirty=null;body.replaceChildren();let auto=null,bindingAuto=null;const track=task=>auto?.hold(task);const draft=structuredClone(item),bar=el('div','library-bar');bar.append(button('‹ Назад',leaveEditor));body.append(bar,el('h3','panel-section identity-editor-name',item.name||item.payload?.data?.name||'Новая запись'));
+ function editor(item,galleryOnly=false,chatError=''){
+  enterEditor();++token;root.starlightCleanup?.();root.starlightFlush=null;root.starlightDirty=null;body.replaceChildren();let auto=null,bindingAuto=null;const track=task=>auto?.hold(task);const draft=structuredClone(item),bar=el('div','library-bar');bar.append(button('‹ Назад',leaveEditor));const heading=el('h3','panel-section identity-editor-name',item.name||item.payload?.data?.name||'Новая запись');
+  body.append(bar,heading);
   let deleteCard=null;
   if(item.kind==='character'&&!galleryOnly&&!item.deleted){
    deleteCard=charIcon('Удалить карточку',['M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7'],guard(async()=>{
@@ -373,7 +404,7 @@ export function mountIdentity(parent,mode,options={}){
   const persist=async fields=>{const saved=await api(item.id?'/'+item.id:'',{revision:item.revision,...fields});item=saved;if(deleteCard)deleteCard.hidden=!saved.id||saved.deleted===true;document.dispatchEvent(new CustomEvent('starlight:identity-saved',{detail:saved}));return saved};
   if(['character','persona'].includes(item.kind)){
    const indicator=el('small','identity-autosave-status','✧ Автосохранение');indicator.setAttribute('role','status');bar.append(indicator);
-   const heading=body.querySelector('.identity-editor-name'),events=new AbortController();
+   const events=new AbortController();
    auto=createIdentityAutosave({snapshot,initial:item.id?JSON.stringify(snapshot()):null,write:async fields=>{
     const saved=await persist(fields);if(saved.kind==='character')savedCharacterNodes=null;const previous=catalog.find(x=>x.id===saved.id);
     const summary={...previous,...saved,facets:(saved.facets??[]).map(f=>({...f,estimatedTokens:estimateTokens(f.description)})),estimatedTokens:estimateTokens(saved.description)};
@@ -410,7 +441,38 @@ export function mountIdentity(parent,mode,options={}){
    choose.onchange=()=>{intro.parentElement.hidden=choose.value==='';intro.value=choose.value===''||choose.value==='manual'?'':greets[Number(choose.value)]};
    const make=button('Начать историю',guard(async()=>{make.disabled=true;try{refreshGreetings();await auto?.flush();const v=await createCharacterStory(item,title.value,choose.value===''?'':intro.value,()=>root.isConnected&&parent.closest('dialog')?.open);if(v)parent.closest('dialog')?.close()}finally{make.disabled=false}}));make.className='arcana-primary';start.append(make);body.append(start);
    const old=el('details','panel-card character-old-stories');old.id='character-old-stories';old.hidden=true;old.append(el('summary','','✧ Выбрать старый чат'));body.insertBefore(old,start);
-   async function oldPage(offset=0){try{const data=await characterStoriesPage(item.id,offset,24,true);if(!old.isConnected||!data.total)return;old.hidden=false;while(old.children.length>1)old.lastElementChild.remove();if(requested==='old'&&!offset){old.open=true;old.scrollIntoView({block:'start'})}for(const s of data.stories){const b=button('',guard(async()=>{await auto?.flush();if(await openStory(s.id,null,()=>old.isConnected&&parent.closest('dialog')?.open))parent.closest('dialog')?.close()}));b.className='character-story-link';b.append(el('span','character-chat-title',s.title),el('span','character-chat-preview',s.preview?.text||(!s.messages?'Пустой чат':'Предпросмотр недоступен')));old.append(b)}if(offset>0)old.append(button('‹ Назад',()=>oldPage(Math.max(0,offset-24))));if(data.next!==null)old.append(button('Дальше ›',()=>oldPage(data.next)))}catch(e){if(old.isConnected)tell(e.message)}}oldPage();
+   if(chatError){
+    const notice=el('p','library-status character-open-warning','Не удалось открыть чат. '+chatError);
+    notice.dataset.state='error';notice.setAttribute('role','alert');
+    heading.after(notice,old);old.open=true;
+   }
+   async function oldPage(offset=0){
+    try{
+     const data=await characterStoriesPage(item.id,offset,24,true);
+     if(!old.isConnected)return;
+     old.hidden=!data.total;
+     while(old.children.length>1)old.lastElementChild.remove();
+     if(!data.total)return;
+     if(requested==='old'&&!offset){old.open=true;old.scrollIntoView({block:'start'})}
+     for(const s of data.stories){
+      const b=button('',guard(async()=>{
+       await auto?.flush();
+       if(await openStory(s.id,null,()=>old.isConnected&&parent.closest('dialog')?.open))parent.closest('dialog')?.close();
+      }));
+      b.className='character-story-link';
+      b.append(el('span','character-chat-title',s.title),el('span','character-chat-preview',s.preview?.text||(!s.messages?'Пустой чат':'Предпросмотр недоступен')));
+      old.append(b);
+     }
+     if(offset>0)old.append(button('‹ Назад',()=>oldPage(Math.max(0,offset-24))));
+     if(data.next!==null)old.append(button('Дальше ›',()=>oldPage(data.next)));
+    }catch(e){
+     if(!old.isConnected)return;
+     const retry=button('Повторить загрузку чатов',()=>{retry.disabled=true;void oldPage(offset)});
+     old.hidden=false;
+     old.replaceChildren(old.firstElementChild,el('p','library-status',e.message),retry);
+    }
+   }
+   void oldPage();
    const requested=requestedAction;requestedAction=null;if(requested){requestAnimationFrame(()=>{if(!start.isConnected)return;if(requested==='old'&&!old.hidden){old.open=true;old.scrollIntoView({block:'start'})}else start.scrollIntoView({block:'start'})})}
   }
   settle();

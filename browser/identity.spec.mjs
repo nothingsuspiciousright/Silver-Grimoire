@@ -350,3 +350,89 @@ test('leaving an untouched new chat cleans it up, while an unsent draft stays',a
  await page.evaluate(async()=>{const {closeHistory}=await import('/reader.js');closeHistory()});
  await expect.poll(async()=>(await page.request.get('/api/stories/'+assistant.id)).status()).toBe(404);
 });
+
+test('a failed latest imported chat opens its own profile with a reachable older chat and preserves the current draft',async({page})=>{
+ await page.goto('/');
+ const key=randomUUID(),name='ZZZ '+key,origin='Active '+key;
+ const headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ async function post(path,data,h=headers){
+  const r=await page.request.post('/api/'+path,{headers:h,data});
+  expect(r.ok()).toBeTruthy();return r.json();
+ }
+ const card=async name=>post('identity',{kind:'character',payload:{name,description:'Profile '+name}});
+ // Keep the target below the fold even with a fresh library.
+ for(let i=0;i<12;i++)await card('Example '+key+' '+i);
+ const target=await card(name),current=await card(origin);
+ const old=await post('stories',{title:'Earlier '+key,text:'Before import',binding:{character:target.id}});
+ const raw=JSON.stringify({name:'Test',is_user:false,mes:'After import '+key})+'\n';
+ const {entry}=await post('library/import',Buffer.from(raw),{...headers,'Content-Type':'application/octet-stream','X-Starlight-Filename':'test.jsonl'});
+ const latest=await post('stories',{source:entry.id,title:'Imported '+key,binding:{character:target.id}});
+ await post('stories',{title:origin,text:'Keep this chat',binding:{character:current.id}});
+ const choose=async label=>{
+  await panel(page,'Персонажи');
+  await page.getByRole('button',{name:'Открыть '+label,exact:true}).click();
+ };
+ const title=page.locator('#story-title'),draft=page.locator('#narrative-draft');
+ await choose(name);await expect(title).toHaveText(latest.title);
+ await expect(page.locator('.message .body')).toHaveText('After import '+key);
+ await choose(origin);await expect(title).toHaveText(origin);await draft.fill('Keep my draft');
+ const fail='**/api/stories/'+latest.id+'/jsonl?revision=*';
+ await page.route(fail,route=>route.fulfill({status:503,json:{error:'Test chat unavailable'}}));
+ await choose(name);
+ const warning=page.locator('.character-open-warning');
+ await expect(warning).toContainText('Test chat unavailable');await expect(warning).toBeInViewport();
+ await expect(page.getByLabel('Имя персонажа',{exact:true})).toHaveValue(name);
+ await expect(title).toHaveText(origin);await expect(draft).toHaveValue('Keep my draft');
+ const choices=page.locator('#character-old-stories .character-story-link');
+ await expect(choices).toHaveCount(2);
+ await choices.filter({hasText:old.title}).click();
+ await expect(title).toHaveText(old.title);await expect(page.locator('.message .body')).toHaveText('Before import');
+ await page.unroute(fail);
+ await choose(name);await expect(title).toHaveText(latest.title);
+ await choose(origin);await expect(draft).toHaveValue('Keep my draft');
+ const stories=(await(await page.request.get('/api/stories')).json()).stories;
+ expect(stories.filter(x=>x.identity?.character===target.id).map(x=>x.id).sort()).toEqual([old.id,latest.id].sort());
+});
+
+test('when the chat list is temporarily unavailable the card can retry without creating a new chat',async({page})=>{
+ await page.goto('/');
+ const name='Retry '+randomUUID(),headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const card=await(await page.request.post('/api/identity',{headers,data:{kind:'character',payload:{name}}})).json();
+ const story=await(await page.request.post('/api/stories',{headers,data:{title:name,text:'Retained text',binding:{character:card.id}}})).json();
+ const list=url=>url.pathname==='/api/stories/page'&&url.searchParams.get('character')===card.id;
+ await page.route(list,route=>route.fulfill({status:503,json:{error:'List unavailable'}}),{times:2});
+ await panel(page,'Персонажи');await page.getByRole('button',{name:'Открыть '+name,exact:true}).click();
+ await expect(page.locator('.character-open-warning')).toContainText('List unavailable');
+ await page.getByRole('button',{name:'Повторить загрузку чатов',exact:true}).click();
+ const rows=page.locator('#character-old-stories .character-story-link');
+ await expect(rows).toHaveCount(1);await rows.click();
+ await expect(page.locator('#story-title')).toHaveText(story.title);
+ await expect(page.locator('.message .body')).toHaveText('Retained text');
+});
+
+test('a late profile fallback cannot take over a newer character selection',async({page})=>{
+ await page.goto('/');
+ const name='Race '+randomUUID(),headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const add=async suffix=>(await page.request.post('/api/identity',{headers,data:{kind:'character',payload:{name:name+suffix}}})).json();
+ const first=await add(' first'),second=await add(' second');
+ await page.route(url=>url.pathname==='/api/stories/page'&&url.searchParams.get('character')===first.id,
+  route=>route.fulfill({status:503,json:{error:'Older request'}}));
+ let release;
+ const held=new Promise(resolve=>{release=resolve});
+ await page.route('**/api/identity/'+first.id,async route=>{await held;await route.continue()});
+ await panel(page,'Персонажи');
+ const firstTile=page.getByRole('button',{name:'Открыть '+first.name,exact:true});
+ const started=page.waitForRequest('**/api/identity/'+first.id);
+ const pending=await firstTile.elementHandle();
+ await firstTile.click();await started;
+ try{
+  await page.getByRole('button',{name:'Открыть '+second.name,exact:true}).click();
+  await expect(page.locator('#panel')).toBeHidden();
+  await page.locator('#character-defs').click();
+  await expect(page.getByLabel('Имя персонажа',{exact:true})).toHaveValue(second.name);
+ }finally{release()}
+ await expect.poll(()=>pending.evaluate(el=>el.disabled)).toBe(false);
+ await expect(firstTile).toHaveCount(0);
+ await expect(page.locator('.character-open-warning')).toHaveCount(0);
+ await expect(page.getByLabel('Имя персонажа',{exact:true})).toHaveValue(second.name);
+});

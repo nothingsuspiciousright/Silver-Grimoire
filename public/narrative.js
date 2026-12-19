@@ -757,9 +757,12 @@ export async function listCharacterStories(characterId){return (await characterS
 export function emptyCharacterStory(character){closeHistory({id:character.id,name:character.name})}
 export async function openLatestCharacterStory(characterId,guard=()=>true){
  const latest=(await characterStoriesPage(characterId,0,1)).stories[0];
- if(!latest||!guard())return false;
+ // Only an empty list may start an empty character view. A cancelled
+ // navigation must never close the current story or discard its draft.
+ if(!guard())return null;
+ if(!latest)return false;
  if(active?.id===latest.id)return true;
- return openStory(latest.id,null,guard);
+ return await openStory(latest.id,null,guard)?true:null;
 }
 export async function listAssistantStories(){return (await(await api('')).json()).stories.filter(s=>s.assistant)}
 
