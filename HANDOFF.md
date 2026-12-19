@@ -1,5 +1,15 @@
 # ✧ Handoff — current development checkpoint
 
+## 19 December 2026 · Interrupted volumes and character access
+
+Working branch `experiment/silly-streaming`, starting from `2d1294c`. Two application commits plus this journal update.
+
+- [8963c57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8963c573b0dbd110e23f89aa0d5d0d26fdd9239b) — `lib/chronicle-service.js`, `public/memory.js`, `lib/astral-auditor.js`, `lib/evidence-core.js`, `test/chronicle-cycle.test.js`, `test/chronicle-audit-repair.test.js`, `test/quarantine-review.test.js`. A frozen volume can match its stored draft even when a changed swipe, renumbering or the protected tail prevents applying it. Status now checks the live draft and frozen citation positions. The existing full server verification remains in place. A repeated exact primary proof on an ordinary Genesis or Anima verdict preserves the existing quotation and requires the usual privacy checks.
+- The new cycle uses a disposable story and mock completions. It covers a cut stream, backup restoration, resume, a lost acknowledgement after saving, prevention of duplicate commits, classification, explicit recovery from quarantine, hidden recap-only knowledge, inspection of the next generation request, stale source blocking and undo. The original and selected swipe are checked separately.
+- [89c5823](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/89c58239f27f8c063430b513f3533a2481e708a8) — `public/identity.js`, `public/narrative.js`, `browser/identity.spec.mjs`. An imported JSONL opened correctly. Forcing a 503 on its next read left the error above the viewport in a scrolled catalog. Failure now opens the profile and its chat picker. Retry, late responses and retention of the active draft are covered. This reproduces one failure path. The device report could have another cause.
+- Local results on the combined code — 418 Node tests passed, 64 Playwright checks passed across desktop Chromium and Pixel 7 emulation for identity and the memory view. Syntax checks passed on all ten changed source and test files. These are local subsets. Check the GitHub run for the tip of the working branch. FA03 and FA05 remain open for real play and device evidence. No paid provider calls or user data were used.
+- Next — LR02–03. Replay a second lesson and an indirect location cue under a 10k memory budget. Check the final request for prior success without invented mastery, current versus historical state, private knowledge and branch isolation. Compare with 30k and record any omissions.
+
 ## 19 December 2026 · Chronicle, Psyche and stabilization queue
 
 Working branch `experiment/silly-streaming`. Latest verified application revision [8c9ea87](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8c9ea87f6143d71896413ea419b0cc866b0d9218). The current plan and acceptance register were reconciled against GitHub Actions [50483427153](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50483427153). All three jobs passed.

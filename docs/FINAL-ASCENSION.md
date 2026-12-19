@@ -2,6 +2,12 @@
 
 2026-12-13 · v0.5.0-dev.10 · experiment/silly-streaming
 
+## 19 December 2026 · Local recovery checks
+
+- FA03, [8963c57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8963c573b0dbd110e23f89aa0d5d0d26fdd9239b). The synthetic cycle now reaches the next generation request after restart, classification, explicit quarantine recovery and undo. Changed sources and newly protected rows disable stale volume recovery. A hidden association retains unconfirmed knowledge permissions. Ordinary play and provider behavior remain open.
+- FA05, [89c5823](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/89c58239f27f8c063430b513f3533a2481e708a8). The latest imported chat opened in desktop and mobile Chromium. On a simulated read failure the character profile, chat selection and active draft remained accessible. Retrying the chat list worked. Device-level confirmation remains open.
+- Local subsets passed 418 Node tests and 64 browser checks. See [HANDOFF](../HANDOFF.md) for scope.
+
 ## 19 December 2026 · Application evidence
 
 - Source [8c9ea87](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8c9ea87f6143d71896413ea419b0cc866b0d9218), run [50483427153](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50483427153). Upstream, deployment and browser jobs succeeded. Main suite 1,250 passed, 35 skipped, 0 failed. Browser regression 426 passed plus 2 separate Ascension checks.

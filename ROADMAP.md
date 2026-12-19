@@ -10,6 +10,8 @@
 - Already implemented on this branch — Assistant editing, ZIP chat import and character merge, chat sorting, untouched empty-chat cleanup, streaming switch, updater cover, connection key retention and the first Starbridge package. Verify reported failures separately.
 - The latest Chronicle changes handle unknown candidate types in the audit, check Psyche ownership, distinguish actual end citations from dates, refresh source numbering and keep extraction bundled for larger volumes. Existing volumes retain their original interpretation. No production story was rewritten.
 
+- LR02 and early LR05, 19 Dec. [8963c57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8963c573b0dbd110e23f89aa0d5d0d26fdd9239b) exercises the full recovery and audit cycle through the next compiled request. [89c5823](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/89c58239f27f8c063430b513f3533a2481e708a8) opens the profile when a chat fails to load. Local synthetic and browser results are in [HANDOFF](HANDOFF.md). The cause of the original device incident remains unconfirmed.
+
 ### Working target through 29 December 2026
 
 Aim for a reproducible release candidate on the working branch. Dates are planning targets in Moscow time. Reproduce defects early, keep the final day free for fixes and retests. Record missing external evidence explicitly.
@@ -58,7 +60,7 @@ First functional increment implemented at owner request on 2026-12-18. Keep the 
 - At the end of each coherent batch, update HANDOFF with branch, commit, changed files, tests actually run/results, open defects and exact next action. Update Final Ascension/TODO when evidence or acceptance changes; update this roadmap when priorities change.
 - On resuming a new chat: read this section, Final Ascension and latest HANDOFF; verify current branch head and CI; continue first unresolved item. Historical checkpoints must not override the owner-confirmed working branch.
 
-**Next action:** LR02. Trace a complete volume through the auditor and final RP request, including an interruption and a changed swipe. Investigate the intermittent character-opening report early in the same window.
+**Next action** — LR02–03. Replay a second lesson and an indirect location cue under a 10k memory budget. Check the final request for prior success without invented mastery, current versus historical state, private knowledge and branch isolation. Compare with 30k and record any omissions.
 
 ---
 
