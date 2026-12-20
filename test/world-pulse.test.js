@@ -1,5 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createLibrary} from '../lib/library-store.js';
+import {createNarrative} from '../lib/narrative-store.js';
+import {createIdentity} from '../lib/identity-store.js';
+import {createRoleplaySpectrum} from '../lib/spectrum-store.js';
+import {createGeneration} from '../lib/generation.js';
 import {replayAnima,stripDelta,animaPrompt,packAnimaRows,historicalAnimaLines} from '../lib/world-pulse/anima.mjs';
 import {projectWorldPulse,worldPulseEnabled} from '../lib/world-pulse/adapter.mjs';
 import {splitMessage,streamProjection,cleanCopy} from '../public/manuscript-core.js';
@@ -7,6 +15,77 @@ const row=(i,mes,is_user=false)=>({mes,is_user,name:is_user?'Player':'Narrator',
 const reply=(text,ops=[])=>'<ru>'+text+'</ru>'+(ops.length?'<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->':'')+'\n<en><details><summary>recap</summary>'+text+'</details></en>';
 const add={op:'ADD',id:'letter_pending',kind:'task',text:'Deliver the sealed letter',scope:'HIDDEN',known:['Alice']};
 const memory={mode:'chronicle',recent:5,evidenceConfig:{anima:true},volumes:[],facts:[],candidates:[]};
+
+test('a discovery alone calls for a delta and the shipped example can start an empty journal',()=>{
+ const {base,full}=projectWorldPulse([],memory);
+ assert.equal(base,full);
+ assert.match(base,/MEANWHILE.*Who learned what/);
+ assert.match(base,/discovery or disclosure alone requires a delta/);
+ assert.match(base,/only confirmed knowers/);
+ assert.match(base,/REVEAL.*only new confirmed recipients/);
+ assert.match(base,/Omit the comment if no operation qualifies/);
+ const examples=base.match(/<!--SC_WORLD_DELTA [^\r\n]*?-->/g);
+ assert.equal(examples?.length,1);
+ const scene='Ada and Bea read the ledger together.';
+ const plain=reply(scene);
+ assert.equal(replayAnima([row(0,plain)]).applied,0);
+ const stored=row(0,plain.replace('<en>',examples[0]+'\n<en>'));
+ const journal=replayAnima([stored]);
+ assert.deepEqual(journal.errors,[]);
+ assert.equal(journal.active.length,1);
+ const [fact]=journal.active;
+ assert.equal(fact.kind,'knowledge');
+ assert.equal(fact.scope,'HIDDEN');
+ assert.deepEqual(fact.known,['Ada','Bea']);
+ assert.equal(stripDelta(stored.mes),plain);
+});
+
+test('a private cutaway reaches the next request, and only the disclosed clue gains a new holder',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'pulse-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),n=createNarrative(root,createLibrary(root),identity);
+ const spectrum=createRoleplaySpectrum(root,n,identity);
+ await spectrum.saveShared({settings:{context:100000,output:8000}});
+ let v=await n.create({title:'Observatory',text:'Mira is in the garden.'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:4,budget:10000}});
+ const clue={op:'ADD',kind:'knowledge',id:'signal_origin',text:'The log locates the signal in the east tower.',scope:'HIDDEN',known:['Iris','Leo']};
+ const theory={...clue,id:'signal_cause',text:'The observer proposed that fog might distort the signal.'};
+ const answers=[
+  reply('Mira rested in the garden. [MEANWHILE] Iris and Leo read the log together. '+clue.text+' '+theory.text,[clue,theory]),
+  reply('Iris read Mira the log entry locating the signal in the east tower.',[{op:'REVEAL',id:clue.id,known:['Mira']}])
+ ];
+ const requests=[];
+ const generate=createGeneration(n,spectrum,identity,async(_,options)=>{
+  const content=answers[requests.length];
+  requests.push(JSON.parse(options.body).messages);
+  return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
+ });
+ const connection={endpoint:'https://example.invalid/v1',key:'',keyless:true,model:'mock',stream:false};
+ for(const draft of ['Wait.','Ask Iris about the signal.']){
+  v=await generate({story:v.id,revision:v.revision,draft,connection},new AbortController().signal,()=>{});
+  const message=(await n.snapshot(v.id)).rowIds.at(-1);
+  const delivery=await n.readMemoryDelivery(v.id,message,v.revision,0);
+  const entries=delivery.entries.filter(e=>e.source==='memory:world-pulse');
+  assert.equal(entries.length,1);
+  assert.ok(delivery.wireObserved&&entries[0].confirmed);
+  assert.match(entries[0].text,/discovery or disclosure alone requires a delta/);
+ }
+ assert.equal(requests.length,2);
+ const records=messages=>messages.filter(m=>m.role==='system'&&m.content.includes('[SOLA ANIMA | CURRENT WORLD STATE]'))
+  .flatMap(m=>m.content.split('\n').filter(line=>line.startsWith('{"id":')).map(JSON.parse));
+ const initial=[clue,theory].map(({id,known})=>[id,known]);
+ const audience=messages=>records(messages).map(({id,known})=>[id,known]);
+ assert.deepEqual(audience(requests[0]),[]);
+ assert.deepEqual(audience(requests[1]),initial);
+ assert.ok(records(requests[1]).every(r=>r.scope==='HIDDEN'&&r.kind==='knowledge'));
+ assert.equal(records(requests[1])[1].text,theory.text);
+ assert.ok(!requests[1].some(m=>m.role==='assistant'&&m.content.includes('SC_WORLD_DELTA')));
+ const next=await spectrum.preview({story:v.id,revision:v.revision,draft:'.'});
+ assert.deepEqual(audience(next.messages),[[clue.id,['Iris','Leo','Mira']],initial[1]]);
+ const retry=await spectrum.preview({story:v.id,revision:v.revision,generationMode:'regenerate'});
+ assert.deepEqual(audience(retry.messages),initial);
+ assert.deepEqual((await n.memory(v.id)).memory.facts,[]);
+});
 
 test('original journal restores selected timeline and rejects malformed atomic updates',()=>{
  const rows=[row(0,reply('Alice keeps a sealed letter.',[add])),row(1,reply('Alice delivered the letter.',[{op:'DONE',id:add.id}]))];
@@ -26,6 +105,9 @@ test('volume-owned exact source produces dynamic hint and ACK retires it',()=>{
  const m={...memory,volumes:[v],facts:[{kind:'anima',scope:'current',category:'obligation',text:'Deliver the sealed letter',quote:'Alice keeps a sealed letter.',source:rows[0]._memoryRef,volumeId:v.id,hidden:true,knows:['Alice']}]};
  assert.equal(projectWorldPulse(rows,{...m,candidates:m.facts,facts:[]}).diagnostics.hints,0);
  const p=projectWorldPulse(rows,m);assert.equal(p.diagnostics.hints,1);
+ assert.doesNotMatch(p.base,/ackTemplate/);
+ assert.match(p.full,/ACK records review only/);
+ assert.match(p.full,/discovery or disclosure alone requires a delta/);
  const id=p.full.match(/"id":"(hint_[^"]+)"/)[1];
  const ack={op:'ACK',id,evidence:[{ref:0,quote:'Alice keeps a sealed letter.'}]};
  const next=[...rows,row(8,reply('Alice checks the letter.',[ack]))];
