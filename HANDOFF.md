@@ -1,5 +1,15 @@
 # ✧ Handoff — current development checkpoint
 
+## 20 December 2026 · Competing excerpts and spare recall slots
+
+Working branch `experiment/silly-streaming`. The [previous revision](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50556950814) passed all three jobs. [8a96e8d](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8a96e8de29b370de9d3afb0cb17d7e7f8a098653) changes optional automatic recall in Living Memory. No source data, knowledge permissions or generator settings change.
+
+- `lib/stable-memory.js` collects current, eligible excerpt text only after checking the volume and protected ranges. `lib/archive-variants.js` compares short parallel sentences using the requested distinguishing word, two shared clues in one clause, typed details or a clear transfer direction. `lib/memory-core.js` passes the temporary preferences to `lib/eternal-memory.js`. Only a more specific passage already selected within budget can defer a parallel version. Manual results, stored volumes, reviewed records and independent follow-ups stay available. The composer reports a count in `parallelDeferred`.
+- `test/archive-variants.test.js` runs six focused synthetic examples with a normal turn, period and swipe at 10k and 30k. At three slots, all 36 requests retained the target while extra parallel excerpts dropped from 72 to zero. One slot retained 36/36 both times. Controls cover broad and comparative questions, manual search, new context, ambiguity and budget fallback.
+- A separate eight-scene set with more varied wording measured 16 requests per slot limit. All 16 kept the target at one and three slots. Across the three-slot requests, other excerpts fell from 32 to 18. Some contain independent details, so the count is not a factual error rate. Both sets use a 100k window and 8k output reserve. No live generation, paid calls or personal archives.
+- The local subset passed 510 tests. The unchanged 810-document suite retained 36/36 at default and wide budgets, 19/36 at one slot and 0/36 with recall disabled. The older 16-query suite retained 16/16 and included 20 competing excerpts, previously 32. General paraphrases and one-slot ranking remain open. The checks measure compiled prompts. Live generation remains unverified.
+- Next — LR04. Compare two sanitized presets against the same local provider replay. Trace the first payload difference, streamed chunks, finish metadata, continuation, swipe and persisted recap. Keep actual provider behavior and Android play as separate evidence.
+
 ## 20 December 2026 · Bilingual episodes and archive selection
 
 Working branch `experiment/silly-streaming`. The earlier Chronicle and character recovery package at `7f636e2` passed [all three jobs](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50526926404), including 1,252 main tests with 35 skipped and 432 + 2 browser checks.
@@ -13,7 +23,6 @@ Working branch `experiment/silly-streaming`. The earlier Chronicle and character
 - `test/transfer-order.test.js` tests one recall slot, two directions, two archive orders, two budgets and three modes (text, dot, swipe). All 24 combinations delivered the right watch transfer across competing places and objects. A different story sharing the index root kept its own details. Under three slots the reverse may still be available as history.
 - `test/episode-continuity-compiler.test.js` now checks a literal period, three periods and a Unicode ellipsis with a prior scene on send and swipe at both budgets. All 12 kept the marker, scene and linked historical evidence. The existing special search for scheduled public commitments on the story date or the next day applies only to a single period. No change to that behavior or to the text sent by the player.
 - Local combined subset passed 506 tests. Default and wide delivery stayed at 36/36. The previous 16-query suite reached 16/16 with zero decoy-only cases, but each target still shared the prompt with two competing passages. These are regression results on previously examined examples. All tests use synthetic content and no external generation.
-- Next — LR02–03. Measure distracting passages and mismatched object details on fresh synthetic cases with one and three slots. Keep the two previous sets unchanged for regression. Check real play separately. LR04 follows with a sanitized two-preset comparison.
 
 ## 19 December 2026 · Interrupted volumes and character access
 

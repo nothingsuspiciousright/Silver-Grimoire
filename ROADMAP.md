@@ -14,6 +14,8 @@
 
 - LR02–03, 20 Dec. [da63e38](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/da63e38d8c70b4cc0346915c62fbe4f72257ce3b) and [0769cc9](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/0769cc995653a6dd468f8452d8fdf50f75809fb0) cover bilingual event links and early archive selection. Default synthetic target delivery improved to 36/36. The second set initially delivered 15/16. [070567e](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/070567ec894c6054de1c32d9c126aaecc9df05c6) prioritizes matching transfer roles and covers dot continuations. The unchanged sets now deliver 36/36 and 16/16, with competing passages still present. See [HANDOFF](HANDOFF.md) for limitations.
 
+- LR02–03, 20 Dec. [8a96e8d](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8a96e8de29b370de9d3afb0cb17d7e7f8a098653) checks competing archive details under one and three slots, including dot continuations. Three-slot variant counts fell from 72 to zero on focused examples and other excerpts from 32 to 18 on a separate set, preserving target delivery. See [HANDOFF](HANDOFF.md) for remaining limits.
+
 ### Working target through 29 December 2026
 
 Aim for a reproducible release candidate on the working branch. Dates are planning targets in Moscow time. Reproduce defects early, keep the final day free for fixes and retests. Record missing external evidence explicitly.
@@ -62,7 +64,7 @@ First functional increment implemented at owner request on 2026-12-18. Keep the 
 - At the end of each coherent batch, update HANDOFF with branch, commit, changed files, tests actually run/results, open defects and exact next action. Update Final Ascension/TODO when evidence or acceptance changes; update this roadmap when priorities change.
 - On resuming a new chat: read this section, Final Ascension and latest HANDOFF; verify current branch head and CI; continue first unresolved item. Historical checkpoints must not override the owner-confirmed working branch.
 
-**Next action** — LR02–03. Measure distracting passages and mismatched object details on fresh synthetic cases with one and three slots. Keep the two previous sets unchanged for regression. Check real play separately. LR04 follows with a sanitized two-preset comparison.
+**Next action** — LR04. Compare two sanitized presets against the same local provider replay. Trace the first payload difference, streamed chunks, finish metadata, continuation, swipe and persisted recap. Keep actual provider behavior and Android play as separate evidence.
 
 ---
 
