@@ -1885,6 +1885,20 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
 #panel .silver-grimoire .prompt-order-tools .prompt-remove{margin-inline-start:auto}
 @media(max-width:380px){#panel .silver-grimoire{padding:4px}#panel .silver-grimoire .prompt-row-title{font-size:12px}#panel .silver-grimoire .prompt-amount{flex-basis:38px;max-width:38px;font-size:9px}#panel .grimoire-toolbar>.icon-button{flex-basis:29px;width:29px;min-width:29px}}
 
+/* Always-on instructions in the same list as ordinary prompts. */
+#panel .silver-grimoire .spectrum-block.prompt-builtin{
+ background:linear-gradient(108deg,rgba(193,202,218,.15),rgba(176,187,209,.065) 75%);
+ border:1px solid rgba(183,195,216,.27);
+}
+#panel .prompt-builtin .prompt-lock{display:grid;place-items:center;flex:0 0 36px;color:color-mix(in srgb,var(--ink) 66%,#b5bed0)}
+#panel .prompt-builtin .prompt-lock svg{width:16px;height:16px}
+#panel .prompt-builtin .prompt-detail{padding:4px 8px 8px}
+#panel .spectrum-view .format-actions{flex-wrap:wrap;gap:6px;margin:6px 0}
+#panel .spectrum-view .format-actions button{font-size:12px;padding:6px 9px}
+#panel .spectrum-view [data-format-key][aria-invalid=true]{border-color:var(--accent)}
+#panel .story-format .library-field{margin-top:12px}
+#panel .spectrum-view .prompt-grip:disabled{cursor:default;opacity:.22}
+
 /* Shared menu identity: use the same icon at every entry point. */
 .menu-section-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:1em;height:1em;line-height:1;vertical-align:middle;pointer-events:none}
 .menu-section-icon>svg{width:100%;height:100%;display:block}

@@ -1,6 +1,6 @@
 import {createIdentityAutosave,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {panelPaint,settleContent} from './loading.js';
-import {STORY_FORMAT,FINAL_OUTPUT_REMINDER} from './roleplay-format.js';
+import {formatDefaults,formatKeys,formatScope,formatLimit,hasFormatText,storyLayout,isPostHistory} from './roleplay-format.js';
 import {utilityDefaults,utilityPrompts,utilityKey} from './utility-prompts.js';
 import {currentStory,saveSpectrum,macroRuntime} from './narrative.js';
 import {observePreview} from './observatory.js';
@@ -14,13 +14,40 @@ async function api(path='',body){const r=await fetch('/api/spectrum'+path,body==
 function field(host,label,value='',type='text'){const l=el('label',type==='checkbox'?'setting-toggle':'library-field',label),i=el(type==='textarea'?'textarea':'input');if(type!=='textarea')i.type=type;if(type==='checkbox')i.checked=!!value;else i.value=value??'';i.setAttribute('aria-label',label);if(type==='textarea')i.rows=4;l.append(i);host.append(l);return i}
 function choice(host,label,options,value){const l=el('label','library-field',label),s=el('select');s.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option','',t);o.value=v;s.append(o)}s.value=value??'';l.append(s);host.append(l);return s}
 function download(name,data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-function mountUtilityPrompts(host,preset,readonly=false,changed=()=>{}){
- const format=el('details','panel-card story-format');
- format.append(el('summary','','🔒 Встроенный формат ответа'),el('p','panel-note','Хедер, позы и рекап добавляются перед историей. Напоминание идёт перед Post History. Для продолжения оборванного ответа сохраняется его текущая структура.'));
- for(const [title,template] of [['Формат ролевого ответа',STORY_FORMAT],['Напоминание перед Post History',FINAL_OUTPUT_REMINDER]]){
-  const text=field(format,title,template,'textarea');text.readOnly=true;text.rows=7;
+const formatLabels={format:'Формат ролевого ответа',reminder:'Напоминание перед Post History'};
+const formatNames={format:'Формат ответа',reminder:'Напоминание'};
+function mountFormatField(host,editor,entry,changed,resetPosition){
+ const {builtin:key,p}=entry;
+ const area=field(host,resetPosition?'Текст модуля':formatLabels[key],p.content,'textarea');
+ area.rows=resetPosition?9:7;area.maxLength=formatLimit;area.dataset.formatKey=key;
+ const tools=el('div','prompt-order-tools format-actions');
+ const reset=button('↺ Исходный текст',()=>apply(formatDefaults[key]));
+ reset.dataset.resetText=key;reset.disabled=p.content===formatDefaults[key];
+ reset.title='Восстановить текст для всех пресетов';
+ tools.append(reset);
+ if(resetPosition){
+  const position=button('↺ Положение',resetPosition);
+  position.title='Вернуть исходное положение в этом пресете';
+  tools.append(position);
  }
- host.append(format);
+ host.append(tools);
+ function apply(value){
+  p.content=value;
+  for(const field of editor.querySelectorAll('[data-format-key="'+key+'"]')){
+   if(field.value!==value)field.value=value;
+   field.removeAttribute('aria-invalid');
+  }
+  for(const b of editor.querySelectorAll('[data-reset-text="'+key+'"]'))b.disabled=value===formatDefaults[key];
+  changed(entry);
+ }
+ area.oninput=()=>{
+  if(hasFormatText(area.value))apply(area.value);
+  else area.setAttribute('aria-invalid','true');
+ };
+ // Clearing a textarea to replace its contents must never disable a rule.
+ area.onblur=()=>{if(!hasFormatText(area.value)){area.value=p.content;area.removeAttribute('aria-invalid')}};
+}
+function mountUtilityPrompts(host,preset,readonly=false,changed=()=>{}){
  const panel=el('details','panel-card utility-prompts'),values=utilityPrompts(preset),inputs={};
  panel.append(el('summary','','✧ Utility Prompts · 4'),el('p','panel-note','Служебные инструкции только для соответствующего действия. Вступление и продолжение используют роль user; Web Search Guidance — system только при разрешённом поиске. Не записываются в историю. Эти поля не входят в порядок модулей. Для Assistant используется отдельное встроенное продолжение.'));
  const labels={opening:['First Opening','Первое вступление в пустой истории'],openingSwipe:['Opening Swipe','Альтернативное вступление при свайпе без предшествующего диалога'],continue:['Continue','Продолжение последнего ответа'],webSearch:['Web Search Guidance','Автоматический поиск: указания модели, не техническая гарантия приватности']};
@@ -35,14 +62,14 @@ function mountUtilityPrompts(host,preset,readonly=false,changed=()=>{}){
 }
 export function mountSpectrum(parent){
  const root=el('section','spectrum-view'),status=el('p','library-status'),body=el('div','spectrum-body');root.append(status,body);parent.append(root);
- let story=currentStory(),catalog=[],record=null,loading=0,common=null;
+ let story=currentStory(),catalog=[],record=null,loading=0,common=null,formatState;
  root.starlightDirty=hasPendingIdentityEdits;root.starlightFlush=flushIdentityEdits;
  const say=t=>status.textContent=t;
  const notice=(state,error)=>say(state==='pending'?'✧ Есть изменения':state==='saving'?'✧ Сохраняется…':state==='saved'?'✧ Сохранено':'⚠ Не сохранено: '+error.message);
  const safe=fn=>async(...args)=>{try{await fn(...args)}catch(e){say(e.message)}};
  const live=()=>root.isConnected&&parent.closest('dialog')?.open;
  async function refresh(selected){
-  const n=++loading,[data,shared]=await Promise.all([api(),api('/shared')]);if(!live()||n!==loading)return;catalog=data.items;common=shared.settings;await render(selected);
+  const n=++loading,[data,shared,format]=await Promise.all([api(),api('/shared'),api('/format')]);if(!live()||n!==loading)return;catalog=data.items;common=shared.settings;formatState=format;await render(selected);
  }
  async function render(selected){
   const finish=panelPaint(body);body.replaceChildren();const state={...(story?.spectrum??{}),...(common??{}),...(story?.assistant?{context:story.spectrum?.context??100000,output:story.spectrum?.output??4096}:{})};
@@ -118,6 +145,11 @@ export function mountSpectrum(parent){
   }else inspect.append(el('p','panel-note','Открой историю, чтобы собрать локальный снимок запроса.'));
   inspect.append(el('p','panel-note','Собирает сообщения, активные лорбуки и память без отправки модели. Фактический HTTP-запрос — в Observatory.'));
   inspect.append(result);
+  const formatSnapshot=()=>({texts:formatState.texts,positions:formatState.positions});
+  const formatSave=createIdentityAutosave({snapshot:formatSnapshot,initial:JSON.stringify(formatSnapshot()),onState:notice,write:async data=>{
+   const saved=await api('/format',{...data,revision:formatState.revision});
+   formatState.revision=saved.revision;
+  }});
   let editorEpoch=0;
   const markSettings=()=>settingsSave?.changed();
   const markPreset=()=>presetSave?.changed();
@@ -125,14 +157,17 @@ export function mountSpectrum(parent){
    const n=++editorEpoch;record=null;presetSave=null;defaultGenerationEditor=null;const id=choose.value;rememberInspectedPreset(id);editor.inert=true;editor.setAttribute('aria-busy','true');order.disabled=true;
    if(!editor.childElementCount)editor.append(el('p','panel-note','Загрузка пресета…'));
    const ready=()=>{editor.inert=false;editor.removeAttribute('aria-busy');order.disabled=false;if(reveal)settleContent(editor)};
-   if(!id){editor.replaceChildren();order.onchange=null;order.replaceChildren();const o=el('option','','Стандартный');o.value='100001';order.append(o);editor.append(el('p','panel-note','Встроенный пресет: системный блок, карточка, персона, лор, история и post-history instructions.'));defaultGenerationEditor=mountGenerationEditor(editor,null,selectedConnection(story?.id),markSettings,{stored:common?.generationOptions??null,showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay});mountUtilityPrompts(editor,null,true);ready();return}
-   let v;try{v=await api('/'+id)}catch(e){if(live()&&editor.isConnected&&n===editorEpoch){editor.replaceChildren(el('p','panel-note',e.message),button('Повторить',()=>void safe(loadEditor)()));order.onchange=null;ready()}throw e}
+   const minimal=!id;
+   let v;try{v=minimal?{preset:formatState.minimal}:await api('/'+id)}catch(e){if(live()&&editor.isConnected&&n===editorEpoch){editor.replaceChildren(el('p','panel-note',e.message),button('Повторить',()=>void safe(loadEditor)()));order.onchange=null;ready()}throw e}
    if(!live()||!editor.isConnected||n!==editorEpoch)return;editor.replaceChildren();record=v;
    const preset=structuredClone(v.preset),orders=Array.isArray(preset.prompt_order)?preset.prompt_order:[];
    const wanted=order.value||state.orderKey||'100001';order.replaceChildren();for(const key of (orders.length?orders.map(x=>String(x.character_id)):['100001'])){const o=el('option','',key);o.value=key;order.append(o)}order.value=[...order.options].some(o=>o.value===wanted)?wanted:[...order.options].some(o=>o.value==='100001')?'100001':order.options[0]?.value;
-   const name=field(editor,'Название пресета',v.name),generationEditor=mountGenerationEditor(editor,preset,selectedConnection(story?.id),markPreset,{showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay}),search=field(editor,'Поиск модулей','','search'),overview=el('span','grimoire-token-total'),list=el('div','spectrum-blocks');const heading=el('div','grimoire-heading');heading.append(el('span','','✧ Prompts'),overview);editor.append(heading);search.placeholder='Название или текст модуля';search.title='Поиск по названию, содержимому, идентификатору и роли — включая отключённые модули';search.oninput=()=>{list.scrollTop=0;paint()};
+   const name=minimal?null:field(editor,'Название пресета',v.name);
+   const generationEditor=mountGenerationEditor(editor,minimal?null:preset,selectedConnection(story?.id),minimal?markSettings:markPreset,{stored:minimal?common?.generationOptions??null:null,showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay});
+   if(minimal)defaultGenerationEditor=generationEditor;
+   const search=field(editor,'Поиск модулей','','search'),overview=el('span','grimoire-token-total'),list=el('div','spectrum-blocks');const heading=el('div','grimoire-heading');heading.append(el('span','','✧ Prompts'),overview);editor.append(heading);search.placeholder='Название или текст модуля';search.title='Поиск по названию, содержимому, идентификатору и роли — включая отключённые модули';search.oninput=()=>{list.scrollTop=0;paint()};
    const normalizeSearch=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[\s\u2800]+/gu,' ').trim();
-   const matchesPrompt=(p,q)=>!q||[p.name,p.identifier,p.role,p.content].some(value=>normalizeSearch(value).includes(q));
+   const matchesPrompt=(p,q)=>!q||[p.name,p.identifier,p.role,p.content,p.formatLabel].some(value=>normalizeSearch(value).includes(q));
    let entries=[],editingOrder=order.value;
    const tokenBytes=new TextEncoder(),tokenCache=new WeakMap();let tokenTimer=0,tokenEpoch=0,tokenEngine='';
    const estimateBlock=s=>Math.ceil(tokenBytes.encode(s).length/3);
@@ -145,25 +180,91 @@ export function mountSpectrum(parent){
      try{const result=await api('/tokens',{model,texts:items.map(x=>x.text)});if(!live()||n!==editorEpoch||ticket!==tokenEpoch||model!==selectedConnection(story?.id)?.model)return;if(result.status!=='local-text'||result.counts?.length!==items.length||result.counts.some(x=>!Number.isSafeInteger(x)||x<0))return;tokenEngine=result.engine+(result.approximate?' · приблизительно':'');for(const [i,x] of items.entries())if((x.p.content??'')===x.text)tokenCache.set(x.p,{text:x.text,count:result.counts[i],approximate:result.approximate});updateAmounts()}catch{/* Keep the immediate estimate when the optional local tokenizer is unavailable. */}
     },400)
    }
-   function prepare(){editingOrder=order.value;const selectedOrder=orders.find(o=>String(o.character_id)===order.value);const by=new Map(preset.prompts.map(p=>[p.identifier,p]));const seen=new Set();entries=(selectedOrder?.order??preset.prompts.map(p=>({identifier:p.identifier,enabled:p.enabled!==false}))).map(o=>{seen.add(o.identifier);return {p:by.get(o.identifier),enabled:o.enabled!==false}}).filter(x=>x.p);paint();countLater()}
+   // Virtual rows share one text object with the fold. They are never added to
+   // preset.prompts, prompt_order, the module library or exported JSON.
+   const builtins={};
+   for(const key of formatKeys){
+    let identifier=key==='format'?'utility:story-format':'utility:final-output-reminder';
+    while(preset.prompts.some(p=>p.identifier===identifier))identifier='@'+identifier;
+    builtins[key]={builtin:key,enabled:true,p:{identifier,name:formatNames[key],formatLabel:formatLabels[key],role:'system',content:formatState.texts[key]??formatDefaults[key]}};
+   }
+   function editFormat({builtin:key,p}){
+    if(p.content===formatDefaults[key])delete formatState.texts[key];else formatState.texts[key]=p.content;
+    formatSave.changed();updateAmounts();countLater();
+   }
+   const scope=()=>formatScope(id,editingOrder);
+   const ordinary=()=>entries.filter(e=>!e.builtin);
+   const layout=positions=>storyLayout(ordinary().map(e=>({...e.p,enabled:e.enabled})),positions);
+   function arrange(){
+    const placements=layout(formatState.positions[scope()]);
+    entries=ordinary();
+    for(const {key,slot} of placements.reverse())entries.splice(slot,0,builtins[key]);
+   }
+   function setPositions(next){
+    const key=scope(),positions=formatState.positions;
+    if(JSON.stringify(positions[key]??{})===JSON.stringify(next))return;
+    if(Object.keys(next).length)positions[key]=next;else delete positions[key];
+    formatSave.changed();
+   }
+   function rememberPositions(moved){
+    const positions=formatState.positions[scope()]??{},next={};
+    const defaults=layout();
+    const ordered=entries.filter(e=>e.builtin);
+    for(const [i,entry] of ordered.entries()){
+     const key=entry.builtin,slot=entries.indexOf(entry)-i;
+     if(moved===key||Object.hasOwn(positions,key)||slot!==defaults.find(d=>d.key===key).slot)next[key]=slot;
+    }
+    if(ordered[0].builtin==='reminder'&&entries.indexOf(ordered[0])+1===entries.indexOf(ordered[1]))next.reminderFirst=true;
+    setPositions(next);
+   }
+   function resetPosition(key){
+    const next={...formatState.positions[scope()]};
+    delete next[key];delete next.reminderFirst;
+    setPositions(next);arrange();paint();revealText(builtins[key].p.identifier);
+   }
+   function prepare(){
+    editingOrder=order.value;
+    const selectedOrder=orders.find(o=>String(o.character_id)===order.value);
+    const by=new Map(preset.prompts.map(p=>[p.identifier,p]));
+    entries=(selectedOrder?.order??preset.prompts.map(p=>({identifier:p.identifier,enabled:p.enabled!==false}))).map(o=>({p:by.get(o.identifier),enabled:o.enabled!==false})).filter(x=>x.p);
+    arrange();paint();countLater();
+   }
    let expanded=null,drag=null;
    const toolbar=el('div','grimoire-toolbar'),library=el('select','prompt-library-select');library.setAttribute('aria-label','Библиотека модулей');
    const restore=transferIcon('Добавить выбранный модуль','M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2',()=>{const p=preset.prompts.find(p=>p.identifier===library.value);if(p)restoreBlock(p)});
    const erase=transferIcon('Удалить выбранный модуль из библиотеки','M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',()=>{if(library.value)deleteStored([library.value])});
    const cleanup=transferIcon('Удалить пустые новые модули','M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 8v5l3 2',()=>deleteStored(emptyBlocks().map(p=>p.identifier)));
-   const addBlock=transferIcon('Добавить модуль','M5 5h14v14H5zM12 8v8M8 12h8',()=>{const p={identifier:crypto.randomUUID(),name:'Новый модуль',role:'system',content:'',injection_position:0,injection_depth:0,injection_order:100};preset.prompts.push(p);entries.push({p,enabled:true});expanded=p.identifier;search.value='';paint();countLater();markPreset();revealText(p.identifier)});
+   const addBlock=transferIcon('Добавить модуль','M5 5h14v14H5zM12 8v8M8 12h8',()=>{const p={identifier:crypto.randomUUID(),name:'Новый модуль',role:'system',content:'',injection_position:0,injection_depth:0,injection_order:100};preset.prompts.push(p);entries.push({p,enabled:true});arrange();expanded=p.identifier;search.value='';paint();countLater();markPreset();revealText(p.identifier)});
    const emptyBlocks=()=>preset.prompts.filter(p=>!p.marker&&['Новый модуль','Новый блок'].includes(p.name)&&!String(p.content??'').trim());
    function syncLibrary(){const p=preset.prompts.find(p=>p.identifier===library.value);restore.disabled=!p||entries.some(e=>e.p.identifier===p.identifier);erase.disabled=!p||!!p.marker||entries.some(e=>e.p.identifier===p.identifier)}
-   library.onchange=syncLibrary;toolbar.append(library,restore,erase,cleanup,addBlock);editor.append(toolbar);
+   library.onchange=syncLibrary;toolbar.append(library,restore,erase,cleanup,addBlock);if(!minimal)editor.append(toolbar);
    const grimoire=el('section','silver-grimoire');grimoire.append(el('h3','grimoire-title','✧ SILVER GRIMOIRE ✧'));const columns=el('div','grimoire-columns');columns.append(el('span','','Name'),el('span','','Tokens'));grimoire.append(columns,list);editor.append(grimoire);
    function revealText(id){requestAnimationFrame(()=>{const row=list.querySelector('[data-prompt-id="'+CSS.escape(id)+'"]');const target=row?.querySelector('textarea[aria-label="Текст модуля"]')??row?.querySelector('.prompt-detail');target?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})})}
-   function removeFromList(id){entries=entries.filter(e=>e.p.identifier!==id);if(expanded===id)expanded=null;paint();countLater();markPreset()}
-   function restoreBlock(p){if(entries.some(e=>e.p.identifier===p.identifier))return;entries.push({p,enabled:true});expanded=null;search.value='';paint();countLater();markPreset()}
-   function deleteStored(ids){const selected=preset.prompts.filter(p=>ids.includes(p.identifier)&&!p.marker);if(!selected.length)return;const keys=new Set(selected.map(p=>p.identifier));if(!confirm('Удалить из библиотеки пресета '+selected.length+' модулей? Они исчезнут из всех порядков этого пресета. Предыдущие ревизии сохранятся.'))return;preset.prompts=preset.prompts.filter(p=>!keys.has(p.identifier));entries=entries.filter(e=>!keys.has(e.p.identifier));for(const o of orders)if(Array.isArray(o.order))o.order=o.order.filter(x=>!keys.has(x.identifier));if(keys.has(expanded))expanded=null;paint();countLater();markPreset()}
+   function removeFromList(id){entries=entries.filter(e=>e.p.identifier!==id);if(expanded===id)expanded=null;afterRemoval()}
+   function restoreBlock(p){if(entries.some(e=>e.p.identifier===p.identifier))return;entries.push({p,enabled:true});arrange();expanded=null;search.value='';paint();countLater();markPreset()}
+   function deleteStored(ids){const selected=preset.prompts.filter(p=>ids.includes(p.identifier)&&!p.marker);if(!selected.length)return;const keys=new Set(selected.map(p=>p.identifier));if(!confirm('Удалить из библиотеки пресета '+selected.length+' модулей? Они исчезнут из всех порядков этого пресета. Предыдущие ревизии сохранятся.'))return;preset.prompts=preset.prompts.filter(p=>!keys.has(p.identifier));entries=entries.filter(e=>!keys.has(e.p.identifier));for(const o of orders)if(Array.isArray(o.order))o.order=o.order.filter(x=>!keys.has(x.identifier));if(keys.has(expanded))expanded=null;afterRemoval()}
    function paintLibrary(){const prior=library.value,ordered=new Set(entries.map(e=>e.p.identifier));library.replaceChildren();const placeholder=el('option','','✧ Библиотека модулей · '+preset.prompts.length);placeholder.value='';if(search.value.trim())placeholder.textContent+=' · найдено '+preset.prompts.filter(p=>matchesPrompt(p,normalizeSearch(search.value))).length;library.append(placeholder);for(const [label,inOrder] of [['В списке',true],['Вне списка',false]]){const group=el('optgroup');group.label=label;for(const p of preset.prompts.filter(p=>ordered.has(p.identifier)===inOrder&&matchesPrompt(p,normalizeSearch(search.value)))){const option=el('option','',p.name||p.identifier);option.value=p.identifier;group.append(option)}if(group.childElementCount)library.append(group)}library.value=[...library.options].some(o=>o.value===prior)?prior:'';const blanks=emptyBlocks();cleanup.hidden=!blanks.length;cleanup.setAttribute('aria-label','Удалить пустые новые модули ('+blanks.length+')');cleanup.title=cleanup.getAttribute('aria-label');syncLibrary()}
-   function move(from,to){if(from===to||from<0||to<0||from>=entries.length||to>=entries.length)return;const [item]=entries.splice(from,1);entries.splice(to,0,item);paint();markPreset();const grip=list.querySelector('[data-prompt-id="'+CSS.escape(item.p.identifier)+'"] .prompt-grip');grip?.focus({preventScroll:true})}
+   function afterRemoval(){
+    // Only custom positions need their slot adjusted after an ordinary deletion.
+    const next={...formatState.positions[scope()]};
+    let slot=0;
+    for(const e of entries){
+     if(!e.builtin)slot++;
+     else if(Object.hasOwn(next,e.builtin))next[e.builtin]=slot;
+    }
+    setPositions(next);arrange();paint();countLater();markPreset();
+   }
+   function move(from,to){
+    if(from===to||from<0||to<0||from>=entries.length||to>=entries.length)return;
+    const prior=ordinary(),[item]=entries.splice(from,1);entries.splice(to,0,item);
+    rememberPositions(item.builtin);
+    if(!minimal&&ordinary().some((e,i)=>e!==prior[i]))markPreset();
+    paint();
+    const grip=list.querySelector('[data-prompt-id="'+CSS.escape(item.p.identifier)+'"] .prompt-grip');
+    grip?.focus({preventScroll:true});grip?.scrollIntoView({block:'nearest'});
+   }
    function beginDrag(event,index,grip){
-    if(drag||event.button!==0||!event.isPrimary)return;
+    if(drag||grip.disabled||event.button!==0||!event.isPrimary)return;
     const source=grip.closest('.spectrum-block');event.preventDefault();grip.setPointerCapture(event.pointerId);
     let y=event.clientY,target=null,after=false,frame=0,started=false;
     const clearMark=()=>{target?.classList.remove('drop-before','drop-after');target=null};
@@ -189,12 +290,38 @@ export function mountSpectrum(parent){
      const grip=el('button','prompt-grip','☰');grip.type='button';grip.title='Перетащить модуль · ↑ ↓ на клавиатуре';grip.setAttribute('aria-label','Переместить '+(p.name||p.identifier));grip.onpointerdown=e=>beginDrag(e,i,grip);grip.onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();move(i,i+(e.key==='ArrowUp'?-1:1))}};
      const up=button('↑',()=>move(i,i-1)),down=button('↓',()=>move(i,i+1));
      up.disabled=!i;down.disabled=i===entries.length-1;up.setAttribute('aria-label','Поднять '+(p.name||p.identifier));down.setAttribute('aria-label','Опустить '+(p.name||p.identifier));
-     toggle.onchange=()=>{e.enabled=toggle.checked;d.classList.toggle('prompt-disabled',!e.enabled);amount.textContent=e.enabled?labelBlock(p):'—';updateOverview();markPreset()};
-     d.classList.toggle('prompt-disabled',!e.enabled);const amount=el('span','prompt-amount',e.enabled?labelBlock(p):'—');amount.title='Токены текста до раскрытия макросов; точнее — в Prompt Inspector';const remove=transferIcon('Убрать из списка: '+(p.name||p.identifier),'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',()=>removeFromList(p.identifier));remove.classList.add('prompt-remove');const edit=transferIcon('Редактировать: '+(p.name||p.identifier),'M4 20h4L20 8l-4-4L4 16v4M13 7l4 4',()=>title.click());edit.classList.add('prompt-edit-icon');edit.setAttribute('aria-expanded',String(expanded===p.identifier));row.append(grip,title,edit,toggle,amount);d.append(row);list.append(d);
+     toggle.onchange=()=>{
+      e.enabled=toggle.checked;
+      if(p.identifier==='chatHistory'||isPostHistory(p)){arrange();paint()}
+      else{d.classList.toggle('prompt-disabled',!e.enabled);amount.textContent=e.enabled?labelBlock(p):'—';updateOverview()}
+      markPreset();
+     };
+     d.classList.toggle('prompt-disabled',!e.enabled);const amount=el('span','prompt-amount',e.enabled?labelBlock(p):'—');amount.title='Токены текста до раскрытия макросов; точнее — в Prompt Inspector';const remove=transferIcon('Убрать из списка: '+(p.name||p.identifier),'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',()=>removeFromList(p.identifier));remove.classList.add('prompt-remove');const edit=transferIcon('Редактировать: '+(p.name||p.identifier),'M4 20h4L20 8l-4-4L4 16v4M13 7l4 4',()=>title.click());edit.classList.add('prompt-edit-icon');edit.setAttribute('aria-expanded',String(expanded===p.identifier));
+     if(e.builtin){
+      d.classList.add('prompt-builtin');d.dataset.builtin=e.builtin;
+      const lock=el('span','prompt-lock');lock.setAttribute('role','img');lock.setAttribute('aria-label','Встроенный промпт');lock.title='Встроенный промпт · всегда включён';
+      lock.append(transferIcon('','M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3').firstElementChild);
+      title.querySelector('.prompt-type-glyph').textContent='✧';
+      row.append(grip,title,edit,lock,amount);
+     }else if(minimal){
+      grip.disabled=true;grip.title='Встроенный минимальный пресет';
+      row.append(grip,title,amount);
+     }else row.append(grip,title,edit,toggle,amount);
+     d.append(row);list.append(d);
      if(expanded!==p.identifier)continue;
-     const detail=el('div','prompt-detail'),orderTools=el('div','prompt-order-tools');orderTools.append(up,down,remove);d.append(detail);
+     const detail=el('div','prompt-detail'),orderTools=el('div','prompt-order-tools');d.append(detail);
+     if(e.builtin){
+      detail.append(el('p','panel-note','Встроенный промпт · system. Текст общий для всех пресетов. Положение сохраняется только здесь.'));
+      mountFormatField(detail,editor,e,editFormat,()=>resetPosition(e.builtin));
+      orderTools.append(up,down);detail.append(orderTools);continue;
+     }
+     if(minimal){
+      detail.append(el('p','panel-note',p.content||'Динамический маркер · '+p.identifier));continue;
+     }
+     orderTools.append(up,down,remove);
      if(!p.marker){const t=field(detail,'Текст модуля',p.content??'','textarea');t.rows=9;t.oninput=()=>{p.content=t.value;amount.textContent=e.enabled?labelBlock(p):'—';updateOverview();paintLibrary();countLater();markPreset()}}else detail.append(el('p','panel-note','Динамический маркер · '+p.identifier));
-     const nm=field(detail,'Название модуля',p.name??p.identifier);nm.oninput=()=>{p.name=nm.value;title.querySelector('.prompt-name').textContent=p.name;paintLibrary();markPreset()};
+     const nm=field(detail,'Название модуля',p.name??p.identifier),wasPost=isPostHistory(p);nm.oninput=()=>{p.name=nm.value;title.querySelector('.prompt-name').textContent=p.name;paintLibrary();markPreset()};
+     nm.onchange=()=>{if(wasPost!==isPostHistory(p)){arrange();paint()}};
      const r=choice(detail,'Роль модуля',[['system','system'],['user','user'],['assistant','assistant']],p.role??'system');r.onchange=()=>{p.role=r.value;markPreset()};
      const pos=choice(detail,'Позиция модуля',[['0','В порядке пресета'],['1','В глубине истории']],String(p.injection_position??0));pos.onchange=()=>{p.injection_position=Number(pos.value);markPreset()};
      const dep=field(detail,'Глубина модуля',p.injection_depth??0,'number');dep.oninput=()=>{p.injection_depth=Number(dep.value);markPreset()};
@@ -204,10 +331,15 @@ export function mountSpectrum(parent){
     if(q&&!list.childElementCount)list.append(el('p','panel-note',preset.prompts.some(p=>matchesPrompt(p,q))?'Совпадения есть в библиотеке модулей, вне текущего порядка.':'Ничего не найдено по названию или тексту модуля.'));
     paintLibrary();list.scrollTop=scrollTop;if(focusId&&focusKind){const row=list.querySelector('[data-prompt-id="'+CSS.escape(focusId)+'"]');row?.querySelector(focusKind==='title'?'.prompt-row-title':'.prompt-grip')?.focus({preventScroll:true})}
    }
-   const commitOrder=()=>{const rows=entries.map(e=>({identifier:e.p.identifier,enabled:e.enabled}));const o=orders.find(x=>String(x.character_id)===editingOrder);if(o)o.order=rows;else {orders.push({character_id:editingOrder,order:rows});preset.prompt_order=orders};};
+   const commitOrder=()=>{const rows=ordinary().map(e=>({identifier:e.p.identifier,enabled:e.enabled}));const o=orders.find(x=>String(x.character_id)===editingOrder);if(o)o.order=rows;else {orders.push({character_id:editingOrder,order:rows});preset.prompt_order=orders};};
    order.onchange=()=>{commitOrder();prepare();markSettings()};prepare();
 
-   const collectUtilities=mountUtilityPrompts(editor,preset,false,markPreset);
+   const format=el('details','panel-card story-format');
+   format.append(el('summary','','🔒 Встроенный формат ответа'),el('p','panel-note','Тексты сохраняются автоматически для всех ролевых пресетов. Если очистить поле, вернётся последний текст. По умолчанию формат стоит перед историей, а напоминание — перед Post History. Перемещай серебристые строки выше, чтобы изменить порядок в этом пресете.'));
+   for(const entry of Object.values(builtins))mountFormatField(format,editor,entry,editFormat);
+   editor.append(format);
+   const collectUtilities=mountUtilityPrompts(editor,minimal?null:preset,minimal,markPreset);
+   if(minimal){ready();return}
    const snapshot=()=>{commitOrder();collectUtilities();if(generationEditor.touched||generationEditor.stored)preset.extensions={...preset.extensions,[generationKey]:generationEditor.snapshot()};return {name:name.value,preset}};
    presetSave=createIdentityAutosave({snapshot,initial:JSON.stringify(snapshot()),onState:notice,write:async value=>{const saved=await api('/'+v.id,{...value,revision:v.revision});v=saved;record=saved;const entry=catalog.find(x=>x.id===saved.id);if(entry){entry.name=saved.name;entry.revision=saved.revision;fillChoices(choose.value)}document.dispatchEvent(new Event('starlight:display-rules'))}});
    name.oninput=markPreset;
@@ -227,7 +359,7 @@ export function mountSpectrum(parent){
    if(choose.value===activeChoice)return;
    if(manageBusy){choose.value=activeChoice;return}
    choose.disabled=true;file.disabled=true;syncTransfer();const previous=activeChoice;let loadingNew=false;
-   const task=(async()=>{await presetSave?.flush();loadingNew=true;await loadEditor();activeChoice=choose.value;lastGlobal='';markSettings()})();
+   const task=(async()=>{await Promise.all([presetSave?.flush(),formatSave.flush()]);loadingNew=true;await loadEditor();activeChoice=choose.value;lastGlobal='';markSettings()})();
    settingsSave.hold(task);
    try{await task;await settingsSave.flush()}catch(e){if(activeChoice===previous){choose.value=previous;if(loadingNew)await safe(loadEditor)()}throw e}finally{choose.disabled=false;file.disabled=false;syncTransfer();paintManage()}
   }

@@ -29,6 +29,7 @@ import {createSummaryService} from './lib/summary-service.js';
 import {createChronicleService} from './lib/chronicle-service.js';
 import {createEvidenceService} from './lib/evidence-service.js';
 import {createRoleplaySpectrum} from './lib/spectrum-store.js';
+import {defaultPreset} from './lib/spectrum-core.js';
 import {createIsolatedTokenizer} from './lib/isolated-runtime.js';
 import {createDemoSeeder} from './lib/demo-seed.js';
 import {createIdentity,pngCard} from './lib/identity-store.js';
@@ -579,13 +580,15 @@ const server=createServer(async(req,res)=>{
      try{
       const path=url.pathname.split('/'),id=path[3],valid=/^[a-f0-9]{32}$/.test(id||'');
       if(req.method==='GET'&&url.pathname==='/api/spectrum'){json(res,200,await spectrum.list({trash:url.searchParams.get('trash')==='1'}));return}
+      if(req.method==='GET'&&url.pathname==='/api/spectrum/format'){json(res,200,{...await spectrum.readFormat(),minimal:defaultPreset()});return}
       if(req.method==='GET'&&url.pathname==='/api/spectrum/shared'){json(res,200,{settings:await spectrum.shared()});return}
       if(req.method==='GET'&&valid&&path.length===4){json(res,200,await spectrum.get(id));return}
-      if(req.method==='POST'&&(url.pathname==='/api/spectrum'||url.pathname==='/api/spectrum/preview'||url.pathname==='/api/spectrum/tokens'||url.pathname==='/api/spectrum/shared'||url.pathname==='/api/spectrum/bulk'||valid&&path.length===4)){
+      if(req.method==='POST'&&(url.pathname==='/api/spectrum'||url.pathname==='/api/spectrum/preview'||url.pathname==='/api/spectrum/tokens'||url.pathname==='/api/spectrum/shared'||url.pathname==='/api/spectrum/format'||url.pathname==='/api/spectrum/bulk'||valid&&path.length===4)){
        if(req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
        let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8*1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
        let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
        if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid body');
+       if(id==='format'){json(res,200,await spectrum.saveFormat(body));return}
        if(id==='tokens'){
         const {model,texts}=body;
         if(!Array.isArray(texts)||texts.length>512||texts.some(t=>typeof t!=='string')||texts.reduce((n,t)=>n+Buffer.byteLength(t),0)>4*1024*1024)throw new LibraryError('Invalid token-count batch',400);
