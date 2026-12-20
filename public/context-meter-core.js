@@ -49,7 +49,7 @@ export function orbitTokenLayers(tokenization,budget){
  if(!t)return null;
  const blocks=tokenization.blocks??[];
  if(!blocks.length||!budget?.memoryBudget)return t;
- const moved=blocks.filter(b=>b.group==='memory'&&['memory:echoes-instruction','memory:psyche-instruction','memory:divergence-instruction','memory:narrative-instruction','memory:layer-identity-instruction'].includes(b.source)&&Number.isFinite(b.tokens)).reduce((n,b)=>n+b.tokens,0);
+ const moved=blocks.filter(b=>b.group==='memory'&&['memory:recap-instruction','memory:echoes-instruction','memory:psyche-instruction','memory:divergence-instruction','memory:narrative-instruction','memory:layer-identity-instruction'].includes(b.source)&&Number.isFinite(b.tokens)).reduce((n,b)=>n+b.tokens,0);
  const summary=blocks.filter(b=>b.group==='memory'&&b.source==='memory:summary'&&Number.isFinite(b.tokens)).reduce((n,b)=>n+b.tokens,0);
  return {...t,instructions:t.instructions+moved,memory:t.memory-moved-summary,summary};
 }

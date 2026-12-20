@@ -15,6 +15,8 @@ function details(host,title,key){const d=el('details','panel-card');if(key)d.dat
 function note(host,t){host.append(el('p','panel-note',t))}
 const recapReasons={
  'recap-envelope':'Незакрытый, повторный или не последний блок <en>',
+ 'recap-quantity':'Расходится количество предметов · используется оригинал',
+ 'recap-detail':'Расходится время, дата, сумма или номер комнаты · используется оригинал',
  'echo-format':'ECHO вне установленного формата',
  'echo-json':'Ошибка JSON в ECHO',
  'echo-fields':'Некорректные поля ECHO',
