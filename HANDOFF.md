@@ -1,5 +1,14 @@
 # ✧ Handoff — current development checkpoint
 
+## 20 December 2026 · Literary recaps and hidden Chronicle notes
+
+Working branch `experiment/silly-streaming`. The [previous revision](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50626722352) passed all three jobs. [7c66f57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/7c66f57a35176b4a7357cd3320f67485c2993a8c) separates technical notes from the reader's recap.
+
+- After the scene and any pose or status blocks, the model may emit one `<!--SC_MEMORY` comment with one Psyche, Lacuna or ECHO record per line, closed by `-->`. Omit an empty comment. Keep the independent World Pulse delta immediately before the final `<en><details closed><summary>recap</summary>…</details></en>`. The summary contains literary prose only. Existing feature switches still apply.
+- The reader filters reserved comments and standalone legacy markers. Raw mode preserves the response. Old chats and applied volumes require no rewrite. Display filtering does not prevent access through raw view or exports.
+- Shortened history retains the notes. Chronicle reads annotations and validated quote hints separately from the literary summary or chosen original. An annotation alone never establishes a new fact or character permission. Duplicate or misplaced blocks are ineligible. The existing diagnostics show source positions.
+- See `test/recap-notes.test.js` and `browser/manuscript.spec.mjs`. The combined test uses a mock transport. Provider compliance and recovery of an interrupted note during continuation remain open.
+
 ## 20 December 2026 · Selective use of original messages
 
 Working branch `experiment/silly-streaming`. The [previous revision](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50563808040) passed all three jobs. [855d18f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/855d18f0ed4de834ed098abf632edaaa1008a10d) checks recap details for the selected swipe. It leaves saved messages and existing volumes intact.

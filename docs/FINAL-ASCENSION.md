@@ -4,6 +4,7 @@
 
 ## 20 December 2026 · LR04 recap checks
 
+- [7c66f57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/7c66f57a35176b4a7357cd3320f67485c2993a8c) covers display at each stream prefix, legacy notes, malformed or duplicate blocks, selected swipes, World Pulse placement, quotation ownership, recap depths three and four, original source fallback and reloading a volume. One mocked request preserved two psychological annotations, an open question and a restricted quote candidate. It approved no facts automatically.
 - [855d18f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/855d18f0ed4de834ed098abf632edaaa1008a10d) reproduces an incorrect object count in a complete recap and checks the next game request, draft, mixed Chronicle input, candidate recovery and evidence audit. The saved turn is unchanged. Selecting a corrected swipe restores normal shortening.
 - The 518 local tests passed, including eight new cases. A mocked transport received one request with 27 recaps and three originals, and zero requests on overflow. A second integration case reloaded an older draft, generated a volume and staged one candidate with the exact original quote in a single request. The additional prompt and original text can consume more context. Model adherence and general story consistency remain unverified.
 

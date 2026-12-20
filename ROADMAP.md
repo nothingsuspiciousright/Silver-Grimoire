@@ -18,6 +18,8 @@
 
 - LR04, 20 Dec. [855d18f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/855d18f0ed4de834ed098abf632edaaa1008a10d) checks explicit recap details and uses the affected original when a conflict is detected. A local transport test verified one Chronicle request with 27 recaps and three originals. Existing stories and volumes are unchanged.
 
+- LR04, 20 Dec. [7c66f57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/7c66f57a35176b4a7357cd3320f67485c2993a8c) puts optional Chronicle notes before the literary recap. The reader also hides standalone technical markers in older recaps. Verify interrupted metadata and recap continuations together in the next replay.
+
 ### Working target through 29 December 2026
 
 Aim for a reproducible release candidate on the working branch. Dates are planning targets in Moscow time. Reproduce defects early, keep the final day free for fixes and retests. Record missing external evidence explicitly.
