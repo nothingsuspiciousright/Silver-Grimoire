@@ -24,6 +24,18 @@ export function parsePattern(value){
  return [m[2],m[3]];
 }
 export function validateRules(rules){if(!Array.isArray(rules))throw Error('Invalid regex scripts list');const ids=new Set();for(const r of rules){if(!r||typeof r!=='object'||Array.isArray(r)||typeof r.findRegex!=='string'||typeof r.replaceString!=='string'||r.replaceString.length>100000||!Array.isArray(r.placement)||!r.placement.every(Number.isInteger))throw Error('Invalid regex script');if(r.id!=null){if(typeof r.id!=='string'||ids.has(r.id))throw Error('Duplicate or invalid script ID');ids.add(r.id)}}return rules}
+// Editor only. Imported rules retain their native parsing and execution semantics.
+// Compile for syntax, never run a user expression against text on the UI thread.
+export function validateScriptEdit(rule){
+ validateRules([rule]);
+ if(!rule.findRegex)throw Error('Заполни поле Find Regex');
+ const value=rule.substituteRegex?rule.findRegex.replace(/\{\{[^{}]+\}\}/g,'x'):rule.findRegex;
+ const literal=/^\/([\s\S]*)\/([a-z]*)$/i.exec(value);
+ const [source,flags]=literal?[literal[1],literal[2]]:parsePattern(value);
+ new RegExp(source,flags);
+ for(const k of ['minDepth','maxDepth'])if(rule[k]!=null&&!Number.isInteger(rule[k]))throw Error('Глубина должна быть целым числом');
+ return rule;
+}
 export function importedRules(value){const a=Array.isArray(value)?value:scriptSources(value).length?scriptList(value):Array.isArray(value?.extension_settings?.regex)?value.extension_settings.regex:Array.isArray(value?.regex)?value.regex:value?.findRegex!==undefined?[value]:null;return validateRules(a)}
 export const escapePattern=s=>String(s).replace(/[.*+?^${}()|[\]\\/]/g,'\\$&').replace(/\n/g,'\\n').replace(/\r/g,'\\r');
 function substitute(s,env,escaped=false){return s.replace(/\{\{\s*([^{}]+?)\s*\}\}/g,(m,k)=>{k=k.toLowerCase();if(!Object.hasOwn(env,k))return m;return escaped?escapePattern(env[k]):String(env[k])})}

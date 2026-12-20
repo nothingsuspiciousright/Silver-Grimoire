@@ -90,3 +90,27 @@ for(const stream of [true,false])test('a pending earlier edit cannot interrupt g
  await expect(input).toHaveValue('Corrected');await expect(save).toBeEnabled();await save.click();
  await expect(row.locator('.body')).toHaveText('Corrected');await expect(answer).toHaveText('Answer');
 });
+
+test('Regex Studio flushes valid edits on close and restores invalid input separately',async({page})=>{
+ let g={revision:0,enabled:true,rules:[{id:'original',scriptName:'Moon',findRegex:'/moon/g',replaceString:'star',placement:[2],promptOnly:true,foreign:'keep'}]};
+ await page.route('**/api/regex/global',async r=>{
+  if(r.request().method()==='POST'){
+   const body=r.request().postDataJSON();expect(body.revision).toBe(g.revision);
+   g={...body,revision:g.revision+1};
+  }
+  await r.fulfill({json:g});
+ });
+ await page.goto('/');await page.locator('.header-actions [data-panel=settings]').click();
+ const studio=page.locator('.regex-studio'),open=async()=>{
+  await page.locator('[data-section-key=regex]').click();
+  await studio.getByLabel('Open Moon',{exact:true}).click();
+ };
+ const close=async()=>{await page.locator('#panel-close').click();await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas')};
+ await open();await expect(studio.getByText(/Apply script edits|Test this script|Regex Tester|Test script/i)).toHaveCount(0);
+ await studio.getByLabel('Replace With',{exact:true}).fill('saved');await close();
+ expect(g.rules[0]).toMatchObject({replaceString:'saved',foreign:'keep'});
+ await open();const find=studio.getByLabel('Find Regex',{exact:true});await find.fill('/[broken/g');await close();
+ expect(g.rules[0].findRegex).toBe('/moon/g');
+ await open();await expect(find).toHaveValue('/[broken/g');await find.fill('/sun/i');await close();
+ expect(g.rules[0].findRegex).toBe('/sun/i');
+});

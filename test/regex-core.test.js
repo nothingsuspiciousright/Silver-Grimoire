@@ -99,3 +99,10 @@ test('display progress reports only eligible rules in execution order',()=>{
  const result=projectScripts('moon',rules,{mode:'display',onRuleStart:r=>calls.push(r.id)});
  assert.equal(result.text,'silver');assert.deepEqual(calls,['display-one','display-two']);
 });
+
+test('autosave checks edited syntax without executing rules or rewriting imported scripts',async()=>{
+ const {validateScriptEdit}=await import('../public/regex-core.js');
+ for(const text of ['/[broken/g','/moon/gg','/moon/z','(', ''])assert.throws(()=>validateScriptEdit(rule(text,'x')));
+ for(const text of ['/moon/gi','moon','/(?<word>[^/]+)/gu','/^[a-z]+$/i','/(a+)+$/'])assert.equal(validateScriptEdit(rule(text,'x')).findRegex,text);
+ const old=rule('/[broken/g','x');assert.deepEqual(importedRules([old]),[old]);
+});
