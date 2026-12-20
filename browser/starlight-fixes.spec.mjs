@@ -21,15 +21,17 @@ test('changing the target replans without API generation and deleting a draft pa
  const target=page.getByLabel('Recaps per volume',{exact:true});
  await target.fill('3');await target.blur();
  await expect(page.getByText(/2\/3 ready/)).toBeVisible();
+ expect(requests).toEqual(['resize-draft']);
  await target.fill('1');await target.blur();
  await expect(page.getByText(/Draft ready · #1–1/)).toBeVisible();
+ expect(requests).toEqual(['resize-draft','resize-draft']);
  const d=page.locator('.memory-draft-panel');
  if(!await d.evaluate(e=>e.open))await d.locator(':scope > summary').click();
  page.once('dialog',dialog=>dialog.accept());
  await d.getByText('Удалить черновик тома').click();
  await expect(d).toHaveCount(0);
  await expect(page.getByText(/Черновик удалён/)).toBeVisible();
- expect(requests).toEqual(['resize-draft','discard-draft']);
+ expect(requests).toEqual(['resize-draft','resize-draft','discard-draft']);
  const data=await page.evaluate(async id=>(await fetch('/api/stories/'+id+'/memory',{headers:{'X-Starlight-Import':'1'}})).json(),id);
  expect(data.messages).toBe(3);expect(data.memory.chronicleHold).toBe(true);
 });
