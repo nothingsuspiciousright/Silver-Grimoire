@@ -82,3 +82,21 @@ test('under 10k and 30k memory caps a Russian cue reaches the bridge and its rev
  }
  assert.deepEqual(memory,original);
 });
+
+test('punctuation-only replies and their swipes recall the linked episode from the ongoing scene',()=>{
+ const {rows,memory}=school();
+ const turn=(id,mes,is_user)=>({name:is_user?'Player':'Narrator',mes,is_user,_memoryRef:{id,hash:createHash('sha256').update(mes).digest('hex')}});
+ const scene='В четверг состоится проверка полётов. Напомнили о боковом ветре и выборе метлы.';
+ const prior=rows.slice(0,-1).concat(turn('ending','<mobile_header location="Школа" date="1890-09-06" /><ru>'+scene+'</ru>',false));
+ for(const budget of [10000,30000])for(const marker of ['.','...','…'])for(const swipe of [false,true]){
+  const result=compile({rows:swipe?prior.concat(turn('reply',marker,true)):prior,memory:{...memory,budget},
+   preset:defaultPreset(),settings:{context:100000,output:8000},draft:swipe?'':marker,generationType:swipe?'swipe':'normal'});
+  assert.equal(result.blocked,false);
+  assert.ok(result.budget.memoryBudget.delivered<=budget);
+  assert.equal(result.messages.filter(m=>m.role==='user').at(-1).content,marker);
+  const wire=result.messages.map(m=>m.content).join('\n');
+  assert.ok(wire.includes(scene));
+  assert.match(wire,/flying inspection[\s\S]*Trophy Room[\s\S]*The older brother Ivo Vale/);
+  assert.doesNotMatch(wire,/winter crossing/);
+ }
+});
