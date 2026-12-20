@@ -16,6 +16,8 @@
 
 - LR02–03, 20 Dec. [8a96e8d](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8a96e8de29b370de9d3afb0cb17d7e7f8a098653) checks competing archive details under one and three slots, including dot continuations. Three-slot variant counts fell from 72 to zero on focused examples and other excerpts from 32 to 18 on a separate set, preserving target delivery. See [HANDOFF](HANDOFF.md) for remaining limits.
 
+- LR04, 20 Dec. [855d18f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/855d18f0ed4de834ed098abf632edaaa1008a10d) checks explicit recap details and uses the affected original when a conflict is detected. A local transport test verified one Chronicle request with 27 recaps and three originals. Existing stories and volumes are unchanged.
+
 ### Working target through 29 December 2026
 
 Aim for a reproducible release candidate on the working branch. Dates are planning targets in Moscow time. Reproduce defects early, keep the final day free for fixes and retests. Record missing external evidence explicitly.
@@ -24,7 +26,7 @@ Aim for a reproducible release candidate on the working branch. Dates are planni
 | --- | --- |
 | 19–20 Dec | LR02 and early LR05 triage. Reproduce character cards that occasionally do nothing when tapped using existing cards with and without imported chats. Check catalog, linked story and profile separately. Replay one complete memory cycle with a malformed candidate, a hidden thought, a changed swipe and an interrupted save. |
 | 21–22 Dec | LR02–03. Use nonprivate equivalents of the second lesson and indirect place cue. Check that a prior success changes the next scene without inventing mastery, an old fact can surface without its name, current and past states remain distinct and another character learns no secret. Record the actual final prompt under budget pressure. |
-| 23–24 Dec | LR04. Compare two presets with fixed scene and model settings. Locate the first difference in the compiled request, streamed response, finish reason, continuation, selected swipe and saved recap. Use sanitized fixtures first. Keep provider-dependent results separate. |
+| 23–24 Dec | LR04. Replay missing and interrupted recaps locally. Trace the streamed response, finish reason, continuation, selected swipe and saved recap. Verify the next turn and volume source after reload. |
 | 25–26 Dec | LR05 and Starbridge. Measure long-chat behavior on Android when available. Verify phone-to-phone move, interruption, recovery and data continuity on two same-version installations when available. Start device checks earlier when possible. |
 | 27–28 Dec | LR06–07. Update compatibility evidence for STscript, macros, regex, tokenizer and transport. Verify backup, restoration, updater failure and rollback on disposable copies. |
 | 29 Dec | LR07. Recheck the candidate revision, review failures and skipped tests, record open risks and freeze the candidate only if supported by evidence. Leave 30 Dec outside the critical path. |
@@ -38,7 +40,7 @@ Additional scope after stabilization, if separately approved — local conversat
 | LR01 | Reconcile current branch head, recent commits, CI and acceptance register | Completed 19 Dec against 8c9ea87. Recheck on the release candidate. |
 | LR02 | Memory lifecycle and temporal continuity (FA03) | Verify Chronicle, Genesis, Anima, evidence audit, quarantine/recovery, changed swipes, hidden knowledge, historical vs current states, branch isolation and adaptive budget. No silent loss. |
 | LR03 | Long-context literary benchmark (FA04) | Continue 10k progression and 30k benchmark work; inspect continuity, recall and state changes, not just token growth. Target 100k context; reserve 8k for output where configured. Real paid tests only with explicit approval and available provider. |
-| LR04 | Provider and recap reliability | Investigate preset/provider-specific missing recaps and incomplete responses using sanitized exact payloads and finish/usage diagnostics. Distinguish provider behavior from compiler bugs. Cache stability remains deferred. |
+| LR04 | Recap reliability | Check content, missing recaps and incomplete responses with local fixtures and finish diagnostics. Provider-specific investigation and cache stability remain deferred. |
 | LR05 | Android and UI regression (FA05) | Preserve compact silver UI, daily controls, hidden advanced settings, and real-device responsiveness. Collect reproducible defects; no unnecessary redesign. |
 | LR06 | STscript and compatibility (FA06) | Audit approved scope, classify supported/deferred behavior; pinned fixtures for Semi-strict, macros, regex including U+2800, tokenizer and transport. No blanket parity claim. |
 | LR07 | Release readiness (FA07) | Current green CI, backup/restore, updater rollback, documentation and compatibility matrix. No tag or main merge until gates are accepted. |
@@ -64,7 +66,7 @@ First functional increment implemented at owner request on 2026-12-18. Keep the 
 - At the end of each coherent batch, update HANDOFF with branch, commit, changed files, tests actually run/results, open defects and exact next action. Update Final Ascension/TODO when evidence or acceptance changes; update this roadmap when priorities change.
 - On resuming a new chat: read this section, Final Ascension and latest HANDOFF; verify current branch head and CI; continue first unresolved item. Historical checkpoints must not override the owner-confirmed working branch.
 
-**Next action** — LR04. Compare two sanitized presets against the same local provider replay. Trace the first payload difference, streamed chunks, finish metadata, continuation, swipe and persisted recap. Keep actual provider behavior and Android play as separate evidence.
+**Next action** — LR04. Check whether interrupted or missing recaps survive continuation, swipe selection and reload correctly. Inspect what the next turn and Chronicle actually receive using local responses.
 
 ---
 

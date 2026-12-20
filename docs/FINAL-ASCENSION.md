@@ -2,6 +2,11 @@
 
 2026-12-13 · v0.5.0-dev.10 · experiment/silly-streaming
 
+## 20 December 2026 · LR04 recap checks
+
+- [855d18f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/855d18f0ed4de834ed098abf632edaaa1008a10d) reproduces an incorrect object count in a complete recap and checks the next game request, draft, mixed Chronicle input, candidate recovery and evidence audit. The saved turn is unchanged. Selecting a corrected swipe restores normal shortening.
+- The 517 local tests passed, including seven new cases. A mocked transport received one request with 27 recaps and three originals, and zero requests on overflow. The additional prompt and original text can consume more context. Model adherence and general story consistency remain unverified.
+
 ## 20 December 2026 · FA03 and FA04 progress
 
 - [da63e38](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/da63e38d8c70b4cc0346915c62fbe4f72257ce3b) and [0769cc9](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/0769cc995653a6dd468f8452d8fdf50f75809fb0). Russian cues reached the linked English events in compiled requests at both 10k and 30k. The local run passed 501 tests. One benchmark rose from 35/36 to 36/36 delivered targets at default and wide settings. The independent set remained at 15/16. Similar passages can appear alongside the right event.

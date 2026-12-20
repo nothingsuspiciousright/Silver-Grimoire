@@ -1,5 +1,15 @@
 # ✧ Handoff — current development checkpoint
 
+## 20 December 2026 · Selective use of original messages
+
+Working branch `experiment/silly-streaming`. The [previous revision](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50563808040) passed all three jobs. [855d18f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/855d18f0ed4de834ed098abf632edaaa1008a10d) checks recap details for the selected swipe. It leaves saved messages and existing volumes intact.
+
+- The ordinary Chronicle recap prompt now asks for a silent consistency check in the same response. No new generation request is made. `lib/recap-source.js` checks a small bilingual set of object counts, clock times, ISO dates, room numbers and amounts in the same currency. It needs one distinct explicit value on each side and skips input over 128,000 characters. Ambiguous phrasing and unsupported details can still slip through.
+- A conflict keeps the original in recap-based play, the volume draft, Chronicle input and candidate review. Validated ECHO and Psyche data can still be read from the saved envelope. Diagnostics show the reason and source positions. Leave the all-originals switch off for mixed input. A longer source can cost more input tokens or exceed the context limit.
+- All 517 tests in the local subset passed. `test/recap-source.test.js` includes a mock Chronicle request for 27 recaps and three originals in source order. Overflow stopped before transport. Other cases cover periods, swipes, depths three and four, exact evidence and uncertain quantities. These tests use synthetic messages and do not establish model compliance.
+
+Next, replay interrupted and missing recaps locally across continuation, swipe selection and reload. Provider-specific investigation is deferred.
+
 ## 20 December 2026 · Competing excerpts and spare recall slots
 
 Working branch `experiment/silly-streaming`. The [previous revision](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50556950814) passed all three jobs. [8a96e8d](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8a96e8de29b370de9d3afb0cb17d7e7f8a098653) changes optional automatic recall in Living Memory. No source data, knowledge permissions or generator settings change.
