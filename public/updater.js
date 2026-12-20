@@ -8,7 +8,7 @@ async function api(path,body,signal){
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const handoffKey='starlight-updater-handoff-v1';
 // The marker is per browser tab, one-shot, and scoped to the exact new server.
-// Ordinary reloads still use the normal delayed initialization loader.
+// Drain it on startup even though the home widgets now load in the background.
 export function rememberUpdaterHandoff(instance,storage){try{if(typeof instance==='string'&&instance)(storage??globalThis.sessionStorage)?.setItem(handoffKey,instance)}catch{}}
 export function consumeUpdaterHandoff(instance,storage){
  try{const store=storage??globalThis.sessionStorage,pending=store?.getItem(handoffKey);store?.removeItem(handoffKey);return typeof instance==='string'&&!!instance&&pending===instance}catch{return false}

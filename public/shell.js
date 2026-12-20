@@ -18,7 +18,7 @@ import {mountMemory} from './memory.js';
 import {backgroundChronicleAllowed} from './memory-live.js';
 import {mountSummary} from './summary.js';
 import {mountObservatory,refreshOrbitContext} from './observatory.js';
-import {beginLoading,restorePanelPosition} from './loading.js';
+import {restorePanelPosition} from './loading.js';
 import {mountMigration} from './migration.js';
 import {mountUpdater,consumeUpdaterHandoff} from './updater.js';
 import {mountLinguisticInstall} from './linguistic-install.js';
@@ -256,13 +256,13 @@ eventSource.on(event_types.GENERATION_STARTED,()=>stopBackgroundChronicle());
 document.addEventListener('starlight:quick-reply-settings',()=>show('regex',false));
 document.addEventListener('starlight:regex-diagnostic',e=>show('regex',false,e.detail?.refs??[]));
 document.querySelectorAll('[data-panel]').forEach(n=>n.addEventListener('click',()=>show(n.dataset.panel)));$('panel-close').onclick=closeAssistantPanel;$('panel-orbit-close').onclick=backPanel;panel.addEventListener('cancel',e=>{e.preventDefault();backPanel()});panel.addEventListener('click',e=>{if(e.target===panel)backPanel()});panel.addEventListener('close',()=>{if(panel.open)return;delete content.dataset.panelPending;content.removeAttribute('aria-busy');content.replaceChildren();finishPanelReorder();panelTrail.length=0;panelDescriptor=null;panelEpoch++;panelMotion?.cancel();panelMotion=null;if(lastTrigger?.isConnected)lastTrigger.focus({preventScroll:true})});
-function showHome(initial=false){
+function showHome(){
  if(document.body.dataset.reader==='open')return;selectedCharacter=null;$('character-defs').hidden=true;$('cancel').hidden=true;
- const loading=initial?beginLoading('Initializing…'):null,canvas=$('canvas');canvas.style.height='auto';canvas.replaceChildren($('demo').content.cloneNode(true));refreshHeaderWeather();
+ const canvas=$('canvas');canvas.style.height='auto';canvas.replaceChildren($('demo').content.cloneNode(true));refreshHeaderWeather();
  $('story-title').textContent='Silver Grimoire';$('story-subtitle').textContent='Зимний сад';$('story-state').textContent='ГЛАВНАЯ';
  mountWinterLetter(canvas);
  for(const b of canvas.querySelectorAll('[data-home]'))b.onclick=()=>show(b.dataset.home);
- const recent=canvas.querySelector('.home-recent');if(!recent){loading?.end();return}
+ const recent=canvas.querySelector('.home-recent');if(!recent)return;
  const demo=canvas.querySelector('.demo');demo?.classList.add('home-pending');
  const dictionaries=mountLinguisticInstall(recent,{compact:true});
  const list=el('div','home-recent-list'),notice=el('p','panel-note');notice.setAttribute('role','status');notice.hidden=true;
@@ -281,8 +281,8 @@ function showHome(initial=false){
    list.hidden=!list.childElementCount;
   }catch{if(recent.isConnected){tell('Не удалось загрузить недавние истории.');const retry=button('Повторить',()=>void load());list.append(retry);list.hidden=false}}
  }
- // Both independent home widgets settle before revealing the lower content.
- Promise.allSettled([dictionaries,load()]).then(()=>{if(demo?.isConnected){demo.classList.remove('home-pending');refreshHeaderWeather()}loading?.end()});
+ // Keep the already visible home interactive even if the catalog or dictionaries are slow.
+ Promise.allSettled([dictionaries,load()]).then(()=>{if(demo?.isConnected){demo.classList.remove('home-pending');refreshHeaderWeather()}});
 }
 document.addEventListener('starlight:opening',e=>{selectedCharacter=null;$('character-defs').hidden=true;switchStory(e.detail?.id);$('story-title').textContent='Локальная история';$('story-state').textContent='ЗАГРУЗКА';$('story-subtitle').textContent='First Light · только чтение'});
 document.addEventListener('starlight:opened',e=>{const character=currentStory()?.identity?.character;selectedCharacter=character?{id:character}:null;$('character-defs').hidden=!character&&!currentStory()?.assistant;$('story-title').textContent=e.detail.name;$('story-state').textContent=e.detail.working?'ИСТОРИЯ':'ЧТЕНИЕ';$('story-subtitle').textContent=e.detail.working?'История':'Исходный JSONL · без изменений'});
@@ -300,7 +300,8 @@ const orbit=$('orbit-menu'),orbitToggle=$('orbit-toggle');function closeOrbit(){
  characterStoriesPage(character.id,0,2).then(v=>{if(stage.isConnected&&v.stories.some(s=>!s.assistant&&s.id!==story?.id&&s.identity?.character===character.id))actions.append(button('Выбрать старый',()=>choose('old')))}).catch(()=>{});
  }
  document.addEventListener('starlight:empty-story',()=>{const story=currentStory();if(story&&!story.messages&&story.identity?.character)emptyCharacter({id:story.identity.character,name:story.title},story)});
- document.addEventListener('starlight:closed',e=>{switchStory(null);if(e.detail?.character)emptyCharacter(e.detail.character);else showHome()});apply(false);applyWonders();applyAtmosphere();showHome(!consumeUpdaterHandoff(document.querySelector('meta[name="starlight-instance"]')?.content));
+ document.addEventListener('starlight:closed',e=>{switchStory(null);if(e.detail?.character)emptyCharacter(e.detail.character);else showHome()});apply(false);applyWonders();applyAtmosphere();
+ consumeUpdaterHandoff(document.querySelector('meta[name="starlight-instance"]')?.content);showHome();
  document.addEventListener('starlight:new-story',e=>{if(currentStory()?.id===e.detail.id&&!currentStory()?.assistant)showChapter(e.detail.title)});
  document.addEventListener('starlight:opening',dismissChapter);document.addEventListener('starlight:closed',dismissChapter);
 // Shell initialization complete; late subscribers receive upstream sticky events.

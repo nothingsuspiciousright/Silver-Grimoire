@@ -114,3 +114,26 @@ test('Regex Studio flushes valid edits on close and restores invalid input separ
  await open();await expect(find).toHaveValue('/[broken/g');await find.fill('/sun/i');await close();
  expect(g.rules[0].findRegex).toBe('/sun/i');
 });
+
+test('slow home widgets never reopen the full-screen loader after startup, update or reload',async({page})=>{
+ await page.addInitScript(()=>{
+  window.loaderChanges=0;
+  new MutationObserver(records=>{
+   for(const record of records)if(record.target.id==='starlight-loading')window.loaderChanges++;
+  }).observe(document,{attributes:true,attributeFilter:['open'],subtree:true});
+ });
+ let pending;
+ await page.route(/\/api\/stories\/page\?limit=3$/,async route=>{await pending;await route.continue()});
+ for(const step of ['initial','update','reload']){
+  if(step==='update')await page.evaluate(()=>sessionStorage.setItem('starlight-updater-handoff-v1',document.querySelector('meta[name="starlight-instance"]').content));
+  let release;pending=new Promise(resolve=>{release=resolve});
+  try{
+   if(step==='initial')await page.goto('/');else await page.reload();
+   await expect(page.locator('#canvas .demo.home-pending .grimoire-home')).toBeVisible();
+   await page.waitForTimeout(450); // Exceed the shared dialog's 350ms threshold while the request is held.
+   await expect(page.locator('#starlight-loading')).toBeHidden();
+  }finally{release()}
+  await expect(page.locator('#canvas .demo:not(.home-pending)')).toBeVisible();
+  expect(await page.evaluate(()=>window.loaderChanges)).toBe(0);
+ }
+});
