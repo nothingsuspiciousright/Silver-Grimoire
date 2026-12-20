@@ -59,4 +59,4 @@ async function scene(m){
  }
  if(m.epoch===generation&&ticket===sceneTicket)send(m,{type:'composer-scene',ticket:m.ticket,cold});
 }
-self.onmessage=({data:m})=>{if(m.type==='composer-scene'&&m.epoch===generation&&file){void scene(m);return}if(m.type==='open'){void open(m);return}if(m.type==='patch'&&m.epoch===generation&&file){desired=m.request;latest=null;for(const x of m.rows)patches.set(x.index,x.raw);return}if(m.type!=='window'||m.epoch!==generation||!file||m.request<=desired)return;desired=m.request;latest=m;void pump()};
+self.onmessage=({data:m})=>{if(m.type==='composer-scene'&&m.epoch===generation&&file){void scene(m);return}if(m.type==='open'){void open(m);return}if(m.type==='patch'&&m.epoch===generation&&file){desired=m.request;latest=null;if(Number.isInteger(m.count)&&m.count>=0){if(offsets.length>m.count)offsets.length=m.count;for(const i of patches.keys())if(i>=m.count)patches.delete(i)}for(const x of m.rows)patches.set(x.index,x.raw);return}if(m.type!=='window'||m.epoch!==generation||!file||m.request<=desired)return;desired=m.request;latest=m;void pump()};

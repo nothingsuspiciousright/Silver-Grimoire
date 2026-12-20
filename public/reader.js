@@ -57,6 +57,12 @@ function clearCopyNotice(){if(copyNotice)clearTimeout(copyNotice.timer);copyNoti
 function note(message){clearCopyNotice();status.classList.remove('quiet-status');status.textContent=message}
 // A second successful copy restarts the five-second notification; unrelated
 // status updates and a newly opened chat must never be overwritten by its timer.
+const emptySendHint='Напиши сообщение или выбери повтор/продолжение ответа.';
+export function showEmptySendHint(){note(emptySendHint)}
+export function clearEmptySendHint(){
+ if(copyNotice?.prior.text===emptySendHint)copyNotice.prior={text:'',quiet:true};
+ if(status.textContent===emptySendHint){status.textContent='';status.classList.add('quiet-status')}
+}
 function showCopyNotice(message){
  const previous=copyNotice;
  const prior=previous&&previous.epoch===epoch&&status.textContent===previous.message&&!status.classList.contains('quiet-status')?previous.prior:{text:status.textContent,quiet:status.classList.contains('quiet-status')};
@@ -88,11 +94,16 @@ function renderInline(article,row,e){
  const t=working?.editTicket?.(row),stale=t?.revision!==e.ticket.revision||row.chosen!==e.chosen&&e.chosen!==undefined;
  if(e.chosen===undefined)e.chosen=row.chosen;
  if(stale){e.note='Версия сообщения изменилась. Черновик сохранён здесь; скопируй его перед отменой.';hint.textContent=e.note}
- save.disabled=e.saving||stale;area.readOnly=e.saving;cancel.disabled=e.saving;
+ article.refreshEdit=()=>{
+  const busy=working?.swipeState?.(row)?.busy;
+  save.disabled=e.saving||stale||busy;
+  hint.textContent=busy&&!e.saving?'Сохрани правки после завершения текущей операции.':e.note||'Исходный текст · разметка сохраняется';
+ };
+ article.refreshEdit();area.readOnly=e.saving;cancel.disabled=e.saving;
  cancel.onclick=()=>{inlineDrafts.delete(e.ticket.story);replaceRow(row.id,cache.get(row.id)??row,true);schedule()};
- form.onsubmit=async ev=>{ev.preventDefault();if(e.saving||stale)return;capture();if(!e.text.trim()){hint.textContent='Сообщение не может быть пустым.';return}e.saving=true;save.disabled=cancel.disabled=true;area.readOnly=true;
+ form.onsubmit=async ev=>{ev.preventDefault();if(e.saving||stale||working?.swipeState?.(row)?.busy)return;capture();if(!e.text.trim()){hint.textContent='Сообщение не может быть пустым.';return}e.saving=true;save.disabled=cancel.disabled=true;area.readOnly=true;
   try{const ok=await working?.action('inline-save',row,{ticket:e.ticket,text:e.text});if(!ok)throw Error('Не удалось сохранить. Черновик остался в редакторе.');inlineDrafts.delete(e.ticket.story);if(working?.id===e.ticket.story){const fresh=cache.get(row.id);if(fresh)replaceRow(row.id,fresh,true);else remove(row.id);schedule()}}
-  catch(err){e.note=err.message;hint.textContent=e.note}finally{e.saving=false;save.disabled=stale;cancel.disabled=false;area.readOnly=false}
+  catch(err){e.note=err.message;hint.textContent=e.note}finally{e.saving=false;article.refreshEdit();cancel.disabled=false;area.readOnly=false}
  };
  area.addEventListener('keydown',ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key==='Enter'){ev.preventDefault();form.requestSubmit()}if(ev.key==='Escape'){ev.stopPropagation();if(!e.saving)cancel.click()}});
  requestAnimationFrame(()=>{if(!area.isConnected)return;fit();area.setSelectionRange(Math.min(e.start,area.value.length),Math.min(e.end,area.value.length));if(e.focus){e.focus=false;area.focus({preventScroll:true})}});
@@ -311,7 +322,7 @@ function makeRow(row){
  }
  if(working&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
  const actions=textEl('div','post-actions',''),more=textEl('button','post-icon','⋯'),edit=textEl('button','post-icon','✎'),menu=textEl('div','post-menu','');
- postGlyph(more,'more');postGlyph(edit,'edit');more.type=edit.type='button';more.title='Действия сообщения';edit.title='Править текст';more.setAttribute('aria-label','Действия сообщения');more.setAttribute('aria-expanded','false');edit.setAttribute('aria-label','Править текст');edit.onclick=()=>startEdit(row);menu.hidden=true;
+ postGlyph(more,'more');postGlyph(edit,'edit');more.type=edit.type='button';more.title='Действия сообщения';edit.title='Править текст';more.setAttribute('aria-label','Действия сообщения');more.setAttribute('aria-expanded','false');edit.setAttribute('aria-label','Править текст');edit.onclick=()=>startEdit(row);el.refreshEdit=()=>{edit.disabled=!!working?.swipeState?.(row)?.busy};el.refreshEdit();menu.hidden=true;
  const erase=textEl('button','post-icon quick-erase','⌫');postGlyph(erase,'erase');erase.type='button';erase.hidden=true;erase.title='Удалить выделенный фрагмент';erase.setAttribute('aria-label',erase.title);erase.onpointerdown=e=>e.preventDefault();erase.onclick=()=>{};
  const quote=textEl('button','post-icon quick-quote','❦');postGlyph(quote,'quote');quote.type='button';quote.hidden=true;quote.title='Сохранить выделенную цитату';quote.setAttribute('aria-label',quote.title);quote.onpointerdown=e=>e.preventDefault();quote.onclick=()=>saveQuote(quote);
  more.onclick=()=>{const wasOpen=!menu.hidden;closePostMenu();if(!wasOpen){menu.hidden=false;more.setAttribute('aria-expanded','true');openPostMenu={menu,more}}};
@@ -399,7 +410,24 @@ export function updateLive(text,model,failure='',recoverable=false){
 export function patchHistory(delta,options={}){
  if(!working||!worker||delta.reload||working.id!==delta.story.id||!Array.isArray(delta.rows))return false;
  const added=delta.rows.reduce((s,x)=>s+x.raw.length*2,0);if(patchBytes+added>16*1024*1024)return false;patchBytes+=added;const anchor=captureAnchor(prefix,logicalTop()),follow=nearTail(),old=heights,wasLive=live;const parsed=delta.rows.map(x=>[x.index,readerRow(x.raw,x.index)]);
- cancelAnimationFrame(liveFrame);liveFrame=0;live=null;tailHold=follow;sourceCount=count=delta.story.messages;if(options.revealNonstream)startSavedReveal(count-1);else savedReveal=null;const previousPreset=working.preset,previousCharacter=working.character;working={...working,...options};if(previousPreset!==working.preset||previousCharacter!==working.character)configureDisplay();else if(old.length!==count&&display.depthSensitive()){display.reset();for(const row of cache.values())delete row.displayText;}request++;pending.clear();readingWindow=null;signature='';worker.postMessage({type:'patch',epoch,request,rows:delta.rows});
+ const oldCount=sourceCount,edit=currentEdit();
+ // A generation may finish while an earlier message has unsaved edits.
+ // Only carry the edit ticket forward when that exact row was unchanged.
+ if(wasLive&&edit&&edit.ticket.revision+1===delta.story.revision&&
+    delta.story.rowIds[edit.ticket.index]===edit.ticket.message&&!parsed.some(([id])=>id===edit.ticket.index)){
+  edit.ticket.revision=delta.story.revision;
+ }
+ cancelAnimationFrame(liveFrame);liveFrame=0;live=null;tailHold=follow;sourceCount=count=delta.story.messages;if(options.revealNonstream)startSavedReveal(count-1);else savedReveal=null;const previousPreset=working.preset,previousCharacter=working.character;working={...working,...options};if(previousPreset!==working.preset||previousCharacter!==working.character)configureDisplay();else if(old.length!==count&&display.depthSensitive()){display.reset();for(const row of cache.values())delete row.displayText;}request++;pending.clear();readingWindow=null;signature='';worker.postMessage({type:'patch',epoch,request,count,rows:delta.rows});
+ if(oldCount!==count){
+  clearSwipe();swipeClick=null;
+  for(let i=count;i<oldCount;i++){cache.delete(i);selected.delete(i);measuredRows.delete(i);remove(i)}
+  // Both the swipe gear and the touch handler capture terminal status at render.
+  // Refresh the former and new last rows even when their content did not change.
+  for(const i of [oldCount-1,count-1]){
+   if(i<0||i>=count||parsed.some(([id])=>id===i)||!nodes.has(i))continue;
+   if(cache.has(i))replaceRow(i,cache.get(i));else remove(i);
+  }
+ }
  heights=new Float64Array(count).fill(ESTIMATE);heights.set(old.subarray(0,Math.min(old.length,count)));if(count&&!old.length)heights[0]+=EPIGRAPH;if(count)canvas.querySelector('.character-empty-state')?.remove();for(const id of ['first','last','number','jump'])$(id).disabled=!count;prefix=new HeightIndex(heights);restore=null;$('number').max=count;
  for(const [id,row] of parsed){selected.delete(id);cache.set(id,row);replaceRow(id,row)}
  // Apply a newly saved current header immediately rather than waiting for the worker.
@@ -408,7 +436,7 @@ export function patchHistory(delta,options={}){
  requestComposerScene();updateComposerScene();
  for(const [id,node] of nodes){if(id>=count){remove(id);continue}if(node.dataset.temporary==='true'&&cache.has(id))replaceRow(id,cache.get(id));if(options.portraits){const row=cache.get(id);if(row&&node.dataset.temporary!=='true')updatePortrait(nodes.get(id),row)}}
  if(wasLive&&wasLive.kind==='send'&&count>=2){for(const id of [count-2,count-1])if(cache.has(id)&&nodes.has(id)&&nodes.get(id).dataset.temporary==='true')replaceRow(id,cache.get(id))}
- place(follow?tailTop():anchorTop(prefix,anchor));positionNodes();schedule();return true;
+ syncRecentControl();place(follow?tailTop():anchorTop(prefix,{...anchor,id:Math.min(anchor.id,count-1)}));positionNodes();schedule();return true;
 }
 export function macroDisplayedIndex(){const ids=[...nodes.keys()].filter(i=>Number.isInteger(i)&&i>=0&&i<sourceCount);return ids.length?Math.min(...ids):null}
 export function liveAnchor(fallback){return live&&sourceCount>0&&!nearTail()?Math.min(sourceCount-1,rowAt(prefix,logicalTop())):fallback}
@@ -465,7 +493,7 @@ view.addEventListener('click',e=>{
  const g=swipeClick;if(!g||performance.now()>g.until){swipeClick=null;return}
  if(g.node.contains(e.target)||!g.node.isConnected&&e.pointerType==='touch'){e.preventDefault();e.stopImmediatePropagation();swipeClick=null}
 },true);
-document.addEventListener('starlight:swipe-state',()=>{for(const [id,node] of nodes){node.refreshSwipes?.();const resume=node.querySelector('.saved-continue-action');if(resume){const state=working?.swipeState?.(cache.get(id)??{id,role:'assistant'});resume.disabled=!state?.canContinue||state.busy}}});
+document.addEventListener('starlight:swipe-state',()=>{for(const [id,node] of nodes){node.refreshSwipes?.();node.refreshEdit?.();const resume=node.querySelector('.saved-continue-action');if(resume){const state=working?.swipeState?.(cache.get(id)??{id,role:'assistant'});resume.disabled=!state?.canContinue||state.busy}}});
 let activeWeather=null,activeHeader=null;
 let savedComposerCold=false,composerSceneTicket=0,liveSceneText=null,liveSceneCold=null;
 function requestComposerScene(){

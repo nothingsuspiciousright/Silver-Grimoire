@@ -33,3 +33,60 @@ test('changing the target replans without API generation and deleting a draft pa
  const data=await page.evaluate(async id=>(await fetch('/api/stories/'+id+'/memory',{headers:{'X-Starlight-Import':'1'}})).json(),id);
  expect(data.messages).toBe(3);expect(data.memory.chronicleHold).toBe(true);
 });
+
+async function openChat(page,stream=true){
+ await page.addInitScript(stream=>localStorage.setItem('starlight-connections-v1',JSON.stringify({
+  profiles:[{id:'mock',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream,keyless:true}],selected:'mock',stories:{}
+ })),stream);
+ await page.goto('/');
+ await page.evaluate(async()=>{
+  let v;
+  async function save(body){
+   const r=await fetch('/api/stories'+(v?'/'+v.id:''),{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...body,revision:v?.revision})});
+   if(!r.ok)throw Error(await r.text());v=await r.json();
+  }
+  await save({title:'Swipe',text:'First'});
+  const {rowIds}=await (await fetch('/api/stories/'+v.id)).json();
+  await save({op:'alternate',message:rowIds[0],text:'Second'});
+  await save({op:'append',role:'user',text:'Question'});
+  await (await import('/narrative.js')).openStory(v.id);
+ });
+ await expect(page.locator('.message[data-id="1"] .body')).toHaveText('Question');
+}
+test('removing the next message immediately restores swipe actions and clears the empty-send hint',async({page})=>{
+ await openChat(page);
+ const first=page.locator('.message[data-id="0"]'),last=page.locator('.message[data-id="1"]');
+ await last.getByLabel('Действия сообщения').click();await last.getByLabel('Удалить',{exact:true}).click();
+ await page.locator('#narrative-confirm').click();
+ await expect(first.getByLabel('Сгенерировать новый вариант')).toBeEnabled();
+ await expect(first.locator('.swipes span')).toHaveText('2 / 2');
+ await page.getByLabel('Отправить модели',{exact:true}).click();
+ await expect(page.locator('#status')).toContainText('Напиши сообщение');
+ await first.getByLabel('Предыдущий вариант').click();
+ await expect(first.locator('.body')).toHaveText('First');await expect(page.locator('#status')).not.toContainText('Напиши сообщение');
+ await first.getByLabel('Следующий вариант').click();
+ await expect(first.locator('.body')).toHaveText('Second');await expect(first.getByLabel('Сгенерировать новый вариант')).toBeEnabled();
+});
+
+for(const stream of [true,false])test('a pending earlier edit cannot interrupt generation, stream='+stream,async({page})=>{
+ await openChat(page,stream);
+ const row=page.locator('.message[data-id="1"]');
+ await row.getByLabel('Править текст').click();
+ const input=row.getByLabel('Исходный текст сообщения'),save=row.locator('.inline-edit-save');
+ await input.fill('Corrected');
+ let release;const gate=new Promise(resolve=>{release=resolve});
+ await page.route('**/api/generate',async route=>{
+  const {story,revision,connection}=route.request().postDataJSON();expect(connection.stream).toBe(stream);
+  await gate;
+  const origin=new URL(route.request().url()).origin;
+  const response=await page.request.post(origin+'/api/stories/'+story,{headers:{Origin:origin,'X-Starlight-Import':'1'},data:{op:'append',role:'assistant',text:'Answer',revision}});
+  const saved=await response.json();expect(response.ok()).toBeTruthy();
+  await route.fulfill({contentType:'application/x-ndjson',body:[{type:'delta',text:'Answer'},{type:'saved',story,revision:saved.revision}].map(x=>JSON.stringify(x)).join('\n')+'\n'});
+ });
+ await page.getByLabel('Отправить модели',{exact:true}).click();
+ await expect(page.locator('#generation-stop')).toBeVisible();await expect(save).toBeDisabled();
+ await input.press('Control+Enter');release();
+ const answer=page.locator('.message[data-id="2"] .body');await expect(answer).toHaveText('Answer');
+ await expect(input).toHaveValue('Corrected');await expect(save).toBeEnabled();await save.click();
+ await expect(row.locator('.body')).toHaveText('Corrected');await expect(answer).toHaveText('Answer');
+});

@@ -3,7 +3,7 @@ import {parseCommand,findReply} from './command-core.js';
 import {replyRequest,bindQuickReplies,quickRepliesEnabled} from './quick-replies.js';
 import {runInteractiveScript} from './stscript-dialog.js';
 import {cognitiveEnabled} from './cognitive-tools.js';
-import {openHistory,closeHistory,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex} from './reader.js';
+import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex} from './reader.js';
 import EventSourceStream,{power_user,Stopwatch} from './silly-streaming.js';
 import {smoothStreamingEnabled,createSmoothPresenter} from './smooth-presenter.js';
 import {createGenerationLifecycle,eventSource,event_types,nexus_events,revisionEvents} from './nexus.js';
@@ -292,7 +292,7 @@ document.addEventListener('starlight:opening',()=>{if(!opening)clear()});
 document.addEventListener('starlight:closed',clear);
 document.addEventListener('starlight:connections',sync);
 document.addEventListener('starlight:quick-replies-preference',sync);
-draft.addEventListener('input',()=>saveDraft());$('narrative-role').onchange=()=>saveDraft();window.addEventListener('pagehide',event=>{saveDraft(true);for(const id of pendingDrafts.keys())flushDraft(id);if(!event.persisted)discardOnExit(active,{closing:true})});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveDraft(true)});
+draft.addEventListener('input',()=>{if(draft.value.trim())clearEmptySendHint();saveDraft()});$('narrative-role').onchange=()=>saveDraft();window.addEventListener('pagehide',event=>{saveDraft(true);for(const id of pendingDrafts.keys())flushDraft(id);if(!event.persisted)discardOnExit(active,{closing:true})});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveDraft(true)});
 export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,revealNonstream=false}={}){
  if(active?.id!==id&&hasPendingIdentityEdits())await flushIdentityEdits();
  if(generation&&active?.id!==id){generation.controller.abort();discardLive(false)}
@@ -372,7 +372,7 @@ async function action(op,row,variant){
   return operation({op:'edit',message,text:variant.text},row.id);
  }
  if(op==='regenerate'){if(swipeState(row).connected)await generate('regenerate',false,true);return}
- if(op==='select'){await operation({...base,variant},row.id);return}
+ if(op==='select'){if(await operation({...base,variant},row.id))clearEmptySendHint();return}
  let args;
  if(op==='edit'||op==='alternate')args=await ask(op==='edit'?'Редактировать исходный текст':'Добавить альтернативный ответ',{value:op==='edit'?row.text:'',note:'Сохраняется новая ревизия. Оригинальный импорт не меняется.'});
  else if(op==='branch')args=await ask('Новая сюжетная ветка',{name:a.title+' · ветка',note:'Ветка включает выбранное сообщение и всё до него. Исходная история сохранится.'});
@@ -380,7 +380,7 @@ async function action(op,row,variant){
  if(!args||active!==a)return;
  await operation({...base,...args},row.id);
 }
-async function manualSend(){if(!active||busy||!draft.value.trim())return;const id=active.id,value=draft.value;if(await operation({op:'append',role:$('narrative-role').value,text:value},active.messages)){if(active?.id===id&&draft.value===value){draft.value='';saveDraft(true)}}}
+async function manualSend(){if(!active||busy||!draft.value.trim())return;const id=active.id,value=draft.value;if(await operation({op:'append',role:$('narrative-role').value,text:value},active.messages)){clearEmptySendHint();if(active?.id===id&&draft.value===value){draft.value='';saveDraft(true)}}}
 async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  if(!active||busy)return;
  const targetTicket=targetRow?editTicket(targetRow):null;
@@ -437,7 +437,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   const event=async line=>{
    const e=JSON.parse(line);
    if(e.type==='error'){const err=Error(e.message);err.recoverable=e.recoverable===true;throw err}
-   if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');saved=e;presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved);return}
+   if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved);return}
    if(!valid())return;
    if(e.type==='vault'&&typeof e.id==='string')vaultId=e.id;
    if(e.type==='vault-warning')commandStatus('Recovery Vault: не удалось записать контрольную точку. Скопируй текст перед закрытием.');
@@ -577,7 +577,7 @@ async function runStoryScript(source,{clear=false,automation=null}={}){
  }catch(e){if(active?.id===a.id)commandStatus(e.message);return false}finally{busy=false;sync()}
 }
 async function dispatchSend(){
- if(!active||busy)return;const original=draft.value,cmd=parseCommand(original),story=currentStory(),config=selectedConnection(story.id);const still=()=>active?.id===story.id&&active.revision===story.revision&&!busy&&draft.value===original;const normal=()=>{if(!config)return manualSend();if(draft.value.trim())return generate('send');if(active.lastRole==='user')return generate('reply');if(!active.messages&&!active.assistant&&active.identity?.character)return generate('opening');commandStatus('Напиши сообщение или выбери повтор/продолжение ответа.')};if(!cmd)return normal();
+ if(!active||busy)return;const original=draft.value,cmd=parseCommand(original),story=currentStory(),config=selectedConnection(story.id);const still=()=>active?.id===story.id&&active.revision===story.revision&&!busy&&draft.value===original;const normal=()=>{if(!config)return manualSend();if(draft.value.trim())return generate('send');if(active.lastRole==='user')return generate('reply');if(!active.messages&&!active.assistant&&active.identity?.character)return generate('opening');showEmptySendHint()};if(!cmd)return normal();
  const {name,arg}=cmd;const noArg=()=>{if(arg.trim())throw Error('Команда не принимает аргументы');};const clearIf=()=>{if(active?.id===story.id&&draft.value===original)draftText('')};
  try{
   if(name==='literal'){draftText(arg);return normal()}

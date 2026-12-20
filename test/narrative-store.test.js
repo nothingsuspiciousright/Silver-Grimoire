@@ -178,3 +178,22 @@ test('elastic runtime hint is revision-local, survives restart, and is not inher
  v=await story.mutate(v.id,{revision:v.revision,op:'undo'});
  assert.equal((await story.snapshot(v.id)).elasticState,null);
 });
+
+test('tail deletion preserves the selected swipe and allows local navigation and a fresh generation',async t=>{
+ const {story}=await setup(t);
+ let v=await story.create({title:'Tail',text:'First',role:'assistant'});
+ const {id}=v,first=(await story.snapshot(id)).rowIds[0];
+ const act=async body=>v=await story.mutate(id,{revision:v.revision,...body});
+ await act({op:'alternate',message:first,text:'Second'});
+ await act({op:'append',role:'user',text:'remove'});
+ const before=await story.snapshot(id);
+ await act({op:'delete',message:before.rowIds.at(-1)});
+ const patch=await story.delta(id,before.revision,v.revision);
+ assert.deepEqual(patch.rows,[]);assert.equal(patch.story.lastRole,'assistant');assert.deepEqual(patch.story.rowIds,[first]);
+ assert.equal(rows(await exported(story,id,v.revision)).at(-1).swipe_id,1);
+ await act({op:'select',message:first,variant:0});
+ await act({op:'alternate',message:first,text:'Third'});
+ assert.deepEqual(rows(await exported(story,id,v.revision)).at(-1).swipes,['First','Second','Third']);
+ await act({op:'append',role:'user',text:'keep'});const mid=v.revision;
+ await act({op:'delete',message:first});assert.equal((await story.delta(id,mid,v.revision)).reload,true);
+});
