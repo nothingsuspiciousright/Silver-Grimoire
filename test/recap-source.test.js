@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createLibrary} from '../lib/library-store.js';
+import {createNarrative} from '../lib/narrative-store.js';
+import {createChronicleService} from '../lib/chronicle-service.js';
 import {recapSource,emptyMemory,memoryAction,memoryRowKind} from '../lib/memory-core.js';
 import {buildAuxiliaryInput,createMemoryAuxiliary} from '../lib/memory-auxiliary.js';
 import {compile,defaultPreset} from '../lib/spectrum-core.js';
@@ -172,4 +178,50 @@ test('30 responses use one mixed Chronicle request, with no request on overflow'
  assert.equal(calls,0);
  await run(body,signal);
  assert.equal(calls,1);
+});
+
+test('fresh generation from a saved draft rechecks the source and bundles a candidate after reload',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'recap-reload-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const story=createNarrative(root,createLibrary(root));
+ const source=prose+wrap(wrong);
+ let v=await story.create({title:'Reload',text:source});
+ const id=v.id;
+ const edit=async action=>{v=await story.mutate(id,{revision:v.revision,op:'memory',action})};
+ v=await story.mutate(id,{revision:v.revision,op:'append',text:'Protected tail'});
+ await edit({type:'settings',mode:'chronicle',recent:1,budget:16000});
+ await edit({type:'volume-draft',from:1,to:1});
+ const draftId=(await story.memory(id)).memory.draft.id;
+ await edit({type:'draft-edit',id:draftId,text:wrong});
+ const reloaded=createNarrative(root,createLibrary(root));
+ let calls=0;
+ const quote='Капитан оставил один конверт.';
+ const service=createChronicleService(root,reloaded,null,async(url,o)=>{
+  calls++;
+  const {messages}=JSON.parse(o.body);
+  const records=JSON.parse(messages.find(m=>m.role==='user').content);
+  assert.equal(records.length,1);
+  assert.equal(records[0].sourceKind,'original');
+  assert.equal(records[0].text,wireProse);
+  assert.ok(!JSON.stringify(messages).includes('three envelopes'));
+  const items=[{kind:'genesis',message:1,quote,text:quote,category:'object',scope:'current'}];
+  const content=[quote+' [m1]','<<<CHRONICLE_COMPLETE_1_1>>>','<<<STARLIGHT_EVIDENCE_JSON>>>',
+   JSON.stringify({items,questions:[]}),'<<<END_STARLIGHT_EVIDENCE_JSON>>>'].join('\n');
+  return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
+ });
+ const body={op:'start',story:id,revision:v.revision,draftId,includeEvidence:true,context:100000,maxOutput:4000,
+  connection:{endpoint:'https://example.test/v1',key:'fixture',model:'fixture',stream:false}};
+ const job=await service.generate(body,new AbortController().signal,()=>{});
+ assert.equal(job.evidenceCount,1);
+ assert.equal((await reloaded.memory(id)).memory.draft.text,wrong);
+ const saved=await service.mutate({story:id,revision:v.revision,jobId:job.id,op:'commit',autoApply:true});
+ const {memory}=await reloaded.memory(id,saved.revision);
+ assert.equal(calls,1);
+ assert.equal(memory.volumes[0].text,quote+' [m1]');
+ assert.equal(memory.candidates.length,1);
+ assert.equal(memory.candidates[0].quote,'Капитан⠀оставил⠀один⠀конверт.');
+ assert.equal(memory.facts.length,0);
+ const stored=[];
+ for await(const r of reloaded.contextRows(id,saved.revision))stored.push(r.mes);
+ assert.deepEqual(stored,[source,'Protected tail']);
 });

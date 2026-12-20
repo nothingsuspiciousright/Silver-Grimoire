@@ -5,7 +5,7 @@
 ## 20 December 2026 · LR04 recap checks
 
 - [855d18f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/855d18f0ed4de834ed098abf632edaaa1008a10d) reproduces an incorrect object count in a complete recap and checks the next game request, draft, mixed Chronicle input, candidate recovery and evidence audit. The saved turn is unchanged. Selecting a corrected swipe restores normal shortening.
-- The 517 local tests passed, including seven new cases. A mocked transport received one request with 27 recaps and three originals, and zero requests on overflow. The additional prompt and original text can consume more context. Model adherence and general story consistency remain unverified.
+- The 518 local tests passed, including eight new cases. A mocked transport received one request with 27 recaps and three originals, and zero requests on overflow. A second integration case reloaded an older draft, generated a volume and staged one candidate with the exact original quote in a single request. The additional prompt and original text can consume more context. Model adherence and general story consistency remain unverified.
 
 ## 20 December 2026 · FA03 and FA04 progress
 
