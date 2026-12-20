@@ -61,13 +61,25 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  if(!story||story.assistant){note(body,'Открой рабочую RP-историю. Для Assistant сюжетная память не используется.');return}
  const same=()=>!disposed&&root.isConnected&&currentStory()?.id===story.id;
  const dialog=parent.closest('dialog'),observer=new MutationObserver(()=>{if(!root.isConnected||dialog&&!dialog.open){closeChronicleSettings?.();disposed=true;seq++;clearTimeout(remoteTimer);clearTimeout(autoTimer);streamController?.abort();live?.dispose();observer.disconnect()}});observer.observe(parent,{childList:true});if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
- async function load(recover=false){
+ async function reviseVolume(op,draftId,extra={}){
+  const expected={...story};
+  const r=await fetch('/api/chronicle',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op,story:expected.id,revision:expected.revision,draftId,...extra})});
+  const v=await r.json();if(!r.ok)throw Error(v.error||'Не удалось изменить черновик');
+  if(same())story=await adoptMemoryRevision(expected,v.revision);
+ }
+ async function load(recover=false,localOnly=false){
   const n=++seq,headers={'X-Starlight-Import':'1'},expected={...story};if(mode==='memory')await sharedSettingsQueue.catch(()=>{});
   const read=async()=>{const r=await fetch('/api/stories/'+expected.id+'/memory'+(mode==='memory'?'?view=review':''),{headers});if(!r.ok)throw Error('Память · HTTP '+r.status);const data=await r.json();
    let jobState=null;if(mode==='memory'){try{const j=await fetch('/api/chronicle?story='+expected.id,{headers});if(!j.ok)throw Error('Checkpoint · HTTP '+j.status);jobState=await j.json()}catch(e){jobState={error:e.message}}}return {data,jobState}};
   const snapshot=recover===true?await recoverMemorySnapshot(expected,{read,current:()=>same()&&n===seq?currentStory():null,refresh:refreshMemoryStory}):await read();
   if(!same()||n!==seq)return;if(snapshot.story)story=snapshot.story;
-  const {data,jobState}=snapshot;if(data.revision!==story.revision||jobState?.revision!==undefined&&jobState.revision!==story.revision){remoteStatus=null;storedStatus='История изменилась. Открой панель заново для проверки сохранения.';throw Error(storedStatus)};const view=background?null:captureMemoryView(body),finish=panelPaint(body);paint(data,jobState);finish();if(view)restoreMemoryView(body,view);return data
+  const {data,jobState}=snapshot;if(data.revision!==story.revision||jobState?.revision!==undefined&&jobState.revision!==story.revision){remoteStatus=null;storedStatus='История изменилась. Открой панель заново для проверки сохранения.';throw Error(storedStatus)};
+  if(mode==='memory'&&data.resizePending&&!jobState?.error&&!jobState?.busy&&!jobState?.evidence?.busy&&!jobState?.job&&!background&&localOnly!=='resized'){
+   await reviseVolume('resize-draft',data.memory.draft?.id??null,{settingsRevision:data.chronicleSettings.revision});
+   if(same())return load(false,'resized');
+   return;
+  }
+  const view=background?null:captureMemoryView(body),finish=panelPaint(body);paint(data,jobState,localOnly);finish();if(view)restoreMemoryView(body,view);return data
  }
  // The next stage is scheduled only after the previous run releases its lock.
  function scheduleAutomatic(){
@@ -207,7 +219,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   button(body,'Экспорт памяти JSON',run(async()=>{const full=await fullExport(data);if(same())download(full)}));
  }
  async function fullExport(data){if(!data.pagedCollections)return data;const r=await fetch('/api/stories/'+data.story+'/memory?revision='+data.revision,{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Экспорт памяти · HTTP '+r.status);const full=await r.json();if(full.story!==data.story||full.revision!==data.revision||full.pagedCollections||!Array.isArray(full.memory?.evidenceAuditLog))throw Error('Неполный экспорт памяти');return full}
- function paint(data,jobState){
+ function paint(data,jobState,localOnly){
   const s=data.memory,pendingRecovery=s.candidates.filter(c=>c.origin==='model'&&!c.auditRestored&&c.recoveryPending===true);nextAutomatic=null;quickAuditButton=null;quickAuditPending=0;quickAuditBlocked=false;quickAuditRecovery=null;body.replaceChildren();note(body,(story.title.replace(/(?:\s+·\s+(?:история|ветка))+$/u,'').trim()||story.title)+' · '+data.messages+' сообщений');if(mode==='summary'){renderSummary(data,s);return}
   if(data.migrationMemory){const m=data.migrationMemory,d=details(body,'✧ Migration · '+(m.state==='review'?'память восстановлена':'память отложена'));note(d,'Тома: '+(m.imported??0)+' · пропущено: '+(m.skipped??0)+' · кандидаты Evidence: '+(m.evidenceCandidates??0));note(d,'Эпохи: '+(m.epochsImported??0)+' · пропущено: '+(m.epochsSkipped??0));note(d,m.reason);for(const v of m.volumeIssues??[])note(d,'Том #'+(v.from??'?')+'–'+(v.to??'?')+' · '+v.reason);for(const e of m.epochIssues??[])note(d,'Эпоха #'+e.index+' · '+e.reason);if(m.evidenceDeferred)note(d,'Не преобразовано: '+Object.entries(m.evidenceDeferred).map(([k,v])=>k+' '+v).join(' · '));note(d,'Исходный экспорт сохранён. Проверь память перед включением.');}
   const {plans,next:nextExtraction}=memoryExtractionPlans(data,localStorage,story.id);
@@ -417,13 +429,24 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     i.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>persist().catch(report),300)});
     i.addEventListener('change',()=>persist().catch(report));
    }
+   // Re-read the eligible range on commit, never midway through typing a number.
+   // Don't replace a form containing unsaved prose, or start any provider work.
+   let dirty=false;
+   body.oninput=e=>{if(!chronicleFields.includes(e.target))dirty=true};
+   recaps.addEventListener('change',async()=>{
+    if(!recaps.checkValidity()||!recaps.value||Number(recaps.value)===cfg.recapsPerVolume)return;
+    try{await persist()}catch{return}
+    if(!same()||!recaps.isConnected||busy)return;
+    if(dirty){notice.textContent='Лимит сохранён. Сохрани правки и открой память заново для пересчёта.';return}
+    await run(()=>load(false,true),{localRecaps:true})();
+   });
    enabled.onchange=async()=>{
     const desired=enabled.checked,previous=s.mode==='chronicle'&&s.memoryPaused!==true;if(busy||!same()){enabled.checked=previous;return}
     let committed=false;
     await run(async()=>{story=await saveMemory(story,{type:'chronicle-enable',enabled:desired});committed=true;if(same()){await load();status.textContent=desired?'✧ Chronicle enabled for this chat':'✧ Все слои памяти отключены для этой истории'}})();
     if(!committed)enabled.checked=previous;
    };
-   note(settings,'Create draft and Ask again save shared settings first. Existing drafts remain intact. Completed volumes can be applied in one action.');
+   note(settings,'Новый лимит применяется к незавершённому тому. Ручной диапазон, правки, сохранённую генерацию и готовые тома оставляем без изменений.');
 
   }
   button(settings,'Проверить бюджет и источники',run(async()=>{const r=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision})});const v=await r.json();if(!r.ok)throw Error(v.error||'Ошибка компиляции');if(!same())return;observePreview(v);const a=v.savings?.archive;status.textContent=(v.blocked?'⚠ Требуется проверка · ':'✧ Снимок собран · ')+(a?'Архив: '+a.covered+' сообщений · экономия ≈ '+(a.estimated??'не подтверждена')+' · пропущено '+a.skipped+' · '+a.notes.join(' '):'Память выключена')+' · '+(v.warnings??[]).join(' · ')}));
@@ -433,7 +456,16 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   const manual=isBook?field(create,'Текст книги (необязательно)','', 'textarea'):null;
   button(create,'Подготовить черновик',()=>action({type:isBook?'book-draft':'volume-draft',from:Number(from.value),to:Number(to.value),title:title.value,text:manual?.value})()).disabled=!isBook&&!!s.draft;
   const draft=isBook?s.bookDraft:s.draft;
-  if(draft){const d=isBook?section(body,'✦ Черновик · '+draft.title):details(body,'✦ Черновик · '+draft.title);if(!isBook){d.classList.add('memory-draft-panel');d.open=!!jobState?.job||!automation?.generate('chronicle')||!!draft.generationJob;}note(d,'#'+draft.from+'–'+draft.to+' · оригиналов вместо рекапов · '+draft.fallbacks);const t=field(d,'Текст черновика',draft.text,'textarea');if(isBook)auxiliary(d,draft,t,'palimpest');else if(s.chronicleStatus?.state==='stale-draft')note(d,'⚠ Источник изменился. Текст сохранён, но генерация и применение недоступны до восстановления исходника.');else volumeControls=chronicleGenerator(d,draft,t,jobState?.job?.kind==='epoch'?{...jobState,job:null,busy:true}:jobState,shared,'chronicle',automation);button(d,'Сохранить черновик',()=>action({type:isBook?'book-edit':'draft-edit',id:draft.id,text:t.value})());const applyDraft=button(d,'Применить сохранённый черновик',()=>{if(t.value!==draft.text){status.textContent='Сначала сохрани правки черновика';return}if(!isBook&&jobState?.job?.draftId===draft.id){status.textContent='Сначала сохрани или закрой генерацию тома';return}if(draft.finish&&!['stop','STOP','end_turn','stop_sequence','done'].includes(draft.finish)&&!confirm('Генерация могла быть неполной. Продолжить применение?'))return;if(confirm('Применить этот проверенный текст? Исходные сообщения не будут удалены.'))action({type:isBook?'book-apply':'volume-apply',id:draft.id})()});applyDraft.disabled=!isBook&&s.chronicleStatus?.state==='stale-draft';if(!isBook)button(d,'Закрыть черновик',()=>{if(confirm('Закрыть черновик и приостановить автоматическую подготовку?'))action({type:'volume-discard',id:draft.id})()})}
+  if(draft){const d=isBook?section(body,'✦ Черновик · '+draft.title):details(body,'✦ Черновик · '+draft.title);if(!isBook){d.classList.add('memory-draft-panel');d.open=!!jobState?.job||!automation?.generate('chronicle')||!!draft.generationJob;}note(d,'#'+draft.from+'–'+draft.to+' · оригиналов вместо рекапов · '+draft.fallbacks);const t=field(d,'Текст черновика',draft.text,'textarea');if(isBook)auxiliary(d,draft,t,'palimpest');else if(s.chronicleStatus?.state==='stale-draft')note(d,'⚠ Источник изменился. Текст сохранён, но генерация и применение недоступны до восстановления исходника.');else volumeControls=chronicleGenerator(d,draft,t,jobState?.job?.kind==='epoch'?{...jobState,job:null,busy:true}:jobState,shared,'chronicle',automation);button(d,'Сохранить черновик',()=>action({type:isBook?'book-edit':'draft-edit',id:draft.id,text:t.value})());const applyDraft=button(d,'Применить сохранённый черновик',()=>{if(t.value!==draft.text){status.textContent='Сначала сохрани правки черновика';return}if(!isBook&&jobState?.job?.draftId===draft.id){status.textContent='Сначала сохрани или закрой генерацию тома';return}if(draft.finish&&!['stop','STOP','end_turn','stop_sequence','done'].includes(draft.finish)&&!confirm('Генерация могла быть неполной. Продолжить применение?'))return;if(confirm('Применить этот проверенный текст? Исходные сообщения не будут удалены.'))action({type:isBook?'book-apply':'volume-apply',id:draft.id})()});applyDraft.disabled=!isBook&&s.chronicleStatus?.state==='stale-draft';if(!isBook){
+    const linked=jobState?.job?.kind!=='epoch'&&jobState?.job?.draftId===draft.id?jobState.job:null;
+    const remove=button(d,'Удалить черновик тома',run(async()=>{
+     if(!confirm('Удалить черновик «'+draft.title+'»'+(linked?' и его сохранённую генерацию':'')+'? Сообщения, рекапы, факты и готовые тома останутся. Подготовку можно возобновить вручную.'))return;
+     await reviseVolume('discard-draft',draft.id,{jobId:linked?.id??null});
+     if(same()){await load(false,true);status.textContent='Черновик удалён. Чтобы собрать том заново, нажми «Подготовить том».'}
+    },{localRecaps:true}));
+    remove.disabled=!!remoteStatus?.busy||!!jobState?.error;
+   }
+  }
   if(!isBook&&jobState?.job&&jobState.job.kind!=='epoch'&&!draft)chronicleGenerator(body,null,null,jobState,shared,'chronicle',automation);
   if(isBook){if(s.book){const c=details(body,'Активная книга · '+s.book.title);note(c,s.book.text)}for(const b of s.bookVersions){const c=details(body,'Версия · '+b.title+' · '+b.approvedAt);note(c,b.text);button(c,'Восстановить версию',action({type:'book-restore',id:b.id}))}}
   else{
@@ -771,6 +803,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    // Preserve visible progress, errors and cancellation; other manual shortcuts live in the drawer.
    if(dashboardActions){const manual=section(settings,'Ручное управление');for(const child of [...dashboardActions.children])if(!child.hasAttribute('data-memory-stop')&&!child.hasAttribute('data-memory-checkpoint')&&child.textContent!=='Обновить состояние'&&!(child===quickAuditButton&&needsAuditConsent()))manual.append(child);}
   }
+  if(localOnly||data.resizePending&&!jobState?.job)return;
   // A background mount never asks for consent or starts a paid request without explicit opt-in.
   if(background&&(!backgroundChronicleAllowed(data.chronicleSettings?.settings)||automation?.ask()||s.memoryPaused||s.mode!=='chronicle'))return;
   // Recover completed local checkpoints before offering a new paid request.
