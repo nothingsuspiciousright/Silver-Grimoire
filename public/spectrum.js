@@ -1,5 +1,6 @@
 import {createIdentityAutosave,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {panelPaint,settleContent} from './loading.js';
+import {STORY_FORMAT,FINAL_OUTPUT_REMINDER} from './roleplay-format.js';
 import {utilityDefaults,utilityPrompts,utilityKey} from './utility-prompts.js';
 import {currentStory,saveSpectrum,macroRuntime} from './narrative.js';
 import {observePreview} from './observatory.js';
@@ -14,6 +15,12 @@ function field(host,label,value='',type='text'){const l=el('label',type==='check
 function choice(host,label,options,value){const l=el('label','library-field',label),s=el('select');s.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option','',t);o.value=v;s.append(o)}s.value=value??'';l.append(s);host.append(l);return s}
 function download(name,data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function mountUtilityPrompts(host,preset,readonly=false,changed=()=>{}){
+ const format=el('details','panel-card story-format');
+ format.append(el('summary','','🔒 Встроенный формат ответа'),el('p','panel-note','Хедер, позы и рекап добавляются перед историей. Напоминание идёт перед Post History. Для продолжения оборванного ответа сохраняется его текущая структура.'));
+ for(const [title,template] of [['Формат ролевого ответа',STORY_FORMAT],['Напоминание перед Post History',FINAL_OUTPUT_REMINDER]]){
+  const text=field(format,title,template,'textarea');text.readOnly=true;text.rows=7;
+ }
+ host.append(format);
  const panel=el('details','panel-card utility-prompts'),values=utilityPrompts(preset),inputs={};
  panel.append(el('summary','','✧ Utility Prompts · 4'),el('p','panel-note','Служебные инструкции только для соответствующего действия. Вступление и продолжение используют роль user; Web Search Guidance — system только при разрешённом поиске. Не записываются в историю. Эти поля не входят в порядок модулей. Для Assistant используется отдельное встроенное продолжение.'));
  const labels={opening:['First Opening','Первое вступление в пустой истории'],openingSwipe:['Opening Swipe','Альтернативное вступление при свайпе без предшествующего диалога'],continue:['Continue','Продолжение последнего ответа'],webSearch:['Web Search Guidance','Автоматический поиск: указания модели, не техническая гарантия приватности']};

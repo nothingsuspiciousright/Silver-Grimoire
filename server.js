@@ -28,7 +28,7 @@ import {createMemoryAuxiliary} from './lib/memory-auxiliary.js';
 import {createSummaryService} from './lib/summary-service.js';
 import {createChronicleService} from './lib/chronicle-service.js';
 import {createEvidenceService} from './lib/evidence-service.js';
-import {createSpectrum} from './lib/spectrum-store.js';
+import {createRoleplaySpectrum} from './lib/spectrum-store.js';
 import {createIsolatedTokenizer} from './lib/isolated-runtime.js';
 import {createDemoSeeder} from './lib/demo-seed.js';
 import {createIdentity,pngCard} from './lib/identity-store.js';
@@ -74,7 +74,7 @@ function syncAwakening(settings){
 process.once('exit',()=>awakeningModels?.stop());
 for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{awakeningModels?.stop();process.exit(code)});
 try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
-const spectrum=createSpectrum(root,narrative,identity);
+const spectrum=createRoleplaySpectrum(root,narrative,identity);
 const scriptDialogs=createScriptDialogs();
 const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variableStore,quickReplies,runScriptPreview,spectrum);
 const promptTokenizer=createIsolatedTokenizer();let promptCounting=false;

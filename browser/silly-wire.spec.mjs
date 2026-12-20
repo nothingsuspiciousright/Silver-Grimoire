@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
+import {STORY_FORMAT,FINAL_OUTPUT_REMINDER} from '../public/roleplay-format.js';
 import {cases} from '../scripts/silly-fixtures.mjs';
 
 const reference=JSON.parse(await readFile(new URL('../test/silly-custom-bodies.json',import.meta.url),'utf8'));
@@ -9,6 +10,13 @@ const reference=JSON.parse(await readFile(new URL('../test/silly-custom-bodies.j
 for(const label of ['first-swipe','swipe-22','send']){
  test('Custom after reload · real browser to loopback · '+label,async({page})=>{
   const f=cases.find(x=>x.label===label),requests=[];
+  // Preserve the original transport captures. Account for exactly two
+  // Starlight-only additions before comparing the entire serialized payload.
+  const expected=structuredClone(reference[label]);
+  const prefix=expected.messages[0],tail=label==='first-swipe'?prefix:expected.messages.at(-1);
+  const firstPost=label==='swipe-22'?'Map clue 0.':'Describe the river.';
+  prefix.content=prefix.content.replace('Start here.',STORY_FORMAT.replaceAll('{{user}}','Mira')+'\n\nStart here.');
+  tail.content=tail.content.replace(firstPost,FINAL_OUTPUT_REMINDER+'\n\n'+firstPost);
   const reply='Извините, у меня нет карты.';
   const provider=createServer(async(req,res)=>{
    const chunks=[];
@@ -70,7 +78,7 @@ for(const label of ['first-swipe','swipe-22','send']){
     await expect(result).toHaveValue(/providerSent/);
     const local=JSON.parse(await result.inputValue());
     expect(local.providerSent).toBe(false);
-    expect(JSON.parse(local.body)).toEqual(reference[label]);
+    expect(JSON.parse(local.body)).toEqual(expected);
     const a=await page.request.get('/api/observatory?story='+story.id,{headers:{'X-Starlight-Import':'1'}});
     expect((await a.json()).retained).toBe(0);
     const snapshot=await page.request.get('/api/stories/'+story.id);
@@ -114,7 +122,7 @@ for(const label of ['first-swipe','swipe-22','send']){
     await expect(host.getByLabel('Отчёт без текста')).not.toHaveValue(/Previous Reader|река/);
     await host.evaluate(el=>el.remove());
    }
-   expect(requests).toEqual([{path:'/v1/chat/completions',method:'POST',body:JSON.stringify(reference[label])}]);
+   expect(requests).toEqual([{path:'/v1/chat/completions',method:'POST',body:JSON.stringify(expected)}]);
   }finally{provider.close();provider.closeAllConnections()}
  });
 }
