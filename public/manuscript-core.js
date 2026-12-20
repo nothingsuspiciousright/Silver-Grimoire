@@ -1,4 +1,5 @@
 // Display-only parser. Never mutates original source or executes imported HTML.
+import {stripMemoryNotes,literaryRecap} from './recap-notes.js';
 const transitions=new Set(['TIMESKIP','DATE CHANGE','TIME OF DAY CHANGE','WEATHER CHANGE','LOCATION CHANGE','POV CHANGE','INTERLUDE','MEANWHILE','FLASHBACK','DREAM','MEMORY','DISPLAY','WORLDBUILDING','RUMOR','NEWS','FORESHADOW','SPECULATION','SPOILER','FACTS','TRIVIA','DIARY','NOTE','LETTER']);
 export const displaySpaces=s=>String(s??'').replace(/\u2800/g,' ');
 const clean=s=>displaySpaces(s).trim();
@@ -46,6 +47,7 @@ export function headerFields(s){
  const out=[];for(const m of s.matchAll(/([a-zA-Z_][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))out.push([m[1],decode(m[2]??m[3])]);return out;
 }
 export function recapText(s){
+ s=literaryRecap(s);
  const m=/^\s*<details(?:\s[^>]*)?>\s*(?:<summary(?:\s[^>]*)?>[\s\S]*?<\/summary>)?([\s\S]*?)<\/details>\s*$/i.exec(s);
  return clean(m?m[1]:s);
 }
@@ -97,8 +99,15 @@ function importedPaper(lines,start,expected){
 // Original Sola Anima display scrub (anima.mjs blob 7991a32e17799f81782b83becf3412aeafdb4cea).
 const comment=()=>/<!--SC_WORLD_DELTA\s+([\s\S]*?)-->/g;
 export function stripDelta(s){return typeof s==='string'?s.replace(/\r?\n[\t ]*<!--SC_WORLD_DELTA\s+[\s\S]*?-->[\t ]*(?=\r?\n)/g,'').replace(comment(),'').replace(/(?:\r?\n[\t ]*)?<!--SC_WORLD_DELTA\b(?:(?!-->)[\s\S])*$/g,''):s;}
+export function readingText(source){
+ const text=stripDelta(stripMemoryNotes(String(source??'')));
+ // Also cover older answers with inline annotations, partial streams and
+ // the plain-text fallback for large messages.
+ return text.replace(/(<en(?:\s[^>]*)?>)([\s\S]*?)(?=<\/en\s*>|$)/giu,
+  (_,tag,body)=>tag+literaryRecap(body));
+}
 export function splitMessage(source,depth=0,partial=false,rich=false,userDirections=false){
- const s=stripDelta(String(source??''));
+ const s=readingText(source);
  // Bounded rich preview; preserve full raw text in raw mode.
  if(s.length>256000||depth>=4)return {parts:[{kind:'prose',text:s}],large:true};
  const parts=[];
@@ -201,7 +210,10 @@ export function markdownBlocks(s){
 }
 
 export function streamProjection(source){
- let s=stripDelta(String(source??''));if(s.length>256000)return s;
+ let s=readingText(source);
+ const partial=s.slice(s.lastIndexOf('<'));
+ if(partial&&['<!--SC_MEMORY','<!--SC_WORLD_DELTA'].some(x=>x.startsWith(partial)))s=s.slice(0,-partial.length);
+ if(s.length>256000)return s;
  const last=s.lastIndexOf('<'),end=s.lastIndexOf('>');
  if(last>end){const tail=s.slice(last);if(/^<\/?[a-z_]*$/i.test(tail)||/^<\/?(?:mobile_header|ru|en|statblock|sola_easel|letter|diary|note|reasoning|think|details|summary)\b[^>]*$/i.test(tail))s=s.slice(0,last)}
  const stack=[];for(const m of s.matchAll(/<(\/?)(ru|en|statblock|sola_easel|letter|diary|note|reasoning|think|details|summary)(?:\s[^>]*)?>/gi)){const tag=m[2].toLowerCase();if(m[1]){if(stack.at(-1)===tag)stack.pop()}else if(!m[0].endsWith('/>'))stack.push(tag)}

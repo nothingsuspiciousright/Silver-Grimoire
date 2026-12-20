@@ -1,3 +1,4 @@
+import {readingText} from './manuscript-core.js';
 import {safeReferences} from './provider-options.js';
 export function prefixHeights(heights){const p=new Float64Array(heights.length+1);for(let i=0;i<heights.length;i++)p[i+1]=p[i]+heights[i];return p}
 
@@ -45,7 +46,7 @@ export function scrollSegment(prefix,viewport,top,previousOrigin=0,limit=2000000
  return {origin,local:y-origin,top:y,span,height:span+view,maxTop,segmented:maxOrigin>minimum};
 }
 
-export function storyText(text,mode){const s=String(text??"");if(mode==="raw")return s;const ru=[...s.matchAll(/<ru(?:\s[^>]*)?>([\s\S]*?)<\/ru>/gi)];return (ru.length?ru.map(x=>x[1]).join("\n\n"):s.replace(/<en(?:\s[^>]*)?>[\s\S]*?<\/en>/gi,"").replace(/<mobile_header\b[^>]*\/>/gi,"")).trim()}
+export function storyText(text,mode){const raw=String(text??"");if(mode==="raw")return raw;const s=readingText(raw);const ru=[...s.matchAll(/<ru(?:\s[^>]*)?>([\s\S]*?)<\/ru>/gi)];return (ru.length?ru.map(x=>x[1]).join("\n\n"):s.replace(/<en(?:\s[^>]*)?>[\s\S]*?<\/en>/gi,"").replace(/<mobile_header\b[^>]*\/>/gi,"")).trim()}
 
 function timing(source){
  const ms=source?.extra?.generation_ms;

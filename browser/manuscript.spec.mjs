@@ -312,3 +312,32 @@ test('native notes have distinct parchment typography; letters and raw text stay
  await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('raw');
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('the recap fold hides Chronicle notes in both layouts and raw view preserves the saved reply',async({page})=>{
+ await page.goto('/');
+ const prose='<ru>На столе лежит письмо.</ru>';
+ const notes='HIDDEN [BELIEF | owner: Captain | known: none]: Captain suspected a forgery.\nECHO {"source":"self","quote":"private words"}';
+ const recap='The letter lay on the table.';
+ const fold=body=>'<en><details closed><summary>recap</summary>\n'+body+'\n</details></en>';
+ const messages=[prose+'<!--SC_MEMORY\n'+notes+'\n--><!--SC_WORLD_DELTA [{"op":"CLOCK","time":"02:03"}]-->'+fold(recap),prose+fold(recap+'\n'+notes)];
+ await page.locator('#file').setInputFiles({name:'literary-recaps.jsonl',mimeType:'application/json',buffer:Buffer.from(messages.map(mes=>JSON.stringify({mes})).join('\n'))});
+ for(const i of [0,1]){
+  const row=page.locator('.message[data-id="'+i+'"]');
+  await expect(row.locator('.body')).toContainText('На столе');
+  await row.locator('.manuscript-recap summary').click();
+  await expect(row.locator('.manuscript-recap .fold-content')).toHaveText(recap);
+  await expect(row).not.toContainText(/forgery|private words|SC_MEMORY|SC_WORLD_DELTA/);
+ }
+ for(const mode of ['raw','book','story']){
+  await page.locator('#mode').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('change'))},mode);
+  for(const [i,mes] of messages.entries()){
+   const row=page.locator('.message[data-id="'+i+'"]');
+   if(mode==='raw')await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+   else {
+    await expect(row.locator('.body')).toContainText('На столе');
+    await expect(row).not.toContainText(/forgery|private words|SC_MEMORY|SC_WORLD_DELTA/);
+    await expect(row.locator('.manuscript-recap')).toHaveCount(mode==='book'?0:1);
+   }
+  }
+ }
+});

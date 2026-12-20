@@ -14,6 +14,7 @@ function section(host,title){const c=el('section','panel-card');c.append(el('h3'
 function details(host,title,key){const d=el('details','panel-card');if(key)d.dataset.memoryViewKey=key;d.append(el('summary','',title));host.append(d);return d}
 function note(host,t){host.append(el('p','panel-note',t))}
 const recapReasons={
+ 'recap-notes':'Повреждён или смещён блок пометок перед рекапом',
  'recap-envelope':'Незакрытый, повторный или не последний блок <en>',
  'recap-quantity':'Расходится количество предметов · используется оригинал',
  'recap-detail':'Расходится время, дата, сумма или номер комнаты · используется оригинал',
