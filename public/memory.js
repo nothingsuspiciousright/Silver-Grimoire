@@ -58,8 +58,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   status.textContent=text;status.classList.add('quarantine-result');
   clearTimeout(feedbackTimer);feedbackTimer=setTimeout(()=>status.classList.remove('quarantine-result'),4500);
  }
- function revealStatus(){
-  if(!background&&overviewNode?.isConnected)overviewNode.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ function revealStatus(immediate=false){
+  if(!background&&overviewNode?.isConnected)overviewNode.scrollIntoView({block:'start',behavior:immediate||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  }
  function syncManualButtons(){
   for(const b of root.querySelectorAll('[data-memory-manual]'))b.disabled=busy||!!remoteStatus?.busy;
@@ -270,6 +270,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    else if(s.candidates.length)overview.textContent='Хроника готова. Есть записи для ручной проверки.';
    else if(plans.length)overview.textContent='';
    else overview.textContent=s.volumes.length?'✓ Память готова.':'Память готова к первому тому.';
+   if(reviewing&&s.evidenceQuarantine?.length&&!pending)overview.textContent='Ручная проверка · в карантине '+s.evidenceQuarantine.length;
    storedStatus=overview.textContent;syncOverview();
    if(s.chronicleStatus?.state==='waiting')note(dashboard,'До следующего тома: '+Math.max(0,s.chronicleStatus.target-s.chronicleStatus.count)+' рекапов.');
    if(s.evidenceQuarantine?.length)note(settings,'Спорные сведения отложены автоматически; их не нужно проверять для продолжения игры.');
@@ -643,9 +644,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const recoveryPending=pendingRecovery,recoverable=quarantined.filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima','unclassified'].includes(c.kind)||c.kind==='entity'&&c.nominaProof));
    if(shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
     const recover=run(async()=>{
-     const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Choose Chronicle API profile');
+     const connection=chronicleConnection(shared.profile.value,story.id);
+     if(!connection){revealStatus(true);throw Error('Выбери профиль API для Хроники.')}
      if(!confirm('Astral Recovery: сверить по указанным оригиналам '+(recoveryPending.length||recoverable.length)+' записей по архиву? Отправляется максимально большой пакет. Разрешить следующие платные пакеты только при успешном уменьшении числа оставшихся записей? Ошибка или отсутствие прогресса остановит проверку.'))return;
      if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
+     reviewing=false;
+     operation={text:'Astral Recovery · подготовка оригиналов',stopping:false};outcome=null;syncOverview();revealStatus(true);
      let remaining=recoveryPending.length;
      if(!remaining){
       story=await saveMemory(story,{type:'evidence-requeue-recovery'});if(!same())return;
@@ -671,7 +675,10 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    }
    if(quarantined.length){
     const q=details(auditorPanel,'✧ Карантин · '+quarantined.length,'quarantine');const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
-    if(ready)quarantineReview=q;
+    if(ready){
+     quarantineReview=q;
+     if(reviewing&&dashboardActions)dashboardActions.after(q);
+    }
     note(q,'Сначала свежие события · по номеру исходного сообщения.');
     note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');note(q,'Сначала свежие события · от последних сообщений к первым.');
     if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
@@ -862,7 +869,17 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const {count}=extractionGroup(plans,nextExtraction);
     proxy('✦ Продолжить извлечение · '+count+' сообщ.',extractButton,{persistent:true});
    }
-   if(quarantineReview){const b=button(dashboardActions,'✦ Разобрать карантин · '+s.evidenceQuarantine.length,()=>{if(busy||remoteStatus?.busy)return;for(let d=quarantineReview;d;d=d.parentElement?.closest('details'))d.open=true;quarantineReview.scrollIntoView({block:'start',behavior:'smooth'})});b.dataset.memoryCheckpoint='true';}
+   if(quarantineReview){
+    const b=button(dashboardActions,'✦ Разобрать карантин · '+s.evidenceQuarantine.length,()=>{
+     if(busy||remoteStatus?.busy)return;
+     // Manual review is local. Show the list directly under its status without
+     // starting Recovery or scrolling away to the advanced settings drawer.
+     reviewing=true;dashboardActions.after(quarantineReview);quarantineReview.open=true;
+     storedStatus='Ручная проверка · в карантине '+s.evidenceQuarantine.length;
+     syncOverview();revealStatus();
+    });
+    b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';
+   }
    stopButton(dashboardActions,'Остановить запрос');
   }
   if(dashboard&&settings){

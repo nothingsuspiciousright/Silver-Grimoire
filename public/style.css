@@ -1989,3 +1989,4 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 #panel .memory-view .quarantine-feedback:empty{display:none}
 #panel .memory-view .quarantine-feedback{color:var(--ink);overflow-wrap:anywhere}
 #panel .memory-view>.library-status.quarantine-result{position:sticky;top:0;z-index:2;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+#panel .chronicle-native .chronicle-status{scroll-margin-block-start:8px}

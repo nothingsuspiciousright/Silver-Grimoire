@@ -160,6 +160,10 @@ async function openQuarantine(page){
  await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
  await page.getByRole('button',{name:/Разобрать карантин/}).click();
+ const status=page.locator('.chronicle-dashboard .chronicle-status');
+ await expect(status).toContainText('Ручная проверка');
+ await expect(status).toBeInViewport();
+ await expect(page.locator('.chronicle-dashboard [data-memory-view-key="quarantine"]')).toHaveJSProperty('open',true);
  return {read,candidates};
 }
 test('local approval moves the original into facts and lets the user correct a recap-only citation',async({page})=>{
