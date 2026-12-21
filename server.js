@@ -155,7 +155,7 @@ const server=createServer(async(req,res)=>{
       updating=true;
       try{
        if(supervised)await assertExclusiveLauncher(project,supervisorSession,supervisorPid);
-       const action=url.pathname.split('/').at(-1);const result=action==='create'?await backups.create():action==='verify'?await backups.verify(b.id):await backups.restore(b.id);if(!res.destroyed)json(res,200,result);
+       const action=url.pathname.split('/').at(-1);const result=action==='create'?await backups.create():action==='verify'?await backups.verify(b.id):await (async()=>{await narrative.invalidateRecentCache();try{return await backups.restore(b.id)}finally{await narrative.invalidateRecentCache()}})();if(!res.destroyed)json(res,200,result);
       }finally{updating=false}
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:409,{error:e instanceof LibraryError?e.message:'Операция не завершена: проверь свободное место, целостность копии и отсутствие параллельных записей. Активная библиотека не заменена.'})}return;
     }
