@@ -271,7 +271,7 @@ function showHome(){
  async function load(){
   list.replaceChildren();list.hidden=true;tell('');
   try{
-   const r=await fetch('/api/stories/page?limit=3');if(!r.ok)throw Error('HTTP '+r.status);
+   const r=await fetch('/api/stories/recent');if(!r.ok)throw Error('HTTP '+r.status);
    const data=await r.json();if(!recent.isConnected)return;
    if(!Array.isArray(data.stories))throw Error('Invalid catalog');
    for(const story of data.stories.slice(0,3)){

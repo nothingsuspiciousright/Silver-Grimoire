@@ -688,6 +688,9 @@ const server=createServer(async(req,res)=>{
     if(url.pathname.startsWith('/api/stories')){
       try{
        const p=url.pathname.split('/'),id=p[3],valid=/^[a-f0-9]{32}$/.test(id||'');
+       if(req.method==='GET'&&url.pathname==='/api/stories/recent'){
+        const data=await narrative.recentStories();json(res,200,{stories:data.stories.slice(0,3),warnings:data.warnings});return;
+       }
        if(req.method==='GET'&&url.pathname==='/api/stories/page'){
         json(res,200,await sceneFinder.page(Object.fromEntries(url.searchParams)));return;
        }
