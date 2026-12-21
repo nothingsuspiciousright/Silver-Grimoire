@@ -49,3 +49,13 @@ test('Assistant chat scope is isolated from RP for pages, search and trash',asyn
  assert.deepEqual((await f.chatSearch({character:'assistant',query:'moon',trash:'1'})).stories.map(x=>x.id),['t']);
  assert.deepEqual((await f.chatSearch({character:'c',query:'star'})).stories.map(x=>x.id),['b']);
 });
+
+test('page reuses cleaned previews only for the same working revision',async()=>{
+ let reads=0,revision=0;
+ const finder=createSceneFinder({list:async()=>({stories:[{id:'a',title:'Chat',revision,messages:1,updatedAt:'2026-01-01'}],warnings:0}),lastChatRow:async()=>({mes:'Message '+(++reads)})});
+ const first=await finder.page({preview:'1'});first.stories[0].preview.text='Changed';
+ assert.equal((await finder.page({preview:'1'})).stories[0].preview.text,'Message 1');
+ revision++;
+ assert.equal((await finder.page({preview:'1'})).stories[0].preview.text,'Message 2');
+ assert.equal(reads,2);
+});
