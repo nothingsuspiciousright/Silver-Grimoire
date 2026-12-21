@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createIdentityAutosave,hasPendingIdentityEdits,flushIdentityEdits,createChatLoreAutosave,createPersonaBindingAutosave} from '../public/identity-autosave.js';
+import {createIdentityAutosave,trackIdentityWrite,hasPendingIdentityEdits,flushIdentityEdits,createChatLoreAutosave,createPersonaBindingAutosave} from '../public/identity-autosave.js';
 test('autosave debounces and serializes changes during a write',async()=>{
  let value='old',clock,release;const saved=[];
  const editor=createIdentityAutosave({snapshot:()=>({value}),initial:JSON.stringify({value}),schedule:fn=>(clock=fn,1),cancel:()=>{clock=null},write:async fields=>{saved.push(fields.value);if(saved.length===1)await new Promise(r=>release=r)}});
@@ -52,4 +52,12 @@ test('persona binding autosaves lock and facet using the latest chat revision',a
  fields={...fields,locked:false};editor.changed();const originalChat=current;current={id:'chat-b',revision:1,identity:{}};
  await assert.rejects(editor.flush(),/исходную историю/);assert.equal(calls.length,2);assert.equal(editor.dirty,true);
  current=originalChat;await editor.flush();assert.equal(calls.length,3);assert.equal(editor.dirty,false);
+});
+
+test('panel close waits for explicit settings writes and observes a rejected selection',async()=>{
+ let reject;const task=trackIdentityWrite(new Promise((_,fail)=>reject=fail));
+ assert.equal(hasPendingIdentityEdits(),true);
+ const closing=flushIdentityEdits();reject(Error('not accepted'));
+ await assert.rejects(closing,/not accepted/);await assert.rejects(task,/not accepted/);
+ assert.equal(hasPendingIdentityEdits(),false);
 });

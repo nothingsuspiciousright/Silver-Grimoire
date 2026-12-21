@@ -299,3 +299,22 @@ test('shared Author Note overrides legacy chat notes, survives restart and unrel
  assert.equal((await n.snapshot(a.id)).revision,a.revision);
  assert.equal((await n.snapshot(b.id)).revision,b.revision);
 });
+
+test('switch preset commits independently of the editor and applies on the very next swipe',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-pick-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),n=createNarrative(root,createLibrary(root),identity),s=createSpectrum(root,n,identity);
+ const build=label=>({prompts:[p('voice',label),p('chatHistory','',{marker:true})],prompt_order:[{character_id:42,order:[{identifier:'voice',enabled:true},{identifier:'chatHistory',enabled:true}]}]});
+ const a=await s.save({name:'A',preset:build('FIRST VOICE')}),b=await s.save({name:'B',preset:build('SECOND VOICE')});
+ let story=await n.create({title:'Switch',text:'Previous reply'});
+ story=await n.mutate(story.id,{op:'spectrum',revision:story.revision,settings:{preset:a.id}});
+ const swipe=()=>s.preview({story:story.id,revision:story.revision,generationMode:'regenerate',swipe:true,protocol:'openai'});
+ await s.saveShared({settings:{preset:a.id,context:64000,note:{text:'Keep me',enabled:true},recapDepth:14}});
+ assert.equal((await swipe()).versions.preset.id,a.id);
+ const shared=await s.saveShared({selectPreset:b.id,settings:{preset:a.id,context:48000}});
+ assert.equal(shared.orderKey,'42');assert.equal(shared.context,64000);assert.equal(shared.note.text,'Keep me');assert.equal(shared.recapDepth,14);
+ assert.equal((await createSpectrum(root,n,identity).shared()).preset,b.id);
+ const next=await swipe();assert.equal(next.versions.preset.id,b.id);
+ assert(next.messages.some(x=>x.content.includes('SECOND VOICE')));assert(!next.messages.some(x=>x.content.includes('FIRST VOICE')));
+ await assert.rejects(s.saveShared({selectPreset:'bad id'}));assert.equal((await s.shared()).preset,b.id);
+ await s.saveShared({selectPreset:null});assert.equal((await swipe()).versions.preset,null);
+});

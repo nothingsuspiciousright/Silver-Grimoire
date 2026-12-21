@@ -3,6 +3,13 @@
 const pending=new Set();
 export function hasPendingIdentityEdits(){return pending.size>0}
 export async function flushIdentityEdits(){while(pending.size)await Promise.all([...pending].map(editor=>editor.flush()))}
+// A one-shot write (such as a preset selection) must finish before closing
+// the panel or generating. Propagate its failure to anyone already waiting.
+export function trackIdentityWrite(task){
+ const entry={flush:()=>task},release=()=>pending.delete(entry);
+ pending.add(entry);task.then(release,release);
+ return task;
+}
 export function createIdentityAutosave({snapshot,write,onState=()=>{},delay=650,initial=null,schedule=setTimeout,cancel=clearTimeout}){
  let version=0,committed=0,last=initial,timer=null,running=null;
  const holds=new Set();

@@ -1,4 +1,4 @@
-import {createIdentityAutosave,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
+import {createIdentityAutosave,trackIdentityWrite,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {panelPaint,settleContent} from './loading.js';
 import {formatSwitch,formatDefaults,formatKeys,formatScope,formatLimit,hasFormatText,storyLayout,isPostHistory} from './roleplay-format.js';
 import {utilityDefaults,utilityPrompts,utilityKey} from './utility-prompts.js';
@@ -147,7 +147,7 @@ export function mountSpectrum(parent){
   const scenario={value:state.scenario??''};
   const note=field(settings,'Author’s Note',state.note?.text??'','textarea'),enabled=field(settings,'Включить Author’s Note',state.note?.enabled??false,'checkbox'),depth=field(settings,'Глубина Author’s Note',state.note?.depth??4,'number'),noteRole=choice(settings,'Роль Author’s Note',[['system','system'],['user','user'],['assistant','assistant']],state.note?.role??'system'),freq=field(settings,'Частота Author’s Note',state.note?.frequency??1,'number');
   const notePosition=choice(settings,'Положение Author’s Note',[['depth','На глубине истории'],['before-main','Перед Main Prompt'],['after-main','После Main Prompt']],state.note?.position??'depth');
-  const collect=()=>({...Object.fromEntries(["scanDepth","loreBudget","loreCase","loreWhole","loreNames","loreRecursive","loreGroupScoring","loreRecursionSteps","loreMinActivations","loreMinDepthMax","loreStrategy","loreNoteScan"].filter(k=>Object.hasOwn(common??state,k)).map(k=>[k,(common??state)[k]])),preset:choose.value||null,orderKey:order.value,context:Number(context.value),output:Number(output.value),scenario:scenario.value,summary:currentStory()?.id===story?.id?(currentStory()?.spectrum?.summary??''):(story?.spectrum?.summary??''),note:{position:notePosition.value,text:note.value,enabled:enabled.checked,depth:Number(depth.value),role:noteRole.value,frequency:Number(freq.value)},regex:(common??state).regex!==false,recapOnly:(common??state).recapOnly??false,recapDepth:(common??state).recapDepth??4});
+  const collect=()=>({...Object.fromEntries(["scanDepth","loreBudget","loreCase","loreWhole","loreNames","loreRecursive","loreGroupScoring","loreRecursionSteps","loreMinActivations","loreMinDepthMax","loreStrategy","loreNoteScan"].filter(k=>Object.hasOwn(common??state,k)).map(k=>[k,(common??state)[k]])),preset:activeChoice||null,orderKey:order.value,context:Number(context.value),output:Number(output.value),scenario:scenario.value,summary:currentStory()?.id===story?.id?(currentStory()?.spectrum?.summary??''):(story?.spectrum?.summary??''),note:{position:notePosition.value,text:note.value,enabled:enabled.checked,depth:Number(depth.value),role:noteRole.value,frequency:Number(freq.value)},regex:(common??state).regex!==false,recapOnly:(common??state).recapOnly??false,recapDepth:(common??state).recapDepth??4});
   const inspect=el('details','panel-card spectrum-inspector');body.append(inspect);inspect.append(el('summary','','Предпросмотр промпта · локально'));
   const result=el('div','spectrum-result');
   settings.append(el('p','panel-note','Пресет и общие параметры RP применяются ко всем RP-историям автоматически. Author’s Note (текст и все параметры) общий для RP-историй.'));
@@ -158,7 +158,7 @@ export function mountSpectrum(parent){
   let noteVersion=0,savedNoteVersion=0;
   if(!common?.note)settings.append(el('p','panel-note','Чтобы перенести прежнюю локальную Author’s Note во все RP-истории, измени её текст или тумблер.'));
   const noteControls=new Set([note,enabled,depth,noteRole,freq,notePosition]);
-  const snapshotSettings=()=>{const v=collect(),global=globalValue(v);if(!choose.value&&defaultGenerationEditor&&(defaultGenerationEditor.touched||defaultGenerationEditor.stored))global.generationOptions=defaultGenerationEditor.snapshot();return {global,local:localValue(v),note:v.note,noteVersion}};
+  const snapshotSettings=()=>{const v=collect(),global=globalValue(v);if(!activeChoice&&defaultGenerationEditor&&(defaultGenerationEditor.touched||defaultGenerationEditor.stored))global.generationOptions=defaultGenerationEditor.snapshot();return {global,local:localValue(v),note:v.note,noteVersion}};
   let lastGlobal,lastLocal,settingsSave,presetSave=null,defaultGenerationEditor=null,activeChoice=choose.value;
   if(story){
    inspect.append(button('Собрать запрос',safe(async()=>{await flushIdentityEdits();const before=currentStory();if(!before||before.id!==story.id)throw Error('История изменилась');story=before;result.replaceChildren(el('p','panel-note','Компиляция…'));const connection=await narrativeConnection(before);const v=await api('/preview',{story:before.id,revision:before.revision,settings:collect(),draft:document.getElementById('narrative-draft')?.value??'',tokenizerModel:connection?.model??null,promptPostProcessing:connection?.promptPostProcessing??'none',inheritPresetSettings:connection?.inheritPresetSettings,webSearch:connection?.webSearch===true,macroRuntime:macroRuntime(),localTokenizer:true});if(!live()||currentStory()?.id!==before.id||currentStory()?.revision!==before.revision)return;observePreview(v);showResult(v,result)})));
@@ -181,7 +181,7 @@ export function mountSpectrum(parent){
    let v;try{v=minimal?{preset:formatState.minimal}:await api('/'+id)}catch(e){if(live()&&editor.isConnected&&n===editorEpoch){editor.replaceChildren(el('p','panel-note',e.message),button('Повторить',()=>void safe(loadEditor)()));order.onchange=null;ready()}throw e}
    if(!live()||!editor.isConnected||n!==editorEpoch)return;editor.replaceChildren();record=v;
    const preset=structuredClone(v.preset),orders=Array.isArray(preset.prompt_order)?preset.prompt_order:[];
-   const wanted=order.value||state.orderKey||'100001';order.replaceChildren();for(const key of (orders.length?orders.map(x=>String(x.character_id)):['100001'])){const o=el('option','',key);o.value=key;order.append(o)}order.value=[...order.options].some(o=>o.value===wanted)?wanted:[...order.options].some(o=>o.value==='100001')?'100001':order.options[0]?.value;
+   const wanted=common?.orderKey||order.value||state.orderKey||'100001';order.replaceChildren();for(const key of (orders.length?orders.map(x=>String(x.character_id)):['100001'])){const o=el('option','',key);o.value=key;order.append(o)}order.value=[...order.options].some(o=>o.value===wanted)?wanted:[...order.options].some(o=>o.value==='100001')?'100001':order.options[0]?.value;
    const name=minimal?null:field(editor,'Название пресета',v.name);
    const generationEditor=mountGenerationEditor(editor,minimal?null:preset,selectedConnection(story?.id),minimal?markSettings:markPreset,{stored:minimal?common?.generationOptions??null:null,showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay});
    if(minimal)defaultGenerationEditor=generationEditor;
@@ -425,15 +425,38 @@ export function mountSpectrum(parent){
   const onSettingsEdit=e=>{if(e.target===order)return;if(noteControls.has(e.target))noteVersion++;markSettings()};
   settings.addEventListener('input',onSettingsEdit);
   settings.addEventListener('change',onSettingsEdit);
+  let switching=false;
   async function switchPreset(){
-   if(choose.value===activeChoice)return;
+   const next=choose.value;
+   if(switching||next===activeChoice)return;
    if(manageBusy){choose.value=activeChoice;return}
-   choose.disabled=true;file.disabled=true;syncTransfer();const previous=activeChoice;let loadingNew=false;
-   const task=(async()=>{await Promise.all([presetSave?.flush(),formatSave.flush()]);loadingNew=true;await loadEditor();activeChoice=choose.value;lastGlobal='';markSettings()})();
-   settingsSave.hold(task);
-   try{await task;await settingsSave.flush()}catch(e){if(activeChoice===previous){choose.value=previous;if(loadingNew)await safe(loadEditor)()}throw e}finally{choose.disabled=false;file.disabled=false;syncTransfer();paintManage()}
+   switching=true;choose.disabled=true;file.disabled=true;syncTransfer();settings.inert=true;
+   editor.inert=true;editor.setAttribute('aria-busy','true');
+   try{
+    // Save edits to the old preset first. The selected ID must not depend
+    // on rendering a potentially large editor or re-reading a mutable select.
+    await trackIdentityWrite((async()=>{
+     await Promise.all([presetSave?.flush(),formatSave.flush(),settingsSave.flush()]);
+     notice('saving');
+     const settings={...snapshotSettings().global,preset:next||null};
+     const saved=await api('/shared',{selectPreset:settings.preset,settings});
+     if(saved.settings?.preset!==settings.preset)throw Error('Сервер не подтвердил выбор пресета');
+     common=saved.settings;activeChoice=next;choose.value=next;
+     document.dispatchEvent(new Event('starlight:display-rules'));
+     notice('saved');
+    })());
+    if(live())await loadEditor();
+    lastGlobal=JSON.stringify(snapshotSettings().global);
+   }catch(e){
+    editor.inert=false;editor.removeAttribute('aria-busy');
+    if(activeChoice!==next){
+     choose.value=activeChoice;
+     throw Error('Пресет не переключён. '+e.message);
+    }
+    throw Error('Пресет выбран, но редактор не загрузился. '+e.message);
+   }finally{switching=false;choose.disabled=false;file.disabled=false;settings.inert=false;syncTransfer();paintManage()}
   }
-  choose.onchange=safe(switchPreset);choose.disabled=false;file.disabled=false;settings.inert=false;syncTransfer();
+  choose.oninput=choose.onchange=safe(switchPreset);choose.disabled=false;file.disabled=false;settings.inert=false;syncTransfer();
   if(editor.isConnected)finish();
  }
  function mountNativeInjections(v,host){

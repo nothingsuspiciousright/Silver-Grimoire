@@ -349,3 +349,23 @@ test('built-in prompts edit both ways, stay global and move per preset without r
   if(current.revision!==initial.revision)await page.request.post('/api/spectrum/format',{headers,data:{revision:current.revision,texts:initial.texts,positions:initial.positions,states:initial.states}});
  }
 });
+
+test('switching a preset survives immediate close even if its editor cannot load',async({page})=>{
+ await page.goto('/');
+ const headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const create=async name=>(await page.request.post('/api/spectrum',{headers,data:{name,preset:{prompts:[{identifier:'main',name,role:'system',content:name}]}}})).json();
+ const a=await create(randomUUID()),b=await create(randomUUID());
+ await page.request.post('/api/spectrum/shared',{headers,data:{settings:{preset:a.id}}});
+ const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click()};
+ const pick=page.getByLabel('Пресет',{exact:true}),close=page.getByRole('button',{name:'Закрыть меню',exact:true});
+ await open();await expect(pick).toHaveValue(a.id);
+ await page.route('**/api/spectrum/'+b.id,r=>r.fulfill({status:503,json:{error:'Editor offline'}}));
+ await pick.selectOption(b.id);await close.click();await expect(page.locator('#panel')).not.toBeVisible();
+ expect((await (await page.request.get('/api/spectrum/shared')).json()).settings.preset).toBe(b.id);
+ await page.unroute('**/api/spectrum/'+b.id);
+ await open();await expect(pick).toHaveValue(b.id);await expect(page.getByLabel('Название пресета',{exact:true})).toHaveValue(b.name);
+ await page.route('**/api/spectrum/shared',r=>r.request().method()==='POST'?r.fulfill({status:409,json:{error:'Selection rejected'}}):r.continue());
+ await pick.selectOption(a.id);await expect(page.locator('.spectrum-view .library-status')).toContainText('Selection rejected');
+ await expect(pick).toHaveValue(b.id);
+ expect((await (await page.request.get('/api/spectrum/shared')).json()).settings.preset).toBe(b.id);
+});
