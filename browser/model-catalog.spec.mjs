@@ -25,9 +25,9 @@ test('connection survives panel reopen, refresh, scope change and route selectio
  await expect(page.getByLabel('ID модели')).toHaveValue('carbon-test');await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(page.getByLabel('API ключ')).toHaveValue('');
  await expect(page.getByLabel('Temperature',{exact:true})).toHaveCount(0);
  const id=saved.profiles[0].id;
- await page.getByLabel('Общий профиль',{exact:true}).selectOption('');
+ await page.getByLabel('Профиль подключения',{exact:true}).selectOption('');
  await expect.poll(async()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).selected)).toBeNull();
- await page.getByLabel('Общий профиль',{exact:true}).selectOption(id);
+ await page.getByLabel('Профиль подключения',{exact:true}).selectOption(id);
  await expect.poll(async()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).selected)).toBe(id);
  await page.reload();await open();await expect(page.getByLabel('ID модели')).toHaveValue('carbon-test');await expect(page.getByLabel('API ключ')).toHaveValue('');
  await expect(page.locator('.model-selection')).toContainText('Carbon Test');await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');
@@ -109,8 +109,8 @@ test('selecting an edited connection activates it and deleting it resets to manu
   profiles:[first,second].map((id,i)=>({id,name:'Model '+i,model:'model-'+i,endpoint:'https://example.test',keyless:true})),selected:first,stories:{}
  })),[first,second]);
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=providers]').click();
- const active=page.getByLabel('Общий профиль',{exact:true});
- await page.getByLabel('Редактировать профиль',{exact:true}).selectOption(second);
+ const active=page.getByLabel('Профиль подключения',{exact:true});
+ await page.getByLabel('Профиль подключения',{exact:true}).selectOption(second);
  await expect(page.getByLabel('ID модели')).toHaveValue('model-1');await expect(active).toHaveValue(second);
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).selected)).toBe(second);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить профиль',exact:true}).click();

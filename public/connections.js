@@ -45,13 +45,11 @@ export function mountConnections(parent,story){
  root.starlightDirty=hasPendingIdentityEdits;root.starlightFlush=flushIdentityEdits;
  const blank=()=>({id:null,name:'Новый профиль',endpoint:'',model:'',stream:true,media:false,usage:false,keyless:false,reasoning:'',discoveryMode:'auto',adaptSystem:false,promptPostProcessing:'preset',inheritPresetSettings:true,temperature:'',top_p:'',frequency_penalty:'',presence_penalty:''});
  function render(id){
-  const finish=panelPaint(body,{reveal:true});body.replaceChildren();const help=el('details','connection-help'),helpTitle=el('summary','','✧ О подключениях');help.append(helpTitle,el('p','panel-note','Профили сохраняются локально. Ключи зашифрованы в локальном пуле. Их можно использовать в нескольких профилях и раскрыть только через отдельную форму с паролем. Sync обновляет каталог и статусы, не отправляя историю и не вызывая генерацию. Новый профиль активируется после сохранения. Для переключения используй «Общий профиль».'));body.append(help);
+  const finish=panelPaint(body,{reveal:true});body.replaceChildren();const help=el('details','connection-help'),helpTitle=el('summary','','✧ О подключениях');help.append(helpTitle,el('p','panel-note','Профили сохраняются локально. Ключи зашифрованы в локальном пуле. Их можно использовать в нескольких профилях и раскрыть только через отдельную форму с паролем. Sync обновляет каталог и статусы, не отправляя историю и не вызывая генерацию. Новый профиль активируется после сохранения. Для переключения используй «Профиль подключения».'));body.append(help);
   const selected=selectedConnection(story?.id);
   
-  const global=select(body,'Общий профиль',[['','Ручной режим'],...state.profiles.map(p=>[p.id,p.name])],state.selected??'');
   const activeLabel=el('p','panel-note');
   function updateActive(){const a=selectedConnection(story?.id);activeLabel.textContent='Активный профиль: '+(a?.name??'ручной режим')+(a&&!a.keyless?' · ключ из профиля':'');}
-  global.onchange=async()=>{const id=global.value;global.disabled=true;pick.disabled=true;try{await flushIdentityEdits();persist({...state,selected:id||null,lastEdited:id||state.lastEdited});render(id||'')}catch(e){global.value=state.selected??'';say(e.message)}finally{global.disabled=false;pick.disabled=false}};
   updateActive();body.append(activeLabel);
    const safetyPanel=el('details','connection-help panel-card');safetyPanel.append(el('summary','','Gemini · Safety Settings'),el('p','panel-note','Общие пороги для всех native Gemini-подключений, включая новые модели и вспомогательные запросы. Встроенные ограничения Google остаются активными.'));body.append(safetyPanel);
    const safetyLabels=['Block most · Low and above','Block some · Medium and above','Block few · High only','Off'];
@@ -59,8 +57,8 @@ export function mountConnections(parent,story){
    const safetyStatus=el('p','panel-note');safetyStatus.setAttribute('role','status');
    function saveSafety(policy){try{persist({...state,geminiSafety:geminiSafetyPolicy(policy)});safetyStatus.textContent='Общие настройки Gemini сохранены.';for(const [category,input] of safetyInputs)input.value=state.geminiSafety[category]}catch(e){safetyStatus.textContent=e.message}}
    safetyPanel.append(button('Сохранить настройки Gemini',()=>saveSafety(Object.fromEntries(safetyInputs.map(([category,input])=>[category,input.value])))),button('Сбросить пороги Gemini',()=>saveSafety({})),safetyStatus);
-  const pick=select(body,'Редактировать профиль',[['','＋ Новый профиль'],...state.profiles.map(p=>[p.id,p.name])],id??selected?.id??'');
-  pick.onchange=async()=>{const id=pick.value;pick.disabled=true;global.disabled=true;try{await flushIdentityEdits();if(id)persist({...state,selected:id,lastEdited:id});render(id)}catch(e){pick.value=profile.id??'';say(e.message)}finally{pick.disabled=false;global.disabled=false}};
+  const pick=select(body,'Профиль подключения',[['','Ручной режим'],...state.profiles.map(p=>[p.id,p.name]),['__new__','＋ Новый профиль']],id??selected?.id??'');
+  pick.onchange=async()=>{const next=pick.value;pick.disabled=true;try{await flushIdentityEdits();if(next!=='__new__')persist({...state,selected:next||null,lastEdited:next||state.lastEdited});render(next)}catch(e){pick.value=profile.id??(id==='__new__'?'__new__':'');say(e.message)}finally{pick.disabled=false}};
   let profile=state.profiles.find(p=>p.id===pick.value)??blank();const draftId=profile.id??crypto.randomUUID(),card=el('div','panel-card');body.append(card);
   const name=field(card,'Название подключения',profile.name),endpoint=field(card,'API Base URL',profile.endpoint),key=field(card,'API ключ','','password');
   const keyStatus=el('p','panel-note credential-status');key.parentElement.after(keyStatus);let stored=false,storedAddress='',retained=false,endpointEditing=false,approvedOrigin='',declinedOrigin='',keyTicket=0,poolBusy=false,poolData={entries:[],attachedId:null,passwordConfigured:false};
@@ -162,7 +160,7 @@ export function mountConnections(parent,story){
     const profiles=[...state.profiles],existing=profiles.findIndex(p=>p.id===v.id);if(existing<0)profiles.push(v);else profiles[existing]=v;
     persist({...state,profiles,selected:old?state.selected:v.id,lastEdited:v.id});
     profile=v;remove.hidden=false;approvedOrigin='';declinedOrigin='';if(secret&&key.value===secret)key.value='';
-    for(const dropdown of [global,pick]){let option=[...dropdown.options].find(o=>o.value===v.id);if(!option){option=el('option','',v.name);option.value=v.id;dropdown.append(option)}option.textContent=v.name;dropdown.value=dropdown===global?state.selected??'':v.id}
+    for(const dropdown of [pick]){let option=[...dropdown.options].find(o=>o.value===v.id);if(!option){option=el('option','',v.name);option.value=v.id;dropdown.append(option)}option.textContent=v.name;dropdown.value=v.id}
     updateActive();if(secret||!old||old.endpoint!==v.endpoint)await checkKey();
   }});
   function changed(immediate=false){
@@ -255,7 +253,7 @@ export function mountConnections(parent,story){
    if(saving||!profile.id)return;
    if(poolBusy){say('Дождись завершения операции с ключом.');return}
    const target=profile.id;
-   saving=true;remove.disabled=true;global.disabled=true;pick.disabled=true;card.inert=true;
+   saving=true;remove.disabled=true;pick.disabled=true;card.inert=true;
    try{
     await autosave.flush();
     if(!remove.isConnected||target!==profile.id)return;
@@ -270,7 +268,7 @@ export function mountConnections(parent,story){
     hideSecret();keyTicket++;
     if(remove.isConnected){render(state.selected??'');say('Профиль удалён. Ключи в пуле сохранены.')}
    }catch(e){say('Профиль не удалён. '+e.message)}
-   finally{saving=false;card.inert=false;remove.disabled=false;global.disabled=false;pick.disabled=false}
+   finally{saving=false;card.inert=false;remove.disabled=false;pick.disabled=false}
   });
   remove.hidden=!profile.id;remove.title='Удалить профиль';remove.setAttribute('aria-label',remove.title);
   remove.className='icon-button profile-delete';
