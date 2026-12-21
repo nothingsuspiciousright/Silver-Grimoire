@@ -263,7 +263,7 @@ function showHome(){
  mountWinterLetter(canvas);
  for(const b of canvas.querySelectorAll('[data-home]'))b.onclick=()=>show(b.dataset.home);
  const recent=canvas.querySelector('.home-recent');if(!recent)return;
- const demo=canvas.querySelector('.demo');demo?.classList.add('home-pending');
+
  const dictionaries=mountLinguisticInstall(recent,{compact:true});
  const list=el('div','home-recent-list'),notice=el('p','panel-note');notice.setAttribute('role','status');notice.hidden=true;
  recent.append(list,notice);list.hidden=true;
@@ -282,7 +282,7 @@ function showHome(){
   }catch{if(recent.isConnected){tell('Не удалось загрузить недавние истории.');const retry=button('Повторить',()=>void load());list.append(retry);list.hidden=false}}
  }
  // Keep the already visible home interactive even if the catalog or dictionaries are slow.
- Promise.allSettled([dictionaries,load()]).then(()=>{if(demo?.isConnected){demo.classList.remove('home-pending');refreshHeaderWeather()}});
+ void Promise.allSettled([dictionaries,load()]).then(()=>{if(recent.isConnected)refreshHeaderWeather()});
 }
 document.addEventListener('starlight:opening',e=>{selectedCharacter=null;$('character-defs').hidden=true;switchStory(e.detail?.id);$('story-title').textContent='Локальная история';$('story-state').textContent='ЗАГРУЗКА';$('story-subtitle').textContent='First Light · только чтение'});
 document.addEventListener('starlight:opened',e=>{const character=currentStory()?.identity?.character;selectedCharacter=character?{id:character}:null;$('character-defs').hidden=!character&&!currentStory()?.assistant;$('story-title').textContent=e.detail.name;$('story-state').textContent=e.detail.working?'ИСТОРИЯ':'ЧТЕНИЕ';$('story-subtitle').textContent=e.detail.working?'История':'Исходный JSONL · без изменений'});

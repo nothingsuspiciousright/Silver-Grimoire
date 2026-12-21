@@ -1596,7 +1596,7 @@ body .panel-reordering>button:is(.panel-drop-before,.panel-drop-after){outline:1
 @media(pointer:coarse){#panel[data-section="providers"] .credential-status{min-height:3.9em}}
 
 /* Home entry keeps its heading stable while recent stories and dictionary status settle. */
-#canvas .demo.home-pending .home-recent,#canvas .demo.home-pending>:not(.grimoire-home){visibility:hidden;pointer-events:none}
+
 
 /* Reader tail preference — presentation only, preserves real message IDs. */
 .recent-message-preference{margin-top:-7px;border-top:0;min-height:34px}
