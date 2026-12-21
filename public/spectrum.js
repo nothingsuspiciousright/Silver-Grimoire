@@ -185,7 +185,7 @@ export function mountSpectrum(parent){
    const name=minimal?null:field(editor,'Название пресета',v.name);
    const generationEditor=mountGenerationEditor(editor,minimal?null:preset,selectedConnection(story?.id),minimal?markSettings:markPreset,{stored:minimal?common?.generationOptions??null:null,showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay});
    if(minimal)defaultGenerationEditor=generationEditor;
-   const search=field(editor,'Поиск модулей','','search'),overview=el('span','grimoire-token-total'),list=el('div','spectrum-blocks');const heading=el('div','grimoire-heading');heading.append(el('span','','✧ Prompts'),overview);editor.append(heading);search.placeholder='Название или текст модуля';search.title='Поиск по названию, содержимому, идентификатору и роли — включая отключённые модули';search.oninput=()=>{list.scrollTop=0;paint()};
+   const search=field(editor,'Поиск модулей','','search'),overview=el('span','grimoire-token-total'),list=el('div','spectrum-blocks');const heading=el('div','grimoire-heading');heading.append(el('span','','✧ Prompts'),overview);editor.append(heading);search.placeholder='Название или текст модуля';search.title='Поиск по названию, содержимому, идентификатору и роли — включая отключённые модули';search.oninput=filterRows;
    const normalizeSearch=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[\s\u2800]+/gu,' ').trim();
    const matchesPrompt=(p,q)=>!q||[p.name,p.identifier,p.role,p.content,p.formatLabel].some(value=>normalizeSearch(value).includes(q));
    let entries=[],editingOrder=order.value;
@@ -249,7 +249,7 @@ export function mountSpectrum(parent){
     entries=(selectedOrder?.order??preset.prompts.map(p=>({identifier:p.identifier,enabled:p.enabled!==false}))).map(o=>({p:by.get(o.identifier),enabled:o.enabled!==false})).filter(x=>x.p);
     arrange();paint();countLater();
    }
-   let expanded=null,drag=null;
+   let expanded=null,drag=null,revealFrame=0,allRows=[],unfilteredTop=0,filtering=false;
    const toolbar=el('div','grimoire-toolbar'),library=el('select','prompt-library-select');library.setAttribute('aria-label','Библиотека модулей');
    const restore=transferIcon('Добавить выбранный модуль','M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2',()=>{const p=preset.prompts.find(p=>p.identifier===library.value);if(p)restoreBlock(p)});
    const erase=transferIcon('Удалить выбранный модуль из библиотеки','M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',()=>{if(library.value)deleteStored([library.value])});
@@ -259,7 +259,7 @@ export function mountSpectrum(parent){
    function syncLibrary(){const p=preset.prompts.find(p=>p.identifier===library.value);restore.disabled=!p||entries.some(e=>e.p.identifier===p.identifier);erase.disabled=!p||!!p.marker||entries.some(e=>e.p.identifier===p.identifier)}
    library.onchange=syncLibrary;toolbar.append(library,restore,erase,cleanup,addBlock);if(!minimal)editor.append(toolbar);
    const grimoire=el('section','silver-grimoire');grimoire.append(el('h3','grimoire-title','✧ SILVER GRIMOIRE ✧'));const columns=el('div','grimoire-columns');columns.append(el('span','','Name'),el('span','','Tokens'));grimoire.append(columns,list);editor.append(grimoire);
-   function revealText(id){requestAnimationFrame(()=>{const row=list.querySelector('[data-prompt-id="'+CSS.escape(id)+'"]');const target=row?.querySelector('textarea[aria-label="Текст модуля"]')??row?.querySelector('.prompt-detail');target?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})})}
+   function revealText(id){cancelAnimationFrame(revealFrame);revealFrame=requestAnimationFrame(()=>{const row=list.querySelector('[data-prompt-id="'+CSS.escape(id)+'"]');const target=row?.querySelector('textarea[aria-label="Текст модуля"]')??row?.querySelector('.prompt-detail');target?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})})}
    function removeFromList(id){entries=entries.filter(e=>e.p.identifier!==id);if(expanded===id)expanded=null;afterRemoval()}
    function restoreBlock(p){if(entries.some(e=>e.p.identifier===p.identifier))return;entries.push({p,enabled:true});arrange();expanded=null;search.value='';paint();countLater();markPreset()}
    function deleteStored(ids){const selected=preset.prompts.filter(p=>ids.includes(p.identifier)&&!p.marker);if(!selected.length)return;const keys=new Set(selected.map(p=>p.identifier));if(!confirm('Удалить из библиотеки пресета '+selected.length+' модулей? Они исчезнут из всех порядков этого пресета. Предыдущие ревизии сохранятся.'))return;preset.prompts=preset.prompts.filter(p=>!keys.has(p.identifier));entries=entries.filter(e=>!keys.has(e.p.identifier));for(const o of orders)if(Array.isArray(o.order))o.order=o.order.filter(x=>!keys.has(x.identifier));if(keys.has(expanded))expanded=null;afterRemoval()}
@@ -299,12 +299,42 @@ export function mountSpectrum(parent){
      if(commit&&started)move(index,to>index?to-1:to)};
     const up=e=>finish(e,true),cancel=e=>finish(e,false);drag={index};grip.addEventListener('pointermove',onMove);grip.addEventListener('pointerup',up);grip.addEventListener('pointercancel',cancel);grip.addEventListener('lostpointercapture',cancel);
    }
+   // Filtering changes membership only. Keep the open editor, its selection
+   // and inner scroll, and never call scrollIntoView on the surrounding panel.
+   function filterRows(event){
+    if(event)cancelAnimationFrame(revealFrame);
+    const q=normalizeSearch(search.value),outer=editor.closest('#panel-content'),outerTop=outer?.scrollTop;
+    if(q&&!filtering)unfilteredTop=list.scrollTop;
+    const anchor=expanded&&allRows.find(row=>row.dataset.promptId===expanded);
+    const offset=anchor?.isConnected?anchor.getBoundingClientRect().top-list.getBoundingClientRect().top:null;
+    const visible=allRows.filter((_,i)=>matchesPrompt(entries[i].p,q));
+    const keep=new Set(visible);
+    for(const node of Array.from(list.children))if(!keep.has(node))node.remove();
+    // Insert missing siblings around retained rows, including on native search clear.
+    let cursor=list.firstElementChild;
+    for(const node of visible){
+     if(node===cursor)cursor=cursor.nextElementSibling;
+     else list.insertBefore(node,cursor);
+    }
+    if(q&&!visible.length)list.append(el('p','panel-note',preset.prompts.some(p=>matchesPrompt(p,q))?'Совпадения есть в библиотеке модулей, вне текущего порядка.':'Ничего не найдено по названию или тексту модуля.'));
+    paintLibrary();
+    if(event){
+     if(anchor?.isConnected){
+      const area=anchor.querySelector('textarea[data-format-key]');
+      const text=entries[Number(anchor.dataset.index)].p.content;
+      if(area&&area.value!==text){area.value=text;area.refreshMacros()}
+      list.scrollTop+=anchor.getBoundingClientRect().top-list.getBoundingClientRect().top-(offset??0);
+     }else list.scrollTop=q?0:unfilteredTop;
+     if(outer)outer.scrollTop=outerTop;
+     updateAmounts();
+    }
+    filtering=!!q;
+   }
    function paint(){
     const scrollTop=list.scrollTop,focused=document.activeElement,focusId=list.contains(focused)?focused.closest('.spectrum-block')?.dataset.promptId:null,focusKind=focused?.classList.contains('prompt-row-title')?'title':focused?.classList.contains('prompt-grip')?'grip':null;
-    list.replaceChildren();updateOverview();
-    const q=normalizeSearch(search.value);
+    allRows=[];updateOverview();
     for(const [i,e] of entries.entries()){
-     const p=e.p;if(!matchesPrompt(p,q))continue;
+     const p=e.p;
      const d=el('section','spectrum-block'),row=el('div','prompt-row'),toggle=el('input');d.dataset.index=String(i);d.dataset.promptId=p.identifier;toggle.type='checkbox';toggle.checked=e.enabled;toggle.setAttribute('aria-label','Активен: '+(p.name||p.identifier));
      const title=button('',()=>{expanded=expanded===p.identifier?null:p.identifier;paint();if(expanded)revealText(expanded)});title.className='prompt-row-title';title.setAttribute('aria-expanded',String(expanded===p.identifier));title.append(el('span','prompt-type-glyph',p.marker?'♟':'✶'),el('span','prompt-name',p.name||p.identifier));
      const grip=el('button','prompt-grip','☰');grip.type='button';grip.title='Перетащить модуль · ↑ ↓ на клавиатуре';grip.setAttribute('aria-label','Переместить '+(p.name||p.identifier));grip.onpointerdown=e=>beginDrag(e,i,grip);grip.onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();move(i,i+(e.key==='ArrowUp'?-1:1))}};
@@ -327,7 +357,7 @@ export function mountSpectrum(parent){
       grip.disabled=true;grip.title='Встроенный минимальный пресет';
       row.append(grip,title,amount);
      }else row.append(grip,title,edit,toggle,amount);
-     d.append(row);list.append(d);
+     d.append(row);allRows.push(d);
      if(expanded!==p.identifier)continue;
      const detail=el('div','prompt-detail'),orderTools=el('div','prompt-order-tools');d.append(detail);
      if(e.builtin){
@@ -348,8 +378,7 @@ export function mountSpectrum(parent){
      const pri=field(detail,'Порядок инъекции',p.injection_order??100,'number');pri.oninput=()=>{p.injection_order=Number(pri.value);markPreset()};
      detail.append(orderTools);
     }
-    if(q&&!list.childElementCount)list.append(el('p','panel-note',preset.prompts.some(p=>matchesPrompt(p,q))?'Совпадения есть в библиотеке модулей, вне текущего порядка.':'Ничего не найдено по названию или тексту модуля.'));
-    paintLibrary();list.scrollTop=scrollTop;if(focusId&&focusKind){const row=list.querySelector('[data-prompt-id="'+CSS.escape(focusId)+'"]');row?.querySelector(focusKind==='title'?'.prompt-row-title':'.prompt-grip')?.focus({preventScroll:true})}
+    filterRows();list.scrollTop=scrollTop;if(focusId&&focusKind){const row=list.querySelector('[data-prompt-id="'+CSS.escape(focusId)+'"]');row?.querySelector(focusKind==='title'?'.prompt-row-title':'.prompt-grip')?.focus({preventScroll:true})}
    }
    const commitOrder=()=>{const rows=ordinary().map(e=>({identifier:e.p.identifier,enabled:e.enabled}));const o=orders.find(x=>String(x.character_id)===editingOrder);if(o)o.order=rows;else {orders.push({character_id:editingOrder,order:rows});preset.prompt_order=orders};};
    order.onchange=()=>{commitOrder();prepare();markSettings()};prepare();

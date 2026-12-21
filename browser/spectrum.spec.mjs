@@ -84,6 +84,14 @@ test('prompt list shows honest character size and retains scroll/focus on expans
  const list=page.locator('.spectrum-editor .spectrum-blocks'),row=list.locator('[data-prompt-id="p18"]'),title=row.locator('.prompt-row-title');await expect(row.locator('.prompt-amount')).toHaveText(/^≈?\s*\d+\s*t$/);
  await title.scrollIntoViewIfNeeded();const before=await list.evaluate(e=>e.scrollTop);expect(before).toBeGreaterThan(0);await title.click();await expect(title).toHaveAttribute('aria-expanded','true');await expect(title).toBeFocused();
  await expect(row.getByLabel('Текст модуля')).toBeInViewport();
+ const search=page.getByLabel('Поиск модулей',{exact:true});
+ const text='Привет мир'+'\nДлинный текст'.repeat(30)+' {{persona}}';
+ await row.getByLabel('Текст модуля').fill(text);
+ await search.fill('persona}}');await expect(row).toBeVisible();
+ await search.clear();await expect(list.locator('.spectrum-block')).toHaveCount(34);
+ await expect(row.getByLabel('Текст модуля')).toHaveValue(text);
+ await expect(title).toHaveAttribute('aria-expanded','true');
+ expect(await list.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
  await row.getByLabel('Текст модуля').fill('Привет мир');await expect(row.locator('.prompt-amount')).toHaveText(/^≈?\s*\d+\s*t$/);
 });
 
@@ -244,6 +252,14 @@ test('module search matches stored text, disabled modules and library entries wi
  await tokens.first().click();
  const area=alpha.getByLabel('Текст модуля');
  expect(await area.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd))).toBe('{{persona}}');
+ const node=await area.elementHandle();
+ for(const query of ['persona}}','persona','персона','persona}}','']){
+  await search.fill(query);
+ }
+ await expect(alpha.locator('.prompt-row-title')).toHaveAttribute('aria-expanded','true');
+ expect(await area.evaluate((t,old)=>t===old,node)).toBe(true);
+ await expect(area).toHaveValue(prompts[0].content);
+ await expect(list.locator('.spectrum-block')).toHaveCount(4);
  await search.fill('звездный ветер');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','beta');await expect(list.getByLabel('Активен: Beta')).not.toBeChecked();
  await search.fill('amber lantern');await expect(list.locator('.spectrum-block')).toHaveCount(0);await expect(library.locator('option[value="spare"]')).toHaveCount(1);await expect(page.getByText('Совпадения есть в библиотеке модулей, вне текущего порядка.',{exact:true})).toBeVisible();
  await search.fill('nonexistent phrase');await expect(page.getByText('Ничего не найдено',{exact:false})).toBeVisible();

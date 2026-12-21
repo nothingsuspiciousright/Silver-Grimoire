@@ -2008,3 +2008,16 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
  min-height:28px;max-width:100%;margin:0;padding:3px 7px;font:12px/1.35 ui-monospace,monospace;
  overflow-wrap:anywhere;border-radius:6px;color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)
 }
+
+/* Keep the scrollport local when a mobile search restores long lists. */
+#panel .silver-grimoire .spectrum-blocks{
+ display:flex;flex-direction:column;align-items:stretch;overflow-anchor:none;
+ contain:layout paint;scroll-behavior:auto
+}
+#panel .silver-grimoire .spectrum-block{flex:0 0 auto}
+/* Keep the glass on the stationary backdrop, separate from scrolling form text. */
+@media(max-width:460px){
+ #panel[data-section="prompt"]{backdrop-filter:none}
+ #panel[data-section="prompt"]::backdrop{backdrop-filter:blur(var(--panel-blur))}
+ #panel[data-section="prompt"] #panel-content{overflow-anchor:none}
+}
