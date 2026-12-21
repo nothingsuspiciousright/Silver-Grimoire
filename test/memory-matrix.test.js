@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
+import {emptyMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY,recapEnvelope} from '../lib/memory-core.js';
+import {collectVolumePsyche} from '../lib/psyche-ledger.js';
 import {DIVERGENCE_GENERATION_RULES} from '../lib/divergence.js';
 import {volumeSignature} from '../lib/stable-memory.js';
 import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
@@ -15,7 +16,7 @@ for(const n of [300,1000,3000,10000])for(const context of [48000,64000,100000])t
  const f=fixture(n),input={...f,settings:{context,output:4096,recapOnly:true,recapDepth:4}};
  const p=compile(input);assert.equal(p.blocked,false,p.warnings.join('; '));assert.equal(p.memory.covered,f.end);assert.equal(p.memory.skipped,0);
  assert.equal(p.messages.filter(m=>m.content.includes('SENTINEL SECRET')).length,1);assert.equal(p.messages.filter(m=>m.content.includes('OVERVIEW SENTINEL')).length,1);
- assert.equal(p.messages.at(-1).content,'CURRENT USER DRAFT');assert.equal(p.budget.estimated,p.messages.reduce((n,m)=>n+estimate(m.content),0));assert(p.budget.estimated<=p.budget.available);assert.equal(Object.values(p.budget.layers).reduce((a,b)=>a+b,0),p.budget.estimated);assert(p.budget.layers.verified>0);assert(p.budget.layers.archive>0);assert(p.budget.layers.summary>0);assert.equal(p.budget.summaryDelivery,'automatic');
+ assert.equal(p.messages.findLast(m=>m.role==='user').content,f.draft);assert.equal(p.budget.estimated,p.messages.reduce((n,m)=>n+estimate(m.content),0));assert(p.budget.estimated<=p.budget.available);assert.equal(Object.values(p.budget.layers).reduce((a,b)=>a+b,0),p.budget.estimated);assert(p.budget.layers.verified>0);assert(p.budget.layers.archive>0);assert(p.budget.layers.summary>0);assert.equal(p.budget.summaryDelivery,'automatic');
  const sources=p.trace.map(x=>x.source);assert.equal(new Set(sources.filter(x=>x.startsWith('memory:'))).size,sources.filter(x=>x.startsWith('memory:')).length);
  assert(sources.indexOf('memory:v0')<sources.indexOf('memory:v40'));assert(sources.indexOf('memory:v0')<sources.indexOf('draft'));assert(p.savings.archive.estimated>0);
  for(let i=n-14;i<n;i++)assert(sources.includes('history:'+i));
@@ -138,40 +139,71 @@ test('Summary macro is charged once during Living context pressure and diagnosti
  assert.equal(Object.values(p.budget.layers).reduce((n,v)=>n+v,0),p.budget.estimated);
 });
 
-test('Lunar Cache keeps Chronicle archives and recap history ahead of live memory at the configured full-prose boundary',()=>{
- const f=fixture(240);
- for(const depth of [2,4,8]){
-  const p=compile({...f,settings:{context:100000,output:16000,recapOnly:true,recapDepth:depth}});
+const liveSource=s=>['memory:verified','memory:world-pulse','memory:psyche'].includes(s)||s.startsWith('memory:recall:');
+test('Lunar Cache places live Chronicle after the entire user turn and before Post History at any recap depth',async()=>{
+ const f=fixture(241);
+ f.preset.prompts.at(-1).content='Closing instruction';
+ f.rows[0].mes='<ru>Past scene</ru><en><details closed><summary>recap</summary>\nHIDDEN [BELIEF | owner: Al | known: Al]: Suspected Edward preferred Munich.\n</details></en>';
+ const volume=f.memory.volumes[0];
+ volume.psyche=await collectVolumePsyche(volume.source,async ref=>f.rows.find(r=>r._memoryRef.id===ref.id),recapEnvelope);
+ f.rows.at(-1).mes='<ru>Al returned to Munich.</ru><en>Al in Munich.</en>';
+ f.draft='Ask Al about Munich and Milestone 160.';
+ for(const depth of [0,2,4,8,null]){
+  const p=compile({...f,storyFormat:true,settings:{context:100000,output:16000,recapOnly:depth!==null,recapDepth:depth}});
   assert(!p.blocked,p.warnings.join('; '));
-  const sources=p.trace.map(x=>x.source),live=sources.indexOf('memory:verified');
-  assert(live>sources.indexOf('memory:v160'));
-  assert(live>sources.indexOf('history:'+(240-depth-1)));
-  assert(live<sources.indexOf('history:'+(240-depth)));
-  assert.equal(p.trace[live].depth,depth+1); // includes the new draft
+  const sources=p.trace.map(x=>x.source),live=sources.filter(liveSource);
+  assert.deepEqual(live.slice(0,3),['memory:verified','memory:world-pulse','memory:psyche']);
+  assert(live.some(s=>s.startsWith('memory:recall:')));
+  assert(sources.indexOf('memory:summary')<sources.indexOf('memory:v0'));
+  assert(sources.indexOf('memory:v160')<sources.indexOf('history:200'));
+  assert.deepEqual(sources.slice(sources.indexOf('history:240')),['history:240','draft',...live,'utility:final-output-reminder','preset:jailbreak']);
+  assert(p.trace.filter(t=>liveSource(t.source)).every(t=>t.depth===0));
   assert.equal(p.messages.filter(m=>m.content.includes('SENTINEL SECRET')).length,1);
-  assert.equal(p.messages.at(-1).content,f.draft);
+  assert.equal(p.messages.at(-1).content,'Closing instruction');
   assert.equal(Object.values(p.budget.layers).reduce((a,b)=>a+b,0),p.budget.estimated);
  }
 });
 
-test('Lunar Cache benchmark · 240–298 message history, 30 successive local compilations',async t=>{
+test('Send and swipe keep the same history before changing facts, including with depth-zero Post History',async()=>{
+ const {providerBody}=await import('../lib/gateway/index.js');
+ const f=fixture(240),last=f.rows.at(-1);
+ Object.assign(f.preset.prompts.at(-1),{content:'Post sentinel',injection_position:1,injection_depth:0,injection_order:0});
+ const run=options=>compile({...f,settings:{context:100000,output:8000},storyFormat:true,...options});
+ const send=run({rows:f.rows.slice(0,-1),draft:last.mes});
+ f.memory.facts[0].text='REVISED SECRET';
+ const swipe=run({draft:'',generationType:'swipe',replacementPending:true});
+ for(const p of [send,swipe])assert(!p.blocked,p.warnings.join('; '));
+ for(const mode of ['none','semi']){
+  const wire=p=>providerBody({protocol:'openai',model:'mock',params:{},promptPostProcessing:mode},p.messages,8000).messages.map(m=>m.content).join('\n');
+  const a=wire(send),b=wire(swipe);
+  assert(a.includes('SENTINEL SECRET')&&b.includes('REVISED SECRET'));
+  assert.equal(a.slice(0,a.indexOf('SENTINEL SECRET')),b.slice(0,b.indexOf('REVISED SECRET')));
+  assert(b.includes(last.mes)&&b.indexOf(last.mes)<b.indexOf('REVISED SECRET'));
+  assert(b.indexOf('REVISED SECRET')<b.indexOf('Post sentinel'));
+ }
+ const cont=run({draft:'Continue now',utilityMode:'continue',generationType:'continue'});
+ assert(!cont.blocked,cont.warnings.join('; '));
+ assert.deepEqual(cont.messages.slice(-2).map(m=>m.content),['Continue now','Post sentinel']);
+});
+
+test('Lunar Cache benchmark · 241–299 message history, 30 successive local compilations',async t=>{
  const {postProcessMessages}=await import('../lib/prompt-postprocessing.js');
- const f=fixture(240),rows=[...f.rows],settings={context:100000,output:16000,recapOnly:true,recapDepth:4};
+ const f=fixture(241),rows=[...f.rows],settings={context:100000,output:16000,recapOnly:true,recapDepth:4};
  const wire=messages=>postProcessMessages(messages,'semi');
  const prefix=(a,b)=>{let units=0,bytes=0;while(units<a.length&&units<b.length&&JSON.stringify(a[units])===JSON.stringify(b[units])){bytes+=Buffer.byteLength(JSON.stringify(b[units]));units++}return {units,bytes}};
- // Reconstruct the previous placement from the exact same compiled content.
- // This controlled fixture uses the default preset, no dynamic lore or recall.
- // It isolates placement, not provider cache hits or real tokenizer counts.
+ // Reconstruct the previous boundary before the last four rows and draft.
+ // Compare identical content on the wire, independently of provider cache hits.
  const oldLayout=p=>{
   const records=p.messages.map((m,i)=>({m,source:p.trace[i].source}));
-  const live=records.filter(r=>['memory:verified','memory:world-pulse'].includes(r.source));
+  const live=records.filter(r=>liveSource(r.source));
   const kept=records.filter(r=>!live.includes(r));
-  const at=kept.findIndex(r=>r.source==='memory:summary'||r.source.startsWith('memory:'));
+  const at=kept.findIndex(r=>r.source==='history:'+(rows.length-settings.recapDepth));
+  assert(at>=0);
   kept.splice(at,0,...live);return kept.map(r=>r.m);
  };
  let before=null,after=null,oldBytes=0,newBytes=0,oldUnits=0,newUnits=0;
  for(let i=0;i<30;i++){
-  const at=rows.length-2,source=rows[at]._memoryRef;
+  const at=rows.length-1,source=rows[at]._memoryRef;
   const state={id:'state-'+i,kind:'anima',category:'condition',scope:'current',slot:'condition:lantern',text:'The lantern condition is state '+i+'.',quote:rows[at].mes,source,message:at+1,hidden:false,knows:[]};
   const p=compile({...f,rows,memory:{...f.memory,facts:[...f.memory.facts,state]},settings,draft:'Next turn '+i});
   assert(!p.blocked,p.warnings.join('; '));
@@ -180,7 +212,7 @@ test('Lunar Cache benchmark · 240–298 message history, 30 successive local co
   const a=wire(oldLayout(p)),b=wire(p.messages);
   if(before){const x=prefix(before,a),y=prefix(after,b);oldBytes+=x.bytes;newBytes+=y.bytes;oldUnits+=x.units;newUnits+=y.units;}
   before=a;after=b;
-  for(let j=0;j<2;j++){const k=rows.length;rows.push({mes:j?'User response '+k:'<ru>Scene '+k+' '+('The lantern stood nearby. '.repeat(15))+'</ru><en>Recap '+k+'</en>',is_user:j===1,_memoryRef:{id:'r'+k,hash:'h'+k}})}
+  for(let j=0;j<2;j++){const k=rows.length;rows.push({mes:j===0?p.storedDraft:'<ru>Scene '+k+' '+('The lantern stood nearby. '.repeat(15))+'</ru><en>Recap '+k+'</en>',is_user:j===0,_memoryRef:{id:'r'+k,hash:'h'+k}})}
  }
  const report={comparisons:29,oldMeanPrefixBytes:Math.round(oldBytes/29),newMeanPrefixBytes:Math.round(newBytes/29),oldMeanUnits:oldUnits/29,newMeanUnits:newUnits/29};
  t.diagnostic('LUNAR_CACHE_RESULT '+JSON.stringify(report));

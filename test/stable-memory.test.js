@@ -28,7 +28,10 @@ test('reviewed stable backbone preserves pins and marked-secret full volume; rec
 test('recall never displaces allocated history and savings reflect recall expense',()=>{
  const input={rows,memory:base,settings:{context:16000,output:1000},preset:defaultPreset(),draft:'Where is the caliper?'};
  const p=compile(input);assert.equal(p.blocked,false);assert.equal(p.memory.stable.included,1);
- const order=p.trace.map(x=>x.source);assert(order.indexOf('memory:recall:v1')>order.indexOf('memory:v2'));assert(order.indexOf('memory:recall:v1')<order.indexOf('draft'));
+ const order=p.trace.map(x=>x.source);
+ assert(order.indexOf('memory:v2')<order.indexOf('history:2'));
+ assert(order.indexOf('memory:recall:v1')>order.indexOf('draft'));
+ assert.equal(order.filter(s=>s==='memory:recall:v1').length,1);
  const q=compile({...input,memory:{...base,stableConfig:{...cfg,maxRecall:0}}});
  assert.equal(p.budget.kept,q.budget.kept);assert(p.budget.estimated>q.budget.estimated);assert(p.savings.archive.estimated<q.savings.archive.estimated);
  const tight=compile({...input,settings:{context:2048,output:1000}});assert.equal(tight.memory.stable.included,0);
