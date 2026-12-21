@@ -970,9 +970,7 @@ body[data-theme="light"] .migration-libraries [data-audit="success"]{color:#396c
 
 /* Connection actions: equal widths, readable labels, isolated destructive action. */
 #panel .connection-save-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:stretch;margin-top:12px}
-#panel .connection-body .connection-save-actions button,#panel .connection-body .connection-delete-actions button{margin:0;width:100%;min-width:0;min-height:44px;padding:8px 6px;white-space:normal;overflow-wrap:normal;word-break:normal;line-height:1.35;text-align:center}
-#panel .connection-delete-actions{display:grid;grid-template-columns:minmax(0,1fr);margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-#panel .connection-delete-actions button{color:var(--muted)}
+#panel .connection-body .connection-save-actions button{margin:0;width:100%;min-width:0;min-height:44px;padding:8px 6px;white-space:normal;overflow-wrap:normal;word-break:normal;line-height:1.35;text-align:center}
 #panel .connection-save-status:empty{display:none}
 @media(max-width:360px){#panel .connection-save-actions{grid-template-columns:minmax(0,1fr)}}
 
@@ -1999,3 +1997,8 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 #narrative-dialog.confirm-deletion .narrative-form-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
 #narrative-dialog.confirm-deletion .narrative-form-actions button{margin:0;min-height:40px;padding-inline:15px}
 #narrative-dialog.confirm-deletion #narrative-confirm{border-color:color-mix(in srgb,var(--ink) 32%,transparent)}
+
+#panel .connection-profile-editor{display:flex;align-items:flex-end;gap:7px;margin:10px 0}
+#panel .connection-profile-editor>.library-field{flex:1;min-width:0;margin:0}
+#panel .connection-profile-editor .profile-delete{width:40px;height:40px;flex:none;margin:0;padding:9px;color:var(--muted)}
+#panel .connection-profile-editor .profile-delete svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}

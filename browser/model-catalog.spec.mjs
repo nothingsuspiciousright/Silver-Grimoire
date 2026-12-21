@@ -35,6 +35,11 @@ test('connection survives panel reopen, refresh, scope change and route selectio
  await expect(page.getByRole('button',{name:'Сохранить и использовать',exact:true})).toHaveCount(0);
  const remove=page.getByRole('button',{name:'Удалить профиль',exact:true});
  page.once('dialog',d=>d.dismiss());await remove.click();await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(page.getByLabel('ID модели')).toHaveValue('carbon-test');
+ page.once('dialog',d=>d.accept());await remove.click();
+ await expect(page.getByText(/Профиль удалён\. Ключи в пуле сохранены/)).toBeVisible();
+ const final=await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')));
+ expect(final.profiles).toEqual([]);expect(final.selected).toBeNull();
+ await expect(remove).toBeHidden();
 
 });
 
@@ -96,4 +101,17 @@ test('editing connection URL preserves saved API key, including a port change an
  page.once('dialog',d=>d.dismiss());await address.blur();await expect(page.locator('.connection-save-status')).toContainText('Прежний ключ сохранён');expect((await read()).endpoint).toBe('https://proxy.example:8443/v3');await page.getByRole('button',{name:'Оставить прежний ключ'}).click();await expect.poll(async()=>(await read()).endpoint).toBe(next);await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(secret).toHaveValue('');expect((await read()).id).toBe(id);expect(JSON.stringify(await read())).not.toContain('synthetic-edit-fixture');
  const saved=await page.evaluate(async({id,endpoint})=>{const r=await fetch('/api/credentials',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op:'status',id,endpoint})});return r.json()},{id,endpoint:next});expect(saved.saved).toBe(true);
  await page.reload();await page.locator('.header-actions > [data-panel="providers"]').click();await expect(address).toHaveValue(next);await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');await expect(secret).toHaveValue('');
+});
+
+test('deleting another connection leaves the selected profile active',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({
+  profiles:['one','two'].map(id=>({id,name:id,model:id,endpoint:'https://example.test',keyless:true})),selected:'one',stories:{}
+ })));
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=providers]').click();
+ const active=page.getByLabel('Общий профиль',{exact:true});
+ await page.getByLabel('Редактировать профиль',{exact:true}).selectOption('two');
+ await expect(page.getByLabel('ID модели')).toHaveValue('two');await expect(active).toHaveValue('one');
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить профиль',exact:true}).click();
+ await expect(page.getByLabel('ID модели')).toHaveValue('one');
+ await expect(active).toHaveValue('one');await expect(active.locator('option[value="two"]')).toHaveCount(0);
 });
