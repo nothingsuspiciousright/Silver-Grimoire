@@ -16,10 +16,30 @@ function choice(host,label,options,value){const l=el('label','library-field',lab
 function download(name,data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 const formatLabels={format:'Формат ролевого ответа',reminder:'Напоминание перед Post History'};
 const formatNames={format:'Формат ответа',reminder:'Напоминание'};
+// Show literal tokens even when the matching line is below the textarea fold.
+// Never expand a macro or copy a rendered value back into the preset.
+function macroList(area){
+ const list=el('div','prompt-macros');area.parentElement.before(list);
+ function refresh(){
+  const tokens=new Map();
+  for(const match of area.value.matchAll(/\{\{[^{}\r\n]{1,160}\}\}/gu)){
+   if(!tokens.has(match[0]))tokens.set(match[0],match.index);
+  }
+  list.hidden=!tokens.size;list.replaceChildren();
+  for(const [text,start] of tokens){
+   const b=button(text,()=>{
+    area.focus({preventScroll:true});area.setSelectionRange(start,start+text.length);
+   });
+   b.title='Выделить в тексте модуля';list.append(b);
+  }
+ }
+ area.addEventListener('input',refresh);area.refreshMacros=refresh;refresh();
+}
 function mountFormatField(host,editor,entry,changed,resetPosition){
  const {builtin:key,p}=entry;
  const area=field(host,resetPosition?'Текст модуля':formatLabels[key],p.content,'textarea');
  area.rows=resetPosition?9:7;area.maxLength=formatLimit;area.dataset.formatKey=key;
+ if(resetPosition)macroList(area);
  const tools=el('div','prompt-order-tools format-actions');
  const reset=button('↺ Исходный текст',()=>apply(formatDefaults[key]));
  reset.dataset.resetText=key;reset.disabled=p.content===formatDefaults[key];
@@ -34,7 +54,7 @@ function mountFormatField(host,editor,entry,changed,resetPosition){
  function apply(value){
   p.content=value;
   for(const field of editor.querySelectorAll('[data-format-key="'+key+'"]')){
-   if(field.value!==value)field.value=value;
+   if(field.value!==value){field.value=value;field.refreshMacros?.()}
    field.removeAttribute('aria-invalid');
   }
   for(const b of editor.querySelectorAll('[data-reset-text="'+key+'"]'))b.disabled=value===formatDefaults[key];
@@ -45,7 +65,7 @@ function mountFormatField(host,editor,entry,changed,resetPosition){
   else area.setAttribute('aria-invalid','true');
  };
  // Clearing a textarea to replace its contents must never disable a rule.
- area.onblur=()=>{if(!hasFormatText(area.value)){area.value=p.content;area.removeAttribute('aria-invalid')}};
+ area.onblur=()=>{if(!hasFormatText(area.value)){area.value=p.content;area.refreshMacros?.();area.removeAttribute('aria-invalid')}};
 }
 function mountUtilityPrompts(host,preset,readonly=false,changed=()=>{}){
  const panel=el('details','panel-card utility-prompts'),values=utilityPrompts(preset),inputs={};
@@ -319,7 +339,7 @@ export function mountSpectrum(parent){
       detail.append(el('p','panel-note',p.content||'Динамический маркер · '+p.identifier));continue;
      }
      orderTools.append(up,down,remove);
-     if(!p.marker){const t=field(detail,'Текст модуля',p.content??'','textarea');t.rows=9;t.oninput=()=>{p.content=t.value;amount.textContent=e.enabled?labelBlock(p):'—';updateOverview();paintLibrary();countLater();markPreset()}}else detail.append(el('p','panel-note','Динамический маркер · '+p.identifier));
+     if(!p.marker){const t=field(detail,'Текст модуля',p.content??'','textarea');t.rows=9;macroList(t);t.oninput=()=>{p.content=t.value;amount.textContent=e.enabled?labelBlock(p):'—';updateOverview();paintLibrary();countLater();markPreset()}}else detail.append(el('p','panel-note','Динамический маркер · '+p.identifier));
      const nm=field(detail,'Название модуля',p.name??p.identifier),wasPost=isPostHistory(p);nm.oninput=()=>{p.name=nm.value;title.querySelector('.prompt-name').textContent=p.name;paintLibrary();markPreset()};
      nm.onchange=()=>{if(wasPost!==isPostHistory(p)){arrange();paint()}};
      const r=choice(detail,'Роль модуля',[['system','system'],['user','user'],['assistant','assistant']],p.role??'system');r.onchange=()=>{p.role=r.value;markPreset()};

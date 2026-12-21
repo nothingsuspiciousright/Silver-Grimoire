@@ -2002,3 +2002,9 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 #panel .connection-profile-editor>.library-field{flex:1;min-width:0;margin:0}
 #panel .connection-profile-editor .profile-delete{width:40px;height:40px;flex:none;margin:0;padding:9px;color:var(--muted)}
 #panel .connection-profile-editor .profile-delete svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+
+#panel .prompt-macros{display:flex;gap:4px;flex-wrap:wrap;max-height:92px;overflow:auto;overscroll-behavior:contain}
+#panel .silver-grimoire .prompt-macros button{
+ min-height:28px;max-width:100%;margin:0;padding:3px 7px;font:12px/1.35 ui-monospace,monospace;
+ overflow-wrap:anywhere;border-radius:6px;color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)
+}

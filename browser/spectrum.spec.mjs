@@ -231,13 +231,19 @@ test('Connection Profiles opens with legacy preset transport settings and no det
 test('module search matches stored text, disabled modules and library entries without changing preset',async({page})=>{
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
  const prompts=[{identifier:'alpha',name:'Alpha',role:'system',content:'The silver\\ncompass.'},{identifier:'beta',name:'Beta',role:'system',content:'Звёздный ветер'},{identifier:'spare',name:'Spare',role:'system',content:'The amber lantern.'}];
- prompts[0].content='The silver\ncompass.';
+ prompts[0].content='The silver\ncompass.'+'\nLine'.repeat(16)+'\n{{persona}} {{Summary}} {{user}} {{persona}}';
  const preset={prompts,prompt_order:[{character_id:100001,order:[{identifier:'alpha',enabled:true},{identifier:'beta',enabled:false}]}]};
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Search-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
  const list=page.locator('.spectrum-blocks'),search=page.getByLabel('Поиск модулей',{exact:true}),library=page.getByLabel('Библиотека модулей',{exact:true});
  await expect(list.locator('.spectrum-block')).toHaveCount(4);
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),before=await (await page.request.get('/api/spectrum/'+id)).json();
  await search.fill('SILVER compass');await expect(list.locator('.spectrum-block')).toHaveCount(1);await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','alpha');
+ const alpha=list.locator('[data-prompt-id="alpha"]'),tokens=alpha.locator('.prompt-macros button');
+ await alpha.locator('.prompt-row-title').click();
+ await expect(tokens).toHaveText(['{{persona}}','{{Summary}}','{{user}}']);
+ await tokens.first().click();
+ const area=alpha.getByLabel('Текст модуля');
+ expect(await area.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd))).toBe('{{persona}}');
  await search.fill('звездный ветер');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','beta');await expect(list.getByLabel('Активен: Beta')).not.toBeChecked();
  await search.fill('amber lantern');await expect(list.locator('.spectrum-block')).toHaveCount(0);await expect(library.locator('option[value="spare"]')).toHaveCount(1);await expect(page.getByText('Совпадения есть в библиотеке модулей, вне текущего порядка.',{exact:true})).toBeVisible();
  await search.fill('nonexistent phrase');await expect(page.getByText('Ничего не найдено',{exact:false})).toBeVisible();
