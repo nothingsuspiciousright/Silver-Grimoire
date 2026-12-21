@@ -293,8 +293,10 @@ test('built-in prompts edit both ways, stay global and move per preset without r
   await open();await select.selectOption(first.id);
   await expect(page.getByLabel('Название пресета')).toHaveValue(first.name);
   await expect.poll(ids).toEqual(expected);
-  await expect(view.locator('.prompt-builtin .prompt-lock')).toHaveCount(2);
-  await expect(view.locator('.prompt-builtin input[type=checkbox]')).toHaveCount(0);
+  await expect(view.locator('.prompt-builtin input[type=checkbox]')).toHaveCount(2);
+  const toggle=format.getByRole('checkbox');
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();await expect(reminder.getByRole('checkbox')).toBeChecked();
   await expect(format).toHaveCSS('background-image',/linear-gradient/);
   await format.locator('.prompt-edit-icon').click();
   await expect(format.locator('.prompt-remove')).toHaveCount(0);
@@ -313,6 +315,7 @@ test('built-in prompts edit both ways, stay global and move per preset without r
   await expect.poll(ids).toEqual(moved);
   await select.selectOption(second.id);
   await expect(page.getByLabel('Название пресета')).toHaveValue(second.name);
+  await expect(toggle).toBeChecked();
   await expect.poll(ids).toEqual(expected);
   await heading.click();await expect(full).toHaveValue(text+' {{user}}');await expect(last).toHaveValue(ending);
   await select.selectOption('');await expect(page.getByLabel('Название пресета')).toHaveCount(0);
@@ -320,6 +323,7 @@ test('built-in prompts edit both ways, stay global and move per preset without r
   await select.selectOption(first.id);await expect.poll(ids).toEqual(moved);
   await expect(page.locator('.spectrum-view .library-status')).toContainText('Сохранено');
   await page.reload();await open();await expect.poll(ids).toEqual(moved);
+  await expect(toggle).not.toBeChecked();await toggle.check();
   await format.locator('.prompt-row-title').click();
   await expect(format.locator('textarea')).toHaveValue(text+' {{user}}');
   await format.getByRole('button',{name:/Положение/}).click();
@@ -337,10 +341,11 @@ test('built-in prompts edit both ways, stay global and move per preset without r
   await page.locator('#panel-close').click();
   await expect.poll(async()=>(await api('format')).texts).toEqual({});
   expect((await api('format')).positions).toEqual(initial.positions);
+  expect((await api('format')).states).toEqual(initial.states);
   expect(await api(first.id)).toEqual(first);expect(await api(second.id)).toEqual(second);
  }finally{
   // Both Playwright projects share one test server.
   const current=await api('format');
-  if(current.revision!==initial.revision)await page.request.post('/api/spectrum/format',{headers,data:{revision:current.revision,texts:initial.texts,positions:initial.positions}});
+  if(current.revision!==initial.revision)await page.request.post('/api/spectrum/format',{headers,data:{revision:current.revision,texts:initial.texts,positions:initial.positions,states:initial.states}});
  }
 });

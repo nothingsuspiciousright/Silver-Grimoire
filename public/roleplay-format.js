@@ -138,6 +138,11 @@ export const formatKeys=Object.keys(formatDefaults);
 export const formatLimit=100000;
 export const hasFormatText=value=>typeof value==='string'&&/[^\s\u2800\u200B]/u.test(value);
 export const formatScope=(id,orderKey)=>JSON.stringify([id||null,id?String(orderKey):'100001']);
+// Missing override = factory enabled. false = row present but disabled.
+// null = no row in the restored checkpoint, until explicitly added again.
+export function formatSwitch(states,key){
+ return Object.hasOwn(states??{},key)?states[key]:true;
+}
 export const isPostHistory=p=>[p.identifier,p.name].some(x=>typeof x==='string'&&/^(?:jailbreak|post[-_ ]?history(?:[-_ ]?instructions)?)$/i.test(x.trim()));
 export function storyLayout(blocks,positions={}){
  const history=blocks.findIndex(p=>p.enabled!==false&&p.identifier==='chatHistory');

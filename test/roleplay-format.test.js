@@ -170,3 +170,37 @@ test('global text and per-preset order survive restart, preview and provider sen
  assert.deepEqual(await again.get(a.id),a);assert.deepEqual(await again.get(b.id),b);
  assert.equal((await again.readFormat()).revision,3);
 });
+
+test('per-preset switches and legacy absence survive restart, stay out of provider messages and never rewrite presets',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'format-switch-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),n=createNarrative(root,createLibrary(root),identity);
+ const s=createRoleplaySpectrum(root,n,identity),story=await n.create({title:'Switches',text:'Hi'});
+ const a=await s.save({name:'A',preset:order}),b=await s.save({name:'B',preset:order});
+ const key=formatScope(a.id,'100001'),settings={context:100000,output:8000,preset:a.id};
+ await s.saveShared({settings});
+ const body={story:story.id,revision:story.revision,draft:'Hello.'};
+ const initial=await s.readFormat();
+ for(const states of [null,{bad:{}},{[key]:{unknown:false}},{[key]:{format:1}},{[key]:null}])await assert.rejects(s.saveFormat({...initial,states}),e=>e.status===400);
+ await s.saveFormat({...initial,states:{[key]:{format:false}}});
+ const again=createRoleplaySpectrum(root,n,identity);
+ const v=await again.preview({...body,storyInstructions:{states:{format:true}}});
+ assert.doesNotMatch(joinText(v),/sola_recap_contract|independent_pose_statblock/);assert.match(joinText(v),/final_output_reminder/);
+ assert.match(joinText(await again.preview({...body,settings:{...settings,preset:b.id}})),/sola_recap_contract/);
+ const legacyEdit={revision:1,texts:{},positions:{}};
+ await again.saveFormat(legacyEdit);
+ assert.deepEqual((await again.readFormat()).states[key],{format:false});
+ await again.saveFormat({...legacyEdit,revision:2,states:{[key]:{format:null,reminder:false}}});
+ const none=await again.preview(body);
+ assert.doesNotMatch(joinText(none),/sola_recap_contract|final_output_reminder|independent_pose_statblock/);
+ assert.match(joinText(none),/Keep me\.\s*Other text\./);
+ const requests=[];
+ const generate=createGeneration(n,again,identity,async(_,options)=>{
+  requests.push(JSON.parse(options.body));return Response.json({choices:[{message:{content:'Answer'},finish_reason:'stop'}]});
+ });
+ await generate({...body,connection:{endpoint:'https://example.invalid/v1',key:'',keyless:true,stream:false,model:'mock'}},new AbortController().signal,()=>{});
+ assert.equal(requests.length,1);assert.deepEqual(requests[0].messages,none.messages);
+ assert.deepEqual(await again.get(a.id),a);assert.deepEqual(await again.get(b.id),b);
+ const deep={prompts:[history,prompt('jailbreak','Post',{injection_position:1,injection_depth:0})]};
+ const out=compile({...input,preset:deep,storyInstructions:{states:{reminder:false}}});
+ assert.match(joinText(out),/sola_recap_contract/);assert.doesNotMatch(joinText(out),/final_output_reminder/);
+});

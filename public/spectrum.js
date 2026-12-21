@@ -1,6 +1,6 @@
 import {createIdentityAutosave,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {panelPaint,settleContent} from './loading.js';
-import {formatDefaults,formatKeys,formatScope,formatLimit,hasFormatText,storyLayout,isPostHistory} from './roleplay-format.js';
+import {formatSwitch,formatDefaults,formatKeys,formatScope,formatLimit,hasFormatText,storyLayout,isPostHistory} from './roleplay-format.js';
 import {utilityDefaults,utilityPrompts,utilityKey} from './utility-prompts.js';
 import {currentStory,saveSpectrum,macroRuntime} from './narrative.js';
 import {observePreview} from './observatory.js';
@@ -165,7 +165,7 @@ export function mountSpectrum(parent){
   }else inspect.append(el('p','panel-note','Открой историю, чтобы собрать локальный снимок запроса.'));
   inspect.append(el('p','panel-note','Собирает сообщения, активные лорбуки и память без отправки модели. Фактический HTTP-запрос — в Observatory.'));
   inspect.append(result);
-  const formatSnapshot=()=>({texts:formatState.texts,positions:formatState.positions});
+  const formatSnapshot=()=>({texts:formatState.texts,positions:formatState.positions,states:formatState.states});
   const formatSave=createIdentityAutosave({snapshot:formatSnapshot,initial:JSON.stringify(formatSnapshot()),onState:notice,write:async data=>{
    const saved=await api('/format',{...data,revision:formatState.revision});
    formatState.revision=saved.revision;
@@ -214,11 +214,24 @@ export function mountSpectrum(parent){
    }
    const scope=()=>formatScope(id,editingOrder);
    const ordinary=()=>entries.filter(e=>!e.builtin);
+   function setFormatSwitch(key,enabled){
+    const id=scope(),states=formatState.states,next={...states[id]};
+    if(enabled)delete next[key];else next[key]=false;
+    if(Object.keys(next).length)states[id]=next;else delete states[id];
+    builtins[key].enabled=enabled;
+    formatSave.changed();
+   }
    const layout=positions=>storyLayout(ordinary().map(e=>({...e.p,enabled:e.enabled})),positions);
    function arrange(){
     const placements=layout(formatState.positions[scope()]);
     entries=ordinary();
-    for(const {key,slot} of placements.reverse())entries.splice(slot,0,builtins[key]);
+    for(const {key,slot} of placements.reverse()){
+     const state=formatSwitch(formatState.states[scope()],key);
+     builtins[key].enabled=state===true;
+     if(state!==null)entries.splice(slot,0,builtins[key]);
+     const add=editor.querySelector('[data-add-format="'+key+'"]');
+     if(add)add.hidden=state!==null;
+    }
    }
    function setPositions(next){
     const key=scope(),positions=formatState.positions;
@@ -234,7 +247,7 @@ export function mountSpectrum(parent){
      const key=entry.builtin,slot=entries.indexOf(entry)-i;
      if(moved===key||Object.hasOwn(positions,key)||slot!==defaults.find(d=>d.key===key).slot)next[key]=slot;
     }
-    if(ordered[0].builtin==='reminder'&&entries.indexOf(ordered[0])+1===entries.indexOf(ordered[1]))next.reminderFirst=true;
+    if(ordered.length===2&&ordered[0].builtin==='reminder'&&entries.indexOf(ordered[0])+1===entries.indexOf(ordered[1]))next.reminderFirst=true;
     setPositions(next);
    }
    function resetPosition(key){
@@ -344,15 +357,15 @@ export function mountSpectrum(parent){
       e.enabled=toggle.checked;
       if(p.identifier==='chatHistory'||isPostHistory(p)){arrange();paint()}
       else{d.classList.toggle('prompt-disabled',!e.enabled);amount.textContent=e.enabled?labelBlock(p):'—';updateOverview()}
-      markPreset();
+      if(e.builtin)setFormatSwitch(e.builtin,e.enabled);else markPreset();
      };
      d.classList.toggle('prompt-disabled',!e.enabled);const amount=el('span','prompt-amount',e.enabled?labelBlock(p):'—');amount.title='Токены текста до раскрытия макросов; точнее — в Prompt Inspector';const remove=transferIcon('Убрать из списка: '+(p.name||p.identifier),'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',()=>removeFromList(p.identifier));remove.classList.add('prompt-remove');const edit=transferIcon('Редактировать: '+(p.name||p.identifier),'M4 20h4L20 8l-4-4L4 16v4M13 7l4 4',()=>title.click());edit.classList.add('prompt-edit-icon');edit.setAttribute('aria-expanded',String(expanded===p.identifier));
      if(e.builtin){
       d.classList.add('prompt-builtin');d.dataset.builtin=e.builtin;
-      const lock=el('span','prompt-lock');lock.setAttribute('role','img');lock.setAttribute('aria-label','Встроенный промпт');lock.title='Встроенный промпт · всегда включён';
-      lock.append(transferIcon('','M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3').firstElementChild);
-      title.querySelector('.prompt-type-glyph').textContent='✧';
-      row.append(grip,title,edit,lock,amount);
+      const glyph=title.querySelector('.prompt-type-glyph');
+      glyph.textContent='✧';glyph.title='Встроенный промпт';
+      toggle.title='Включить в этом пресете';
+      row.append(grip,title,edit,toggle,amount);
      }else if(minimal){
       grip.disabled=true;grip.title='Встроенный минимальный пресет';
       row.append(grip,title,amount);
@@ -361,7 +374,7 @@ export function mountSpectrum(parent){
      if(expanded!==p.identifier)continue;
      const detail=el('div','prompt-detail'),orderTools=el('div','prompt-order-tools');d.append(detail);
      if(e.builtin){
-      detail.append(el('p','panel-note','Встроенный промпт · system. Текст общий для всех пресетов. Положение сохраняется только здесь.'));
+      detail.append(el('p','panel-note','Встроенный промпт · system. Текст общий. Положение и включение сохраняются для этого пресета.'));
       mountFormatField(detail,editor,e,editFormat,()=>resetPosition(e.builtin));
       orderTools.append(up,down);detail.append(orderTools);continue;
      }
@@ -384,8 +397,16 @@ export function mountSpectrum(parent){
    order.onchange=()=>{commitOrder();prepare();markSettings()};prepare();
 
    const format=el('details','panel-card story-format');
-   format.append(el('summary','','🔒 Встроенный формат ответа'),el('p','panel-note','Тексты сохраняются автоматически для всех ролевых пресетов. Если очистить поле, вернётся последний текст. По умолчанию формат стоит перед историей, а напоминание — перед Post History. Перемещай серебристые строки выше, чтобы изменить порядок в этом пресете.'));
-   for(const entry of Object.values(builtins))mountFormatField(format,editor,entry,editFormat);
+   format.append(el('summary','','🔒 Встроенный формат ответа'),el('p','panel-note','Тексты сохраняются для всех ролевых пресетов. Тумблер и порядок действуют только в текущем пресете. Если очистить поле, вернётся последний текст. По умолчанию формат стоит перед историей, а напоминание — перед Post History. Перемещай серебристые строки выше, чтобы изменить порядок в этом пресете.'));
+   for(const entry of Object.values(builtins)){
+    const key=entry.builtin;
+    const add=button('＋ Вернуть в список · '+formatNames[key],()=>{
+     setFormatSwitch(key,false);arrange();paint();countLater();
+     say('Промпт возвращён выключенным. Включи его тумблером в списке.');
+    });
+    add.dataset.addFormat=key;add.hidden=entries.includes(entry);format.append(add);
+    mountFormatField(format,editor,entry,editFormat);
+   }
    editor.append(format);
    const collectUtilities=mountUtilityPrompts(editor,minimal?null:preset,minimal,markPreset);
    if(minimal){ready();return}
