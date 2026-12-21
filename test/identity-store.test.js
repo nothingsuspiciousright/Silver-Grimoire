@@ -105,3 +105,20 @@ test('resetting a character avatar to the default preserves portrait variants, d
  assert.equal((await identity.list()).items.some(x=>x.id===v.id),false);assert.equal((await identity.get(v.id)).deleted,true);
  const after=await stories.snapshot(story.id);assert.equal(after.identity.character,v.id);assert.equal(after.messages,1);assert.equal(after.revision,story.revision);
 });
+
+test('identity list metadata follows revisions, trash and restore without exposing cached objects',async t=>{
+ const {identity,data}=await setup(t);
+ let p=await identity.save({kind:'persona',name:'Original',description:'Text',facets:[{name:'Facet',description:'Details'}]});
+ const first=await identity.list();first.items[0].facets[0].name='Changed outside store';
+ assert.equal((await identity.list()).items[0].facets[0].name,'Facet');
+ p=await identity.save({revision:p.revision,name:'Renamed',description:'Longer description'},p.id);
+ assert.equal((await identity.list()).items[0].name,'Renamed');
+ assert.deepEqual(await identity.list(),await createIdentity(data).list());
+ p=await identity.save({revision:p.revision},p.id,null,true);
+ assert.equal((await identity.list()).items.length,0);
+ assert.equal((await identity.list({trash:true})).items[0].id,p.id);
+ p=await identity.save({revision:p.revision},p.id,null,false);
+ assert.equal((await identity.list()).items[0].id,p.id);
+ await rm(join(data,'identity',p.id),{recursive:true});
+ assert.equal((await identity.list()).items.length,0);
+});
