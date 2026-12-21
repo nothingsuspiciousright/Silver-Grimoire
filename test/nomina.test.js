@@ -128,3 +128,17 @@ test('normalized model name pairs restore both original language citations befor
  assert.equal(s.candidates[0].quote,pair.quote);
  assert.equal(s.candidates[0].nominaProof.ruQuote,pair.ruQuote);
 });
+
+test('manual quarantine confirmation checks the Russian original and the English Nomina proof separately',async()=>{
+ const rows=[ref,{id:'recent',hash:'b'}],read=async r=>r.id==='one'?row:{mes:'Latest'};
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ const apply=async action=>s=await memoryAction(s,action,rows,read);
+ await apply({type:'volume-draft',from:1,to:1});
+ await apply({type:'volume-generated-apply',id:s.draft.id,text:'History [m1]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],names:[pair]}});
+ const c=s.candidates[0];
+ await apply({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Review spelling'}]});
+ await apply({type:'evidence-quarantine-review',items:[{id:c.id,decision:'approve'}]});
+ assert.deepEqual(s.evidenceReport.results,[{id:c.id,status:'approve'}]);
+ assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,0);
+ assert.equal(s.entities[0].ru,pair.ru);assert.equal(s.entities[0].en,pair.en);
+});

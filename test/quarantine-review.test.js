@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyMemory} from '../lib/memory-core.js';
-import {evidenceAction} from '../lib/evidence-core.js';
+import {evidenceAction,quarantineSources} from '../lib/evidence-core.js';
 import {auditFingerprint} from '../lib/astral-auditor.js';
 const refs=[{id:'one',hash:'a'},{id:'two',hash:'b'},{id:'three',hash:'c'}];
 const read=async ref=>({mes:({one:'The key was found.',two:'The lantern was lit.',three:'The door opened.'})[ref.id]});
@@ -160,4 +160,29 @@ test('redundant original proof is a no-op only for the same exact original and s
  const other=await fixture(),[x]=other.candidates;
  await evidenceAction(other,{type:'evidence-audit',items:[{...audit(x,'approve'),originalProof:{message:1,quote:x.quote}}]},refs,read);
  assert.equal(other.facts.length,0);assert.equal(other.evidenceQuarantine[0].id,x.id);
+});
+
+test('manual approval repairs only exact original citations, keeping the audit trail and audience',async()=>{
+ const rows=[{mes:'<ru>Ada closed the door.</ru><en>Ada shut it.</en>'},{mes:'<ru>She turned the key.</ru><en>Locked.</en>'}];
+ const original=async ref=>rows[refs.indexOf(ref)];
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:2,items:[{kind:'genesis',message:2,quote:'Locked.',text:'Ada locked the door.',hidden:true,knows:[],category:'event',scope:'current',support:[{message:1,quote:'Ada shut it.'}]}]},refs,original);
+ const c=s.candidates[0];
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(c)]},refs,original);
+ const approve=citationProofs=>evidenceAction(s,{type:'evidence-quarantine-review',items:[{id:c.id,decision:'approve',citationProofs}]},refs,original);
+ const first={message:1,quote:'Ada closed the door.'},last={message:2,quote:'She turned the key.'};
+ for(const proofs of [undefined,[last],[first,{message:2,quote:'Locked.'}],[last,last],[first,{message:2,quote:'invented'}]]){
+  await approve(proofs);
+  assert.equal(s.evidenceReport.results[0].needsOriginal,true);
+  assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,1);
+ }
+ const q=s.evidenceQuarantine[0];
+ assert.deepEqual((await quarantineSources(q,refs,original)).missing.map(x=>x.text),[last.quote,first.quote]);
+ await assert.rejects(quarantineSources(q,[refs[0],{...refs[1],hash:'changed'}],original),/Source changed/);
+ await approve([first,last]);
+ assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.facts[0].id,c.id);
+ assert.equal(s.facts[0].hidden,true);assert.deepEqual(s.facts[0].knows,[]);
+ assert.equal(s.facts[0].quote,last.quote);assert.equal(s.facts[0].support[0].quote,first.quote);
+ assert.equal(s.facts[0].auditRevision.previousCitations.length,2);
+ await approve([first,last]);assert.equal(s.facts.length,1);
 });
