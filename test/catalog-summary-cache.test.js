@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createCatalogSummaryCache} from '../lib/catalog-summary-cache.js';
+test('catalog survives restart, rejects changed source and corrupt cache',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'catalog-cache-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const source=join(root,'revision.json'),path=join(root,'cache.json'),id='a'.repeat(32),file='0000000000.json',present=new Set([id]);
+ await writeFile(source,'original');
+ let cache=createCatalogSummaryCache(path);
+ assert.deepEqual(await cache.get(id,file,source,async()=>({name:'original'})),{name:'original'});
+ await cache.flush(present);
+ cache=createCatalogSummaryCache(path);
+ assert.deepEqual(await cache.get(id,file,source,async()=>{throw Error('unexpected read')}),{name:'original'});
+ await writeFile(source,'changed size');
+ assert.deepEqual(await cache.get(id,file,source,async()=>({name:'changed'})),{name:'changed'});
+ await cache.flush(present);
+ await writeFile(path,'broken');
+ cache=createCatalogSummaryCache(path);
+ assert.deepEqual(await cache.get(id,file,source,async()=>({name:'rebuilt'})),{name:'rebuilt'});
+});
