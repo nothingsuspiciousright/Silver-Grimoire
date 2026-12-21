@@ -64,6 +64,13 @@ test('removing the next message immediately restores swipe actions and clears th
  await openChat(page);
  const first=page.locator('.message[data-id="0"]'),last=page.locator('.message[data-id="1"]');
  await last.getByLabel('Действия сообщения').click();await last.getByLabel('Удалить',{exact:true}).click();
+ const dialog=page.locator('#narrative-dialog');
+ await expect(dialog).toBeVisible();
+ const bounds=await dialog.boundingBox();
+ expect(bounds.height).toBeLessThan(330);expect(bounds.width).toBeLessThanOrEqual(402);
+ await page.locator('#narrative-cancel').click();await expect(dialog).toBeHidden();
+ await expect(last.locator('.body')).toHaveText('Question');
+ await last.getByLabel('Действия сообщения').click();await last.getByLabel('Удалить',{exact:true}).click();
  await page.locator('#narrative-confirm').click();
  await expect(first.getByLabel('Сгенерировать новый вариант')).toBeEnabled();
  await expect(first.locator('.swipes span')).toHaveText('2 / 2');

@@ -334,10 +334,12 @@ function ask(title,{name=null,value=null,note=''}={}){
  if(dialog.open)return Promise.resolve(null);
  $('narrative-title').textContent=title;$('narrative-name-label').hidden=name===null;$('narrative-text-label').hidden=value===null;
  $('narrative-name').value=name??'';$('narrative-text').value=value??'';$('narrative-note').textContent=note;
- $('narrative-confirm').textContent=title==='Удалить сообщение?'?'Удалить':'Сохранить';dialog.showModal();return new Promise(resolve=>{resolveForm=resolve});
+ const deleting=title==='Удалить сообщение?';
+ dialog.classList.toggle('confirm-deletion',deleting);$('narrative-cancel').hidden=!deleting;
+ $('narrative-confirm').textContent=deleting?'Удалить':'Сохранить';dialog.showModal();return new Promise(resolve=>{resolveForm=resolve});
 }
 dialog.addEventListener('close',()=>{const fn=resolveForm;resolveForm=null;fn?.(null)});
-$('narrative-close').onclick=()=>dialog.close();
+$('narrative-cancel').onclick=$('narrative-close').onclick=()=>dialog.close();
 $('narrative-form').onsubmit=e=>{e.preventDefault();const fn=resolveForm;resolveForm=null;const data={title:$('narrative-name').value,text:$('narrative-text').value};dialog.close();fn?.(data)};
 async function action(op,row,variant){
  if(op==='memory-delivery'){if(active&&!row.temporary&&active.rowIds[row.id])openMemoryDelivery(currentStory(),row,active.rowIds[row.id]);return}
@@ -376,7 +378,7 @@ async function action(op,row,variant){
  let args;
  if(op==='edit'||op==='alternate')args=await ask(op==='edit'?'Редактировать исходный текст':'Добавить альтернативный ответ',{value:op==='edit'?row.text:'',note:'Сохраняется новая ревизия. Оригинальный импорт не меняется.'});
  else if(op==='branch')args=await ask('Новая сюжетная ветка',{name:a.title+' · ветка',note:'Ветка включает выбранное сообщение и всё до него. Исходная история сохранится.'});
- else if(op==='delete')args=await ask('Удалить сообщение?',{note:'Удаление обратимо через Отмену. Последнее сообщение пустой истории удалять нельзя.'});
+ else if(op==='delete')args=await ask('Удалить сообщение?',{note:'Сообщение можно вернуть через «↶ Отмена» в истории.'});
  if(!args||active!==a)return;
  await operation({...base,...args},row.id);
 }

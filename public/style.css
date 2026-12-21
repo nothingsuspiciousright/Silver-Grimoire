@@ -1991,3 +1991,11 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 #panel .memory-view>.library-status.quarantine-result{position:sticky;top:0;z-index:2;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px}
 #panel .chronicle-native .chronicle-status{scroll-margin-block-start:8px}
 #panel .chronicle-native .chronicle-actions [data-memory-checkpoint]{grid-column:1/-1}
+
+/* Fit the confirmation frame to the message. */
+#narrative-dialog.confirm-deletion[open]{height:fit-content;width:min(400px,90vw);max-height:90dvh}
+#narrative-dialog.confirm-deletion .panel-top h2{white-space:normal;overflow-wrap:anywhere}
+#narrative-dialog.confirm-deletion #narrative-note{margin:4px 0 16px}
+#narrative-dialog.confirm-deletion .narrative-form-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+#narrative-dialog.confirm-deletion .narrative-form-actions button{margin:0;min-height:40px;padding-inline:15px}
+#narrative-dialog.confirm-deletion #narrative-confirm{border-color:color-mix(in srgb,var(--ink) 32%,transparent)}
