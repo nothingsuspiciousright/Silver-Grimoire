@@ -1,5 +1,12 @@
 import {formatDefaults,formatKeys,formatScope,formatSwitch,hasFormatText} from './roleplay-format.js';
 
+// Keep the original IndexedDB key and the separate pre-restore safety slot.
+// Opening an older record never rewrites it or consumes a slot.
+export const checkpointHistory=record=>[record?.saved,...(record?.older??[])].filter(Boolean);
+export function pushCheckpoint(record,value){
+ return {...record,saved:value,older:checkpointHistory(record).slice(0,2),previous:record?.previous??null};
+}
+
 // Snapshot all orders of the presets included in this checkpoint. The minimal
 // preset is a separate scope, only included when selected.
 function scopes(record){

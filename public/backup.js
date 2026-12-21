@@ -1,4 +1,4 @@
-import {captureFormat,restoreFormat} from './settings-checkpoints.js';
+import {captureFormat,restoreFormat,checkpointHistory,pushCheckpoint} from './settings-checkpoints.js';
 import {panelPaint} from './loading.js';
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
@@ -45,9 +45,21 @@ function restoreBrowser(v,scope){
  if(v.magicPrefs===null)delete m.prefs;else m.prefs=v.magicPrefs;
  localStorage.setItem(mk,JSON.stringify(m));
 }
-async function checkpointDB(key,value){
+async function checkpointDB(key,update){
  const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('starlight-settings-checkpoints',1);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains('checkpoints'))q.result.createObjectStore('checkpoints')};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('Хранилище контрольных точек занято'))});
- try{return await new Promise((resolve,reject)=>{const t=db.transaction('checkpoints',value===undefined?'readonly':'readwrite'),s=t.objectStore('checkpoints'),q=value===undefined?s.get(key):s.put(value,key);let result;q.onsuccess=()=>{result=q.result};t.oncomplete=()=>resolve(result);t.onabort=()=>reject(t.error??Error('Запись отменена'));t.onerror=()=>reject(t.error??q.error)})}finally{db.close()}
+ // Serialize read-modify-write across tabs. A quota error aborts the entire
+ // transaction and leaves all existing snapshots untouched.
+ try{return await new Promise((resolve,reject)=>{
+  const t=db.transaction('checkpoints',update?'readwrite':'readonly'),store=t.objectStore('checkpoints'),q=store.get(key);
+  let result;
+  q.onsuccess=()=>{
+   try{result=update?update(q.result):q.result;if(update)store.put(result,key)}
+   catch(error){t.abort();reject(error)}
+  };
+  t.oncomplete=()=>resolve(result);
+  t.onabort=()=>reject(t.error??Error('Запись отменена'));
+  t.onerror=()=>reject(t.error??q.error);
+ })}finally{db.close()}
 }
 async function checkpointApi(path,body){
  const r=await fetch(path,{method:body===undefined?'GET':'POST',headers,cache:'no-store',...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -124,33 +136,67 @@ async function applyCheckpoint(saved,before,actions,scope,progress){
 }
 export function mountSettingsCheckpoint(parent,actions){
  const root=el('details','panel-card settings-checkpoint'),summary=el('summary','checkpoint-summary','✧ Контрольная точка настроек'),body=el('div','checkpoint-body'),status=el('p','panel-note'),bar=el('div','backup-controls');
- body.append(el('p','panel-note','Локальный снимок активного чата: пресет, Regex, модель, Prompt Engine, Chronicle, Summary и основные переключатели. Не откатывает сообщения и содержимое памяти. Ключи API и настройки защиты остаются текущими.'),bar,status);root.append(summary,body);root.open=false;parent.append(root);status.setAttribute('role','status');
+ const list=el('div','checkpoint-history');
+ body.append(el('p','panel-note','Три последних снимка настроек этого чата. Четвёртый заменит самый старый. Сохраняются пресет, встроенные промпты, Regex, модель и настройки памяти. Сообщения, факты и ключи API не меняются.'),bar,status,list);
+ root.append(summary,body);root.open=false;parent.append(root);status.setAttribute('role','status');
  const scope=document.querySelector('meta[name="starlight-draft-scope"]')?.content;
- let busy=false,record=null,previous=null;
+ let busy=false,reading=0;
  const key=s=>scope+':'+s.id,storyNow=()=>{const s=actions.currentStory();if(!scope||!s||s.assistant)throw Error('Открой RP-чат');if(document.getElementById('narrative-send')?.disabled)throw Error('Заверши текущую операцию или генерацию');return s};
- const save=button('✧ Сохранить сейчас',()=>void run('save')),restore=button('Восстановить',()=>void run('restore')),undo=button('До восстановления',()=>void run('previous'));
- bar.append(save,restore,undo);
- function sync(){save.disabled=busy||!scope||!actions.currentStory()||actions.currentStory()?.assistant===true;restore.disabled=save.disabled||!record;undo.disabled=save.disabled||!previous}
- function stamp(v){return v?new Date(v.createdAt).toLocaleString():'не сохранена'}
- async function refresh(){try{const s=actions.currentStory();if(!s||!scope){status.textContent='Открой RP-чат';return}const k=key(s);const v=await checkpointDB(k);if(actions.currentStory()?.id!==s.id)return;record=v?.saved??null;previous=v?.previous??null;status.textContent='Контрольная точка: '+stamp(record)+(previous?' · до восстановления: '+stamp(previous):'')}catch(e){status.textContent='Хранилище недоступно: '+e.message}finally{sync()}}
- async function run(op){
-  if(busy)return;busy=true;sync();let applying=false;
+ const save=button('✧ Сохранить сейчас',()=>void run());
+ bar.append(save);
+ function sync(){
+  const s=actions.currentStory();
+  save.disabled=busy||!scope||!s||s.assistant===true;
+  for(const b of list.querySelectorAll('button'))b.disabled=save.disabled;
+ }
+ const stamp=value=>new Date(value.createdAt).toLocaleString('ru-RU');
+ function show(record){
+  list.replaceChildren();
+  const row=(snapshot,index)=>{
+   const item=el('div','checkpoint-entry'),label=el('div');
+   const title=index<0?'До восстановления':stamp(snapshot);
+   label.append(el('strong','',title),el('small','muted',index<0?stamp(snapshot):snapshot.browser?.profile?.name??'Ручной режим'));
+   const restore=button('Восстановить',()=>void run(snapshot,index));
+   restore.title='Восстановить · '+stamp(snapshot);
+   item.append(label,restore);list.append(item);
+  };
+  checkpointHistory(record).forEach(row);
+  if(record?.previous)row(record.previous,-1);
+  sync();
+ }
+ async function refresh(){
+  const ticket=++reading;
   try{
-   await actions.flushIdentityEdits();const s=storyNow(),k=key(s),stored=await checkpointDB(k);
-   if(op==='save'){
+   const s=actions.currentStory();if(!s||s.assistant||!scope){status.textContent='Открой RP-чат';return}
+   const stored=await checkpointDB(key(s));
+   if(ticket!==reading||actions.currentStory()?.id!==s.id)return;
+   show(stored);status.textContent=stored?.saved?'':'Снимков пока нет.';
+  }catch(e){status.textContent='Хранилище недоступно. '+e.message}finally{sync()}
+ }
+ async function run(target=null,index=0){
+  if(busy)return;busy=true;reading++;sync();let applying=false;
+  try{
+   await actions.flushIdentityEdits();const s=storyNow(),k=key(s);
+   if(!target){
     status.textContent='Сохраняю конфигурацию…';
     const value=await captureCheckpoint(s,scope,actions.currentStory);
-    await checkpointDB(k,{...stored,saved:value,previous:stored?.previous??null});record=value;previous=stored?.previous??null;
-    status.textContent='✧ Сохранено: '+stamp(value)+' · '+(value.browser.profile?.name??'ручной режим');return;
+    show(await checkpointDB(k,record=>pushCheckpoint(record,value)));
+    status.textContent='✧ Сохранено · '+stamp(value);return;
    }
-   const target=op==='previous'?stored?.previous:stored?.saved;if(!target)throw Error('Контрольная точка не найдена');
-   if(!confirm('Восстановить настройки от '+stamp(target)+'? Общие настройки могут затронуть другие чаты. Сообщения не откатываются. После восстановления страница перезагрузится.'))return;
-   status.textContent='Сохраняю настройки до восстановления…';const before=await captureCheckpoint(s,scope,actions.currentStory);
-   await checkpointDB(k,{...stored,saved:stored.saved,previous:before});previous=before;
+   if(target.story!==s.id||target.scope!==scope||target.schema!==1)throw Error('Снимок недоступен для этой истории.');
+   const legacy=target.format?'':' В снимке нет встроенных промптов. Они не будут добавлены.';
+   if(!confirm('Восстановить настройки от '+stamp(target)+'?'+legacy+' Общие настройки и тексты могут затронуть другие чаты. Сообщения сохранятся. Страница перезагрузится.'))return;
+   status.textContent='Сохраняю настройки до восстановления…';
+   const before=await captureCheckpoint(s,scope,actions.currentStory);
+   show(await checkpointDB(k,record=>{
+    const current=index<0?record?.previous:checkpointHistory(record)[index];
+    if(!sameValue(target,current))throw Error('Список изменился в другой вкладке. Открой настройки заново.');
+    return {...record,previous:before};
+   }));
    applying=true;await applyCheckpoint(target,before,actions,scope,step=>{status.textContent='Восстановление · '+step});
    status.textContent='✧ Настройки восстановлены. Перезагрузка…';location.reload();
-  }catch(e){status.textContent=(applying?'Восстановление не завершено; часть настроек могла измениться. Снимок «До восстановления» сохранён. ':'')+e.message}
+  }catch(e){status.textContent=(applying?'Восстановление не завершено. Часть настроек могла измениться. Снимок «До восстановления» сохранён. ':'')+e.message}
   finally{busy=false;sync()}
  }
- sync();void refresh();
+ sync();root.addEventListener('toggle',()=>{if(root.open&&!busy)void refresh()});
 }

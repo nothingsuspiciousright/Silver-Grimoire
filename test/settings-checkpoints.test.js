@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {captureFormat,restoreFormat} from '../public/settings-checkpoints.js';
+import {checkpointHistory,pushCheckpoint,captureFormat,restoreFormat} from '../public/settings-checkpoints.js';
 import {formatDefaults,formatScope} from '../public/roleplay-format.js';
+
+test('a legacy checkpoint is read without a write, three manual slots rotate independently of restore',()=>{
+ const old={saved:{n:1},previous:{n:0}},before=structuredClone(old);
+ assert.deepEqual(checkpointHistory(old),[old.saved]);
+ const second=pushCheckpoint(old,{n:2}),third=pushCheckpoint(second,{n:3});
+ assert.deepEqual(checkpointHistory(third).map(v=>v.n),[3,2,1]);
+ assert.deepEqual(third.previous,{n:0});
+ const restore={...third,previous:{n:99}},fourth=pushCheckpoint(restore,{n:4});
+ assert.deepEqual(checkpointHistory(restore).map(v=>v.n),[3,2,1]);
+ assert.deepEqual(checkpointHistory(fourth).map(v=>v.n),[4,3,2]);assert.equal(fourth.previous.n,99);
+ assert.deepEqual(old,before);
+});
 
 test('restore applies exact switches, missing rows, factory and edited texts and custom order to a copy only',()=>{
  const scope=formatScope('a',1),other=formatScope('b',1),second=formatScope('a',2);
