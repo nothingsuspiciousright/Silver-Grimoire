@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {auditFingerprint} from '../lib/astral-auditor.js';
 
 test('changing the target replans without API generation and deleting a draft pauses it',async({page})=>{
  await page.goto('/');
@@ -138,4 +139,49 @@ test('slow home widgets never reopen the full-screen loader after startup, updat
   await expect(page.locator('#canvas .demo:not(.home-pending)')).toBeVisible();
   expect(await page.evaluate(()=>window.loaderChanges)).toBe(0);
  }
+});
+
+async function openQuarantine(page){
+ await page.goto('/');
+ const request=async(path,data)=>page.evaluate(async({path,data})=>{
+  const r=await fetch('/api/'+path,{headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},...(data?{method:'POST',body:JSON.stringify(data)}:{})});
+  if(!r.ok)throw Error(await r.text());return r.json();
+ },{path,data});
+ let story=await request('stories',{title:'Quarantine',text:'<ru>The key was found.</ru><en><details closed><summary>recap</summary>The key reappears.</details></en>'});
+ const path='stories/'+story.id;
+ const action=async action=>story=await request(path,{op:'memory',revision:story.revision,action});
+ await action({type:'chronicle-enable',enabled:true});
+ await action({type:'evidence-batch',origin:'model',kind:'both',from:1,to:1,items:['The key was found.','The key reappears.'].map((quote,i)=>({kind:'genesis',message:1,quote,text:i?'In recap':'Found key',category:'event',scope:'current'}))});
+ const read=async()=>(await request(path+'/memory')).memory;
+ const {candidates}=await read();
+ expect(candidates).toHaveLength(2);
+ await action({type:'evidence-audit',items:candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Needs review'}))});
+ expect((await read()).evidenceQuarantine).toHaveLength(2);
+ await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
+ await page.getByRole('button',{name:/Разобрать карантин/}).click();
+ return {read,candidates};
+}
+test('local approval moves the original into facts and lets the user correct a recap-only citation',async({page})=>{
+ const requests=[];
+ page.on('request',r=>{if(r.url().endsWith('/api/evidence/extract'))requests.push(r.url())});
+ const {read,candidates}=await openQuarantine(page);
+ const card=text=>page.locator('[data-memory-view-key="quarantine"] [data-memory-view-key="record:'+candidates.find(c=>c.text===text).id+'"]');
+ const approve=async d=>{
+  page.once('dialog',dialog=>dialog.accept());
+  await d.getByRole('button',{name:'Подтвердить',exact:true}).click();
+ };
+ const direct=card('Found key'),recap=card('In recap');
+ await direct.locator('summary').first().click();await approve(direct);
+ await expect(direct).toHaveCount(0);
+ await expect.poll(async()=>(await read()).facts.length).toBe(1);
+ await recap.locator('summary').first().click();await approve(recap);
+ await expect(recap.locator('.quarantine-feedback')).toContainText('осталась в карантине');
+ await recap.getByRole('button',{name:'Выбрать цитату из оригинала'}).click();
+ await expect(recap.getByLabel('Оригинал #1')).toHaveValue(/The key was found/);
+ await recap.getByLabel('Цитата #1').fill('The key was found.');
+ await approve(recap);
+ await expect(recap).toHaveCount(0);
+ const saved=await read();expect(saved.facts).toHaveLength(2);expect(saved.evidenceQuarantine).toEqual([]);
+ expect(requests).toEqual([]);
 });

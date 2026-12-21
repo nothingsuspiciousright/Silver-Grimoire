@@ -53,9 +53,20 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  const live=mode==='memory'?createMemoryLive():null;
  let serverAuditHeld=false;
  const needsAuditConsent=()=>serverAuditHeld||!!story&&auditAwaitingConsent(localStorage,story.id);
+ let reviewing=false,feedbackTimer;
+ function decisionStatus(text){
+  status.textContent=text;status.classList.add('quarantine-result');
+  clearTimeout(feedbackTimer);feedbackTimer=setTimeout(()=>status.classList.remove('quarantine-result'),4500);
+ }
+ function revealStatus(){
+  if(!background&&overviewNode?.isConnected)overviewNode.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ }
+ function syncManualButtons(){
+  for(const b of root.querySelectorAll('[data-memory-manual]'))b.disabled=busy||!!remoteStatus?.busy;
+ }
  let operation=null,outcome=null,overviewNode=null,storedStatus='',remoteStatus=null,remoteTimer=null,automaticClick=false,quickAuditButton=null,quickAuditPending=0,quickAuditBlocked=false,quickAuditRecovery=null,auditCompleted=false;
  function syncAuditShortcut(){if(!quickAuditButton?.isConnected)return;const options={busy:busy||remoteStatus?.busy,blocked:quickAuditBlocked,completed:auditCompleted,awaitingConsent:needsAuditConsent()};const v=quickAuditRecovery?recoveryShortcutState(quickAuditPending,{...options,resume:quickAuditRecovery==='resume'}):auditShortcutState(quickAuditPending,options);quickAuditButton.textContent=v.label;quickAuditButton.disabled=v.disabled;quickAuditButton.setAttribute('aria-busy',String(v.running))}
- function syncOverview(){syncAuditShortcut();if(!overviewNode?.isConnected)return;const v=memoryOperationStatus({operation,busy,remote:remoteStatus,stored:storedStatus,outcome});if(background)onStatus(v.text);overviewNode.hidden=!v.text;overviewNode.textContent=v.text;overviewNode.dataset.state=v.state;overviewNode.setAttribute('aria-busy',String(v.state==='running'))}
+ function syncOverview(){syncManualButtons();syncAuditShortcut();if(!overviewNode?.isConnected)return;const v=memoryOperationStatus({operation,busy,remote:remoteStatus,stored:storedStatus,outcome});if(background)onStatus(v.text);overviewNode.hidden=!v.text;overviewNode.textContent=v.text;overviewNode.dataset.state=v.state;overviewNode.setAttribute('aria-busy',String(v.state==='running'))}
  function operationText(text){if(operation){operation.text=text;syncOverview()}}
  function remotePoll(){clearTimeout(remoteTimer);remoteTimer=null;if(remoteStatus?.busy&&!busy&&same())remoteTimer=setTimeout(()=>{remoteTimer=null;if(!busy&&same())run(()=>load(true))()},2000)}
  if(!story||story.assistant){note(body,'Открой рабочую RP-историю. Для Assistant сюжетная память не используется.');return}
@@ -94,7 +105,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  function syncStopButtons(){for(const b of root.querySelectorAll('[data-memory-stop]')){b.hidden=!streamController;b.disabled=!streamController||streamController.signal.aborted;}}
  function stopButton(host,label){const b=button(host,label,()=>{if(operation){operation.stopping=true;syncOverview()}streamController?.abort();syncStopButtons()});b.dataset.memoryStop='true';b.hidden=!streamController;b.disabled=!streamController||streamController.signal.aborted;return b}
  function setStream(controller){streamController=controller;if(controller){operation={text:'подготовка запроса',stopping:false};outcome=null;syncOverview()}syncStopButtons()}
- const run=(fn,{singleAudit=false,localRecaps=false}={})=>async()=>{if(busy||!same()||singleAudit&&remoteStatus?.busy)return;const automated=automaticClick;if(singleAudit){clearTimeout(autoTimer);autoTimer=null;nextAutomatic=null}busy=true;liveRun=false;operation=null;syncOverview();const fields=chronicleFields,previous=fields.map(i=>i.disabled);try{const pendingSettings=flushChronicleSettings?.(!localRecaps);for(const i of fields)i.disabled=true;await pendingSettings;if(!same())return;await fn(automated);if(liveRun&&same())live?.finish(status.textContent||'Ответ получен · итог в карточке памяти')}catch(e){if(same()){const stopped=e.name==='AbortError'||operation?.stopping;status.textContent=stopped?'Запрос остановлен · проверь сохранённое состояние':e.message;outcome={state:stopped?'stopped':'error',text:stopped?'Запрос остановлен':'Ошибка запроса: '+e.message};if(liveRun)live?.finish(status.textContent);if(operation){try{await load(true)}catch{storedStatus='Сохранение не подтверждено. Открой память заново для проверки.'}}}}finally{liveRun=false;operation=null;fields.forEach((i,k)=>i.disabled=previous[k]);busy=false;syncStopButtons();syncOverview();remotePoll();if(singleAudit){nextAutomatic=null}else scheduleAutomatic();if(background&&autoTimer===null&&(!nextAutomatic||outcome?.state==='error'||outcome?.state==='stopped'||remoteStatus?.busy))onSettled(outcome)}};
+ const run=(fn,{singleAudit=false,localRecaps=false,reportError}={})=>async()=>{if(busy||!same()||singleAudit&&remoteStatus?.busy)return;const automated=automaticClick;if(singleAudit){clearTimeout(autoTimer);autoTimer=null;nextAutomatic=null}busy=true;liveRun=false;operation=null;syncOverview();const fields=chronicleFields,previous=fields.map(i=>i.disabled);try{const pendingSettings=flushChronicleSettings?.(!localRecaps);for(const i of fields)i.disabled=true;await pendingSettings;if(!same())return;await fn(automated);if(liveRun&&same())live?.finish(status.textContent||'Ответ получен · итог в карточке памяти')}catch(e){if(same()){const stopped=e.name==='AbortError'||operation?.stopping;status.textContent=stopped?'Запрос остановлен · проверь сохранённое состояние':e.message;reportError?.(status.textContent);outcome={state:stopped?'stopped':'error',text:stopped?'Запрос остановлен':'Ошибка запроса: '+e.message};if(liveRun)live?.finish(status.textContent);if(operation){try{await load(true)}catch{storedStatus='Сохранение не подтверждено. Открой память заново для проверки.'}}}}finally{liveRun=false;operation=null;fields.forEach((i,k)=>i.disabled=previous[k]);busy=false;syncStopButtons();syncOverview();remotePoll();if(singleAudit){nextAutomatic=null}else scheduleAutomatic();if(background&&autoTimer===null&&(!nextAutomatic||outcome?.state==='error'||outcome?.state==='stopped'||remoteStatus?.busy))onSettled(outcome)}};
  const action=a=>run(async()=>{story=await saveMemory(story,a);if(!same())return;await load();status.textContent='✧ Сохранено'});
  async function evidenceRequest(payload){
   liveRun=true;operationText(memoryProgressText(payload.auditOnly?'audit':'candidates','preparing'));live?.begin(payload.auditOnly?'audit':'candidates');
@@ -672,15 +683,72 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      const fresh=await load();const results=fresh?.memory?.evidenceReport?.results??[];
      status.textContent='✧ Verdict Repair · подготовлено '+results.filter(x=>x.status==='queued').length+' · оставлено '+results.filter(x=>x.status==='retained').length+' · запусти аудит вручную';
     }));
-    const decide=(c,decision)=>run(async()=>{
-     if(remoteStatus?.busy)return;
-     if(!confirm(decision==='approve'?'Подтвердить сохранённую запись, её смысл и права осведомлённости?':'Отклонить эту запись? История и журнал аудита сохранятся.'))return;
-     story=await saveMemory(story,{type:'evidence-quarantine-review',items:[{id:c.id,decision}]});if(!same())return;
-     const fresh=await load();const result=fresh?.memory?.evidenceReport?.results?.find(x=>x.id===c.id);
-     status.textContent=result?.status==='error'?'✧ Запись осталась в карантине · '+result.reason:result?.status===decision?'✧ '+(decision==='approve'?'Подтверждено вручную':'Отклонено вручную'):'✧ Проверь сохранённое решение в отчёте';
-    });
+    const decisions=(d,c)=>{
+     const feedback=el('p','panel-note quarantine-feedback'),sources=el('div','quarantine-originals');
+     feedback.setAttribute('role','status');
+     const proofs=[];
+     const original=button(d,'Выбрать цитату из оригинала',async()=>{
+      const expected={...story};original.disabled=true;
+      try{
+       const r=await fetch('/api/stories/'+expected.id+'/quarantine-sources?revision='+expected.revision+'&candidate='+encodeURIComponent(c.id),{headers:{'X-Starlight-Import':'1'}});
+       const data=await r.json();if(!r.ok)throw Error(data.error||'Не удалось открыть оригинал');
+       if(!same()||!d.isConnected||story.revision!==expected.revision)return;
+       if(data.story!==story.id||data.revision!==expected.revision||data.candidate!==c.id||!data.missing?.length)throw Error('Источник изменился. Открой память заново.');
+       for(const {message,text} of data.missing){
+        const source=field(sources,'Оригинал #'+message,text,'textarea');source.readOnly=true;
+        const quote=field(sources,'Цитата #'+message,'','textarea');quote.rows=2;quote.maxLength=16000;
+        const use=button(sources,'Взять выделенное',()=>{
+         const selection=source.value.slice(source.selectionStart,source.selectionEnd);
+         if(!selection.trim()||selection.length>16000){feedback.textContent='Выдели фрагмент до 16 000 символов.';return}
+         quote.value=selection;
+        });
+        quote.parentElement.before(use);
+        proofs.push({message,quote,text});
+       }
+       original.hidden=true;feedback.textContent='Выдели подтверждающие слова в каждом оригинале или вставь их в поле цитаты. Затем подтверди запись.';
+      }catch(e){feedback.textContent=e.message;original.disabled=false}
+     });
+     original.hidden=true;
+     function showError(reason,needsOriginal=false){
+      feedback.textContent='Запись осталась в карантине. '+reason;
+      original.hidden=!needsOriginal||proofs.length>0;
+     }
+     const last=s.evidenceReport?.kind==='quarantine-review'&&s.evidenceReport.results?.find(x=>x.id===c.id);
+     if(last?.status==='error')showError(last.reason,last.needsOriginal);
+     const decide=decision=>async()=>{
+      if(busy||remoteStatus?.busy||!same()||!d.isConnected)return;
+      const approve=decision==='approve',item={id:c.id,decision};
+      if(approve&&proofs.length){
+       item.citationProofs=[];
+       for(const {message,quote,text} of proofs){
+        const value=quote.value,at=text.replaceAll('\r\n','\n').indexOf(value);
+        if(!value.trim()||at<0){feedback.textContent='Цитата должна дословно совпадать с оригиналом #'+message;quote.focus();return}
+        item.citationProofs.push({message,quote:text.includes(value)?value:value.replaceAll('\n','\r\n')});
+       }
+      }
+      if(!confirm(approve?'Подтвердить запись, её источники и права осведомлённости?':'Отклонить эту запись? История и журнал аудита сохранятся.'))return;
+      feedback.textContent='Проверяю источники и сохраняю решение…';outcome=null;
+      await run(async()=>{
+       story=await saveMemory(story,{type:'evidence-quarantine-review',items:[item]});if(!same())return;
+       const fresh=await load(false,true);if(!fresh)return;
+       const result=fresh.memory.evidenceReport?.results?.find(x=>x.id===c.id);
+       if(result?.status==='error'){decisionStatus('Запись осталась в карантине. '+result.reason);return}
+       const destination=c.kind==='entity'?'Имена':c.kind==='anima'?'Anima':'Genesis';
+       decisionStatus(result?.status===decision&&!fresh.memory.evidenceQuarantine.some(x=>x.id===c.id)
+        ?approve?'✓ Подтверждено · '+destination:'✓ Отклонено вручную'
+        :'Проверь сохранённое решение в отчёте');
+       if(!fresh.memory.evidenceQuarantine.length)reviewing=false;
+      },{localRecaps:true,singleAudit:true,reportError:reason=>{feedback.textContent='Не удалось подтвердить сохранение. '+reason}})();
+     };
+     d.append(feedback,original,sources);
+     if(c.kind==='unclassified')note(d,'Для уточнения типа запусти восстановление кандидатов.');
+     else if(c.audit?.status==='quarantine')button(d,'Подтвердить',decide('approve')).dataset.memoryManual='true';
+     button(d,'Отклонить',decide('reject')).dataset.memoryManual='true';
+     if(c.kind!=='unclassified')button(d,'Вернуть для редактирования',action({type:'evidence-quarantine-restore',id:c.id})).dataset.memoryManual='true';
+    };
     mountMemoryPages(q,quarantined,(c,page)=>{const d=details(page,(c.audit?.status==='reject'?'Отклонено аудитором':'На ручной проверке')+' · '+c.text.slice(0,80),'record:'+c.id);note(d,c.text);note(d,'Вердикт: '+(c.audit?.reason??'—'));note(d,'Источник: #'+(c.message??'—')+' · '+c.quote);note(d,'Модуль: '+c.kind+' · '+c.scope+(c.slot?' · '+c.slot:''));if(c.hidden)note(d,'HIDDEN · '+(c.knows?.join(', ')||'NONE CONFIRMED'));for(const x of c.support??[])note(d,'Доп. источник #'+x.message+' · '+x.quote);
-     if(ready){if(c.kind==='unclassified'){note(d,'Аудитору не хватило подтверждения типа. Для повторной проверки доступно восстановление кандидатов.');button(d,'Отклонить',decide(c,'reject'));return}if(c.audit?.status==='quarantine')button(d,'Подтвердить',decide(c,'approve'));button(d,'Отклонить',decide(c,'reject'));button(d,'Вернуть для редактирования',action({type:'evidence-quarantine-restore',id:c.id}));}
+     if(c.nominaProof)note(d,'Имя в оригинале · '+c.nominaProof.ruQuote);
+     if(ready)decisions(d,c);
     })
    }
    const auditLog=details(auditorPanel,'Audit history · '+auditCount,'audit-history'),renderAudit=(x,page)=>note(page,x.status+' · '+x.reason);
@@ -803,6 +871,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    // Preserve visible progress, errors and cancellation; other manual shortcuts live in the drawer.
    if(dashboardActions){const manual=section(settings,'Ручное управление');for(const child of [...dashboardActions.children])if(!child.hasAttribute('data-memory-stop')&&!child.hasAttribute('data-memory-checkpoint')&&child.textContent!=='Обновить состояние'&&!(child===quickAuditButton&&needsAuditConsent()))manual.append(child);}
   }
+  syncManualButtons();
   if(localOnly||data.resizePending&&!jobState?.job)return;
   // A background mount never asks for consent or starts a paid request without explicit opt-in.
   if(background&&(!backgroundChronicleAllowed(data.chronicleSettings?.settings)||automation?.ask()||s.memoryPaused||s.mode!=='chronicle'))return;
