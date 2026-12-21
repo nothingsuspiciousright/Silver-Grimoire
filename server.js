@@ -633,9 +633,10 @@ const server=createServer(async(req,res)=>{
      try{
       const p=url.pathname.split('/'),id=p[3],valid=/^[a-f0-9]{32}$/.test(id||'');
       if(req.method==='GET'&&url.pathname==='/api/identity'){
-       const result=await identity.list({trash:url.searchParams.get('trash')==='1'});
-       if(url.searchParams.get('characterStats')==='1'){
-        const data=await narrative.list(),stats=new Map();
+       const withStats=url.searchParams.get('characterStats')==='1';
+       const [result,data]=await Promise.all([identity.list({trash:url.searchParams.get('trash')==='1'}),withStats?narrative.list():null]);
+       if(withStats){
+        const stats=new Map();result.assistantChatCount=data.stories.filter(s=>s.assistant).length;
         for(const story of data.stories){const id=story.identity?.character;if(!id)continue;const s=stats.get(id)??{chatCount:0,lastStoryUpdate:null};s.chatCount++;if(story.updatedAt&&(!s.lastStoryUpdate||story.updatedAt>s.lastStoryUpdate))s.lastStoryUpdate=story.updatedAt;stats.set(id,s)}
         for(const item of result.items)if(item.kind==='character')Object.assign(item,stats.get(item.id)??{chatCount:0,lastStoryUpdate:null});
         result.storyWarnings=data.warnings;

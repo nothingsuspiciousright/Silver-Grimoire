@@ -47,7 +47,7 @@ async function cropPortrait(file){
 function fileInput(root,label,accept,fn,multiple=false,track=null){const wrap=el('label','library-field',label),i=el('input');i.type='file';i.accept=accept;i.multiple=multiple;i.setAttribute('aria-label',label);i.onchange=async()=>{const files=Array.from(i.files||[]);i.value='';if(!files.length)return;i.disabled=true;try{const task=Promise.resolve().then(()=>fn(files));track?.(task);await task}finally{i.disabled=false}};wrap.append(i);root.append(wrap);return i}
 export function mountIdentity(parent,mode,options={}){
  const root=el('section','identity-view'),status=el('p','library-status','Загрузка…'),body=el('div','identity-body');root.append(status,body);parent.append(root);
- let assistant=null,token=0,catalog=[],initial=options.characterId??null,requestedAction=options.action??null,selecting=false,trash=false,selected=new Set(),inEditor=false,listScroll=0,catalogReady=false,returning=false,motion=null,savedCharacterNodes=null;
+ let assistant=null,assistantChatCount=null,token=0,catalog=[],initial=options.characterId??null,requestedAction=options.action??null,selecting=false,trash=false,selected=new Set(),inEditor=false,listScroll=0,catalogReady=false,returning=false,motion=null,savedCharacterNodes=null;
  const scroller=()=>root.closest('#panel-content');
  const alive=()=>root.isConnected&&(!root.closest('dialog')||root.closest('dialog').open);
  const canAnimate=()=>alive()&&document.body.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&typeof body.animate==='function';
@@ -96,7 +96,7 @@ export function mountIdentity(parent,mode,options={}){
   if(mode==='character'&&!direct)params.set('characterStats','1');if(trash)params.set('trash','1');
   const [result,record,profile]=await Promise.all([api('?'+params),direct&&direct!==ASSISTANT_SCOPE?api('/'+direct):Promise.resolve(null),mode==='character'?api('/assistant'):Promise.resolve(null)]);
   if(!alive()||t!==token)return;
-  assistant=profile;catalog=result.items;catalogReady=mode!=='character'||!direct;selected=new Set([...selected].filter(id=>catalog.some(x=>x.id===id)));
+  assistant=profile;assistantChatCount=result.assistantChatCount??null;catalog=result.items;catalogReady=mode!=='character'||!direct;selected=new Set([...selected].filter(id=>catalog.some(x=>x.id===id)));
   tell(result.warnings||result.storyWarnings?'Недоступные записи: '+(result.warnings||0)+' · истории: '+(result.storyWarnings||0)+' (счётчики могут быть неполными)':'');
   if(direct){initial=null;if(direct===ASSISTANT_SCOPE){assistantProfile();return}if(record?.kind==='character'){editor(record);return}}
   savedCharacterNodes=null;await revealCatalog(t,{back:back===true});
@@ -233,8 +233,8 @@ export function mountIdentity(parent,mode,options={}){
     }finally{tile.disabled=false}
    });
     const tile=characterTile('Assistant',avatar,openAssistant,!!currentStory()?.assistant);tile.classList.add('assistant-card');tile.dataset.characterId=ASSISTANT_SCOPE;
-    const shell=el('div','character-tile-shell'),count=el('small','character-chat-count','…');shell.append(tile,count);list.append(shell);
-    void characterStoriesPage(ASSISTANT_SCOPE,0,1).then(data=>{if(count.isConnected)count.textContent=data.total+' чатов'}).catch(()=>{if(count.isConnected)count.textContent='—'});
+    const shell=el('div','character-tile-shell'),count=el('small','character-chat-count',assistantChatCount===null?'…':assistantChatCount+' чатов');shell.append(tile,count);list.append(shell);
+    if(assistantChatCount===null)void characterStoriesPage(ASSISTANT_SCOPE,0,1).then(data=>{if(count.isConnected)count.textContent=data.total+' чатов'}).catch(()=>{if(count.isConnected)count.textContent='—'});
    }
    for(const item of characterItems()){
     const avatar=el('div','identity-avatar-wrap');if(item.portrait)avatar.append(image(item.portrait));else avatar.append(el('div','library-cover','✧'));
