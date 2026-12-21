@@ -18,13 +18,17 @@ test('changing the target replans without API generation and deleting a draft pa
  const requests=[];
  page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/chronicle'))requests.push(r.postDataJSON().op)});
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
+ const compress=page.locator('.chronicle-dashboard').getByRole('button',{name:/Сжать готовый том/});
+ await expect(compress).toBeVisible();
  await page.getByText('Расширенные настройки',{exact:true}).click();
  const target=page.getByLabel('Recaps per volume',{exact:true});
  await target.fill('3');await target.blur();
  await expect(page.getByText(/2\/3 ready/)).toBeVisible();
+ await expect(compress).toHaveCount(0);
  expect(requests).toEqual(['resize-draft']);
  await target.fill('1');await target.blur();
  await expect(page.getByText(/Draft ready · #1–1/)).toBeVisible();
+ await expect(compress).toBeVisible();
  expect(requests).toEqual(['resize-draft','resize-draft']);
  const d=page.locator('.memory-draft-panel');
  if(!await d.evaluate(e=>e.open))await d.locator(':scope > summary').click();
