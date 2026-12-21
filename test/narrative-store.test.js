@@ -197,3 +197,16 @@ test('tail deletion preserves the selected swipe and allows local navigation and
  await act({op:'append',role:'user',text:'keep'});const mid=v.revision;
  await act({op:'delete',message:first});assert.equal((await story.delta(id,mid,v.revision)).reload,true);
 });
+
+test('list metadata stays detached and follows new revisions and removed directories',async t=>{
+ const {story,data,lib}=await setup(t);
+ let v=await story.create({title:'Original',text:'One'});
+ const first=await story.list();
+ first.stories[0].title='Client mutation';
+ assert.equal((await story.list()).stories[0].title,'Original');
+ v=await story.mutate(v.id,{revision:v.revision,op:'append',text:'Two'});
+ assert.equal((await story.list()).stories[0].messages,2);
+ assert.deepEqual(await story.list(),await createNarrative(data,lib).list());
+ await rm(join(data,'stories',v.id),{recursive:true});
+ assert.equal((await story.list()).stories.length,0);
+});
