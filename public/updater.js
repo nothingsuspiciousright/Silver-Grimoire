@@ -20,7 +20,7 @@ export function mountUpdater(host){
  api('status').then(v=>{version.textContent='Версия '+v.version+(v.supervised?'':' · требуется запуск через npm start / новый BAT');}).catch(e=>{version.textContent=e.message});
  check.onclick=async()=>{
   if(busy)return;busy=true;info=null;apply.disabled=check.disabled=true;status.textContent='Проверяю текущую ветку…';
-  const loader=beginLoading('✧ Starlight Updater',{detail:'Checking Git upstream…'});
+  const loader=beginLoading('✧ Starlight Updater',{sky:'updater',detail:'Checking Git upstream…'});
   try{
    const v=await api('check',{});info=v;
    version.textContent='Версия '+v.version+' · '+v.branch+' · '+v.head.slice(0,7);
@@ -33,7 +33,7 @@ export function mountUpdater(host){
   if(busy||!info?.available||info.blocked||!info.supervised)return;
   if(!confirm('Обновить '+info.branch+' до '+info.target.slice(0,7)+' и перезапустить сервер? Сохрани открытые редакторы и черновики, заверши генерацию и закрой другие экземпляры Starlight. Текущая история может закрыться после обновления страницы.'))return;
   busy=true;check.disabled=apply.disabled=true;status.textContent='Загружаю обновление и проверяю зависимости…';
-  const loader=beginLoading('✧ Starlight Updater',{detail:'Проверка новой версии · установка зависимостей при необходимости…'});
+  const loader=beginLoading('✧ Starlight Updater',{sky:'updater',detail:'Проверка новой версии · установка зависимостей при необходимости…'});
   let navigating=false;
   try{
    const v=await api('apply',{consent:true,expected:info.head,target:info.target});

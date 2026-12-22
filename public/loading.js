@@ -4,8 +4,9 @@ const dialog=()=>document.getElementById('starlight-loading');
 function paint(){
  const d=dialog();if(!d)return;
  const job=[...jobs.values()].at(-1);
- if(!job){clearTimeout(timer);timer=0;shown=false;if(d.open)d.close();return}
+ if(!job){clearTimeout(timer);timer=0;shown=false;delete d.dataset.sky;if(d.open)d.close();return}
  if(!shown)return;
+ if(job.sky==='updater')d.dataset.sky='updater';else delete d.dataset.sky;
  d.querySelector('#loading-title').textContent=job.title;
  d.querySelector('#loading-detail').textContent=job.detail??'';
  const p=d.querySelector('#loading-progress');

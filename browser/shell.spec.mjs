@@ -350,3 +350,29 @@ test('successful updater does not reveal the old menu while the new document is 
  try{await reloadStarted;await page.waitForTimeout(200);expect(closed).toBe(0)}finally{releaseReload()}
  await page.waitForLoadState('domcontentloaded');await expect(page.locator('#panel')).toBeHidden();await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('starlight-updater-handoff-v1'))).toBeNull();
 });
+
+
+test('updater alone uses a quiet fixed silver sky and respects motion settings',async({page})=>{
+ let release;const held=new Promise(resolve=>{release=resolve});
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'fixture',instance:'old',supervised:true,updating:false}}));
+ await page.route('**/api/update/check',async r=>{await held;return r.fulfill({json:{version:'fixture',branch:'fixture',head:'a'.repeat(40),target:'b'.repeat(40),behind:1,available:true,supervised:true}})});
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const loader=page.locator('#starlight-loading'),star=loader.locator('.loading-star').first();
+ await page.getByRole('button',{name:'Проверить обновления',exact:true}).click();
+ try{
+  await expect(loader).toBeVisible();await expect(loader).toHaveAttribute('data-sky','updater');
+  await expect(star).toHaveCSS('animation-name','starlight-updater-twinkle');
+  await expect(star).toHaveCSS('transform','none');
+  expect(await star.evaluate(n=>getComputedStyle(n,'::before').display)).toBe('none');
+  await page.emulateMedia({reducedMotion:'reduce'});await expect(star).toHaveCSS('animation-name','none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const prior=await page.evaluate(()=>{const value=document.body.dataset.motion;document.body.dataset.motion='off';return value??null});
+  await expect(star).toHaveCSS('animation-name','none');
+  await page.evaluate(v=>{if(v===null)delete document.body.dataset.motion;else document.body.dataset.motion=v},prior);
+ }finally{release()}
+ await expect(loader).toBeHidden();await expect(loader).not.toHaveAttribute('data-sky','updater');
+ await page.evaluate(async()=>{const {beginLoading}=await import('/loading.js');window.testNormalLoader=beginLoading('Other operation')});
+ try{await expect(loader).toBeVisible();await expect(loader).not.toHaveAttribute('data-sky','updater');await expect(star).toHaveCSS('animation-name','silver-fall')}
+ finally{await page.evaluate(()=>window.testNormalLoader.end())}
+ await expect(loader).toBeHidden();
+});
