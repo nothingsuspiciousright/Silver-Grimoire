@@ -1,24 +1,26 @@
-/* A quiet, fixed silver sky for the updater only. No extra DOM, timers,
-   moving particles, animated filters or background work on other screens. */
-#starlight-loading[data-sky="updater"] .loading-star{
+/* A second, quiet silver sky for the updater only. The original falling
+   stars are unchanged. Twelve fixed lights plus two static CSS fields;
+   no timers, animated filters or background work on other screens. */
+#starlight-loading .updater-star{display:none}
+#starlight-loading[data-sky="updater"] .updater-star{
+ display:block;position:absolute;top:var(--y);left:var(--x);border-radius:50%;
  width:var(--updater-point,2px);height:var(--updater-point,2px);
  background:#e8e6e2;box-shadow:0 0 5px #f4f2ed65;transform:none;
  animation:starlight-updater-twinkle var(--duration) ease-in-out infinite;
  animation-delay:var(--delay);
 }
-#starlight-loading[data-sky="updater"] .loading-star::before{display:none}
-#starlight-loading[data-sky="updater"] .star-0{--x:8%;--y:12%;--duration:6.8s;--delay:-2.2s;--updater-point:1px}
-#starlight-loading[data-sky="updater"] .star-1{--x:25%;--y:23%;--duration:8.4s;--delay:-5.4s}
-#starlight-loading[data-sky="updater"] .star-2{--x:82%;--y:19%;--duration:7.3s;--delay:-1.5s}
-#starlight-loading[data-sky="updater"] .star-3{--x:14%;--y:65%;--duration:9.2s;--delay:-6.7s}
-#starlight-loading[data-sky="updater"] .star-4{--x:68%;--y:9%;--duration:6.5s;--delay:-3.8s;--updater-point:1px}
-#starlight-loading[data-sky="updater"] .star-5{--x:36%;--y:83%;--duration:8.6s;--delay:-7.1s}
-#starlight-loading[data-sky="updater"] .star-6{--x:86%;--y:69%;--duration:7.6s;--delay:-4.4s}
-#starlight-loading[data-sky="updater"] .star-7{--x:6%;--y:89%;--duration:9.5s;--delay:-2.5s;--updater-point:1px}
-#starlight-loading[data-sky="updater"] .star-8{--x:46%;--y:15%;--duration:6.9s;--delay:-5.7s;--updater-point:1px}
-#starlight-loading[data-sky="updater"] .star-9{--x:94%;--y:42%;--duration:8.1s;--delay:-1.9s}
-#starlight-loading[data-sky="updater"] .star-10{--x:67%;--y:91%;--duration:7.4s;--delay:-6.2s;--updater-point:1px}
-#starlight-loading[data-sky="updater"] .star-11{--x:77%;--y:54%;--duration:9s;--delay:-3s}
+#starlight-loading[data-sky="updater"] .updater-point-0{--x:8%;--y:12%;--duration:6.8s;--delay:-2.2s;--updater-point:1px}
+#starlight-loading[data-sky="updater"] .updater-point-1{--x:25%;--y:23%;--duration:8.4s;--delay:-5.4s}
+#starlight-loading[data-sky="updater"] .updater-point-2{--x:82%;--y:19%;--duration:7.3s;--delay:-1.5s}
+#starlight-loading[data-sky="updater"] .updater-point-3{--x:14%;--y:65%;--duration:9.2s;--delay:-6.7s}
+#starlight-loading[data-sky="updater"] .updater-point-4{--x:68%;--y:9%;--duration:6.5s;--delay:-3.8s;--updater-point:1px}
+#starlight-loading[data-sky="updater"] .updater-point-5{--x:36%;--y:83%;--duration:8.6s;--delay:-7.1s}
+#starlight-loading[data-sky="updater"] .updater-point-6{--x:86%;--y:69%;--duration:7.6s;--delay:-4.4s}
+#starlight-loading[data-sky="updater"] .updater-point-7{--x:6%;--y:89%;--duration:9.5s;--delay:-2.5s;--updater-point:1px}
+#starlight-loading[data-sky="updater"] .updater-point-8{--x:46%;--y:15%;--duration:6.9s;--delay:-5.7s;--updater-point:1px}
+#starlight-loading[data-sky="updater"] .updater-point-9{--x:94%;--y:42%;--duration:8.1s;--delay:-1.9s}
+#starlight-loading[data-sky="updater"] .updater-point-10{--x:67%;--y:91%;--duration:7.4s;--delay:-6.2s;--updater-point:1px}
+#starlight-loading[data-sky="updater"] .updater-point-11{--x:77%;--y:54%;--duration:9s;--delay:-3s}
 #starlight-loading[data-sky="updater"] .loading-sky::before,
 #starlight-loading[data-sky="updater"] .loading-sky::after{
  content:"";position:absolute;inset:0;pointer-events:none;
@@ -62,10 +64,13 @@
  50%{opacity:.36}
 }
 @media(prefers-reduced-motion:reduce){
- #starlight-loading[data-sky="updater"] .loading-star,
+ #starlight-loading[data-sky="updater"] .updater-star,
  #starlight-loading[data-sky="updater"] .loading-sky::before,
  #starlight-loading[data-sky="updater"] .loading-sky::after{animation:none;opacity:.29}
 }
-body[data-motion="off"] #starlight-loading[data-sky="updater"] .loading-star,
+body[data-motion="off"] #starlight-loading[data-sky="updater"] .updater-star,
 body[data-motion="off"] #starlight-loading[data-sky="updater"] .loading-sky::before,
 body[data-motion="off"] #starlight-loading[data-sky="updater"] .loading-sky::after{animation:none;opacity:.29}
+/* Honor the app motion preference for the restored falling layer too. */
+body[data-motion="off"] #starlight-loading[data-sky="updater"] .loading-star{animation:none;opacity:.22;transform:none}
+body[data-motion="off"] #starlight-loading[data-sky="updater"] .loading-star::before{display:none}
