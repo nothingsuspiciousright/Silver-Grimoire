@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints,echoResonanceScores,projectEchoPrivacy,diaryContaining,echoWritingArchive,recallEchoWriting} from '../lib/echoes.js';
+import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints,echoResonanceScores,projectEchoPrivacy,diaryContaining,echoWritingArchive,recallEchoWriting,verifiedEchoLanguage} from '../lib/echoes.js';
 import {verifyEvidenceBundle,evidenceRowMap} from '../lib/evidence-sources.js';
 const marker=(q,extra={})=>'ECHO '+JSON.stringify({source:'self',quote:q,speaker:'Ada',addressee:'Bea',context:'Winter farewell',significance:'A defining promise',scope:'current',hidden:false,knows:[],...extra});
 const row=(mes,id='a',is_user=false)=>({mes,is_user,_memoryRef:{id,hash:'h'+id}});
@@ -149,4 +149,25 @@ test('other explicit writings keep their exact multiline original without inheri
  assert.equal(recallEchoWriting([{...base,echoDocument:{...document,body:'Forged'}}],map,'Ada rereads her letter.',{budget:1000,measure:s=>s.length}).content,'');
  assert.equal(recallEchoWriting([f],map,'Bea rereads her letter.',{budget:1000,measure:s=>s.length}).content,'');
  assert.equal(recallEchoWriting([f],map,'Ada rereads her letter.',{budget:10,measure:s=>s.length}).content,'');
+});
+
+
+test('a writing language is optional, source-attributed and distinct from the displayed exact text',()=>{
+ const quote='Там⠀где тепло, даже тишина становится светлее.';
+ const original='Ада достала блокнот.\n[DIARY]\n{diary|2 марта|'+quote+'|Дом|А.}\nАда закрыла блокнот.';
+ const create=(recap,before=original)=>row('<ru>'+before+'</ru><en>'+recap+'</en>','language');
+ const fact=r=>({id:'f',kind:'genesis',category:'quote',scope:'current',quote,text:'Ада → private diary: reflection',source:r._memoryRef,hidden:true,knows:['Ада'],permissionProof:[{name:'Ада',message:1,quote:'Ада закрыла блокнот.',source:r._memoryRef}]});
+ const r=create('In⠀Japanese,⠀she⠀wrote⠀a⠀short⠀entry⠀about⠀the⠀evening.');
+ const f=fact(r),d=echoWritingArchive(f,r);
+ assert.equal(d.inWorldLanguage,'Japanese');assert.equal(d.body,quote);assert.equal(d.languageEvidence.basis,'recap');assert.equal(d.languageEvidence.quote,'In⠀Japanese,⠀she⠀wrote⠀a⠀short⠀entry');
+ const archived={...f,echoDocument:d},map=evidenceRowMap([r]);
+ assert.match(verifiedEchoLanguage(archived,map),/Japanese \(declared in recap; not independently verified\)/);
+ const plan=recallEchoWriting([archived],map,'Ада перечитала дневник.',{budget:1000,measure:s=>s.length});assert.equal(JSON.parse(plan.content.split('\n')[2]).inWorldLanguage,'Japanese');
+ for(const recap of ['She wrote a private diary.','She used vertical ideographs in the diary.','She spoke in Japanese. She wrote a diary.','She wrote a short entry about Japanese maple.']){
+  const no=create(recap),doc=echoWritingArchive(fact(no),no);assert(!Object.hasOwn(doc,'inWorldLanguage'));assert(!Object.hasOwn(doc,'languageEvidence'));
+ }
+ const exact=create('Ada wrote a diary.',original.replace('Ада достала блокнот.','Ада достала блокнот. Она написала запись на японском языке.'));
+ assert.equal(echoWritingArchive(fact(exact),exact).languageEvidence.basis,'original');
+ const conflict=create('In French, she wrote a short entry.',exact.mes.match(/<ru>([\s\S]*)<\/ru>/)[1]);assert(!Object.hasOwn(echoWritingArchive(fact(conflict),conflict),'inWorldLanguage'));
+ const languageTampered={...archived,echoDocument:{...d,inWorldLanguage:'French'}};assert.equal(verifiedEchoLanguage(languageTampered,map),'');
 });

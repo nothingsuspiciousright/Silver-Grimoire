@@ -193,3 +193,19 @@ test('ECHO keeps the whole reviewed writing separately, backfills old archives, 
  const repeated=await memoryAction(backfilled,action,refs,read);assert.equal(repeated.evidenceReport.results.length,0);
  const altered=[{...source,_memoryRef:{...source._memoryRef,hash:'changed'}},rows[1]];assert(!projectMemory(backfilled,altered,'','Ада перечитала дневник.').blocks.some(b=>b.source==='memory:echo-writing'));
 });
+
+
+test('language metadata for an already archived ECHO is backfilled locally with no invented default',async()=>{
+ const quote='Однажды⠀этот свет поможет мне вспомнить дорогу домой.';
+ const source=row('<ru>Ада достала блокнот.\n[DIARY]\n{diary|2 марта|'+quote+'|Дом|А.}\nАда закрыла блокнот.</ru><en>In⠀Japanese,⠀she⠀wrote⠀a⠀short⠀entry.</en>');
+ const rows=[source,row('Next',2)],refs=rows.map(r=>r._memoryRef),read=async ref=>rows[refs.indexOf(ref)];
+ const action={type:'evidence-recover-echoes',messages:[1]};
+ const pending=await memoryAction(state(),action,refs,read),c=pending.candidates[0];
+ const approved=await memoryAction(pending,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'restricted',reason:'The writer is confirmed.',confirmedKnows:['Ада'],permissionProof:[{name:'Ада',message:1,quote:'Ада закрыла блокнот.'}]}]},refs,read);
+ const f=approved.facts[0];assert.equal(f.echoDocument.inWorldLanguage,'Japanese');assert.equal(f.echoDocument.languageEvidence.basis,'recap');
+ const {inWorldLanguage,languageEvidence,...prior}=f.echoDocument;
+ const old={...approved,facts:[{...f,echoDocument:prior}]};
+ const report=await inspectRecaps(old,rows,rows.length);assert.equal(report.documentsMissing,1);
+ const after=await memoryAction(old,action,refs,read);assert.equal(after.candidates.length,0);assert.equal(after.facts[0].id,f.id);assert.deepEqual(after.facts[0].echoDocument,f.echoDocument);
+ const normal=projectMemory(after,rows,'','Ада пошла домой.');assert(normal.blocks.some(b=>b.content.includes('IN-WORLD WRITING LANGUAGE: Japanese (declared in recap; not independently verified)')));assert(!normal.blocks.some(b=>b.source==='memory:echo-writing'));
+});
