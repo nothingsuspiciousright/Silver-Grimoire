@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints,echoResonanceScores,projectEchoPrivacy,diaryContaining} from '../lib/echoes.js';
+import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints,echoResonanceScores,projectEchoPrivacy,diaryContaining,echoWritingArchive,recallEchoWriting} from '../lib/echoes.js';
 import {verifyEvidenceBundle,evidenceRowMap} from '../lib/evidence-sources.js';
 const marker=(q,extra={})=>'ECHO '+JSON.stringify({source:'self',quote:q,speaker:'Ada',addressee:'Bea',context:'Winter farewell',significance:'A defining promise',scope:'current',hidden:false,knows:[],...extra});
 const row=(mes,id='a',is_user=false)=>({mes,is_user,_memoryRef:{id,hash:'h'+id}});
@@ -131,4 +131,22 @@ test('A public diary marker is narrowed, never repeated as a second fallback; pr
  const projected=projectEchoPrivacy(r,r.mes);assert.match(projected,/"hidden":true,"knows":\[\]/);assert.match(r.mes,/"hidden":false/);
  const privateRow=diaryRow(marker(diaryQuote,{speaker:'Ада',addressee:'unknown',hidden:true,knows:['Ада']}));
  assert.deepEqual(collectEchoCandidates([{message:1,row:privateRow}])[0].knows,['Ада']);
+});
+
+
+test('other explicit writings keep their exact multiline original without inheriting public or uncertain readers',()=>{
+ const quote='The lantern will always remember.';
+ const body='Dear friend,\n\n'+quote+'\n\nAda';
+ const r=row('<ru>Ada wrote the letter. <letter>'+body+'</letter> Ada sealed it.</ru><en>A private note.</en>','letter');
+ const base={id:'f',kind:'genesis',category:'quote',scope:'current',quote,text:'Ada → private letter: remembrance',source:r._memoryRef,hidden:true,knows:['Ada'],permissionProof:[{name:'Ada',message:1,quote:'Ada wrote the letter.',source:r._memoryRef}]};
+ const document=echoWritingArchive(base,r);
+ assert.deepEqual(document,{kind:'letter',body,author:'Ada'});
+ const f={...base,echoDocument:document},map=evidenceRowMap([r]);
+ const plan=recallEchoWriting([f],map,'Ada rereads her letter.',{budget:1000,measure:s=>s.length});
+ assert.equal(plan.diagnostics.recalled,1);assert.match(plan.content,/HIDDEN · KNOWS: Ada/);
+ const publicDocument=echoWritingArchive({...base,hidden:false,knows:[],permissionProof:[]},r);
+ assert.equal(publicDocument.author,null);assert.equal(publicDocument.body,body);
+ assert.equal(recallEchoWriting([{...base,echoDocument:{...document,body:'Forged'}}],map,'Ada rereads her letter.',{budget:1000,measure:s=>s.length}).content,'');
+ assert.equal(recallEchoWriting([f],map,'Bea rereads her letter.',{budget:1000,measure:s=>s.length}).content,'');
+ assert.equal(recallEchoWriting([f],map,'Ada rereads her letter.',{budget:10,measure:s=>s.length}).content,'');
 });

@@ -10,7 +10,7 @@ import {inspectRecaps} from '../lib/recap-diagnostics.js';
 import {readPsycheAnnotations} from '../lib/psyche-recap.js';
 import {recapEnvelope} from '../lib/recap-envelope.js';
 import {compile,defaultPreset} from '../lib/spectrum-core.js';
-import {emptyMemory,memoryAction} from '../lib/memory-core.js';
+import {emptyMemory,memoryAction,projectMemory} from '../lib/memory-core.js';
 import {orbitTokenLayers} from '../public/context-meter-core.js';
 import {auditFingerprint} from '../lib/astral-auditor.js';
 const line='Время⠀пришло.';
@@ -162,4 +162,34 @@ test('Unmarked private diary is recoverable through the existing local scan with
   const approved=await memoryAction(pending,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'restricted',reason:'Original shows author writing her diary',confirmedKnows:['Ада'],permissionProof:[{name:'Ада',message:1,quote:'Ада достала дневник.'}]}]},refs,read);
   assert.equal(approved.facts.length,1);assert.equal(approved.facts[0].quote,quote);assert.deepEqual(approved.facts[0].knows,['Ада']);assert.equal(approved.facts[0].hidden,true);
  }
+});
+
+
+test('ECHO keeps the whole reviewed writing separately, backfills old archives, and only recalls it within budget on a specific cue',async()=>{
+ const quote='Среди⠀морозных окон этот маленький свет оказался надеждой.';
+ const opening='Первый абзац: '+('Над домом вечерняя тишина. '.repeat(35)).trimEnd();
+ const full=opening+'\n\n'+quote;
+ const source=row('<ru>Ада достала дневник.\n[DIARY]\n{diary|2 марта|'+full+'|Дом|А.}\nАда закрыла дневник.</ru><en>Ada wrote privately.</en>');
+ const rows=[source,row('Next',2)],refs=rows.map(r=>r._memoryRef),read=async ref=>rows[refs.indexOf(ref)];
+ const action={type:'evidence-recover-echoes',messages:[1]};
+ const pending=await memoryAction(state(),action,refs,read),c=pending.candidates[0];
+ assert.equal(c.quote,quote);assert.equal(c.echoDocument,undefined);
+ const approved=await memoryAction(pending,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'restricted',reason:'She privately wrote the diary.',confirmedKnows:['Ада'],permissionProof:[{name:'Ада',message:1,quote:'Ада достала дневник.'}]}]},refs,read);
+ const f=approved.facts[0];assert.equal(f.quote,quote);assert.deepEqual(f.echoDocument,{kind:'diary',body:full,date:'2 марта',place:'Дом',signature:'А.',author:'Ада'});
+ assert.equal((await inspectRecaps(approved,rows,rows.length)).documentsMissing,0);
+ const normal=projectMemory(approved,rows,'','Ада пошла домой.');
+ assert.equal(normal.blocks.some(b=>b.source==='memory:echo-writing'),false);
+ assert.match(normal.blocks.map(b=>b.content).join('\n'),/маленький свет оказался надеждой/);
+ assert(!normal.blocks.some(b=>b.content.includes(opening)));
+ const recalled=projectMemory(approved,rows,'','Ада перечитала свой дневник.');
+ const block=recalled.blocks.find(b=>b.source==='memory:echo-writing');assert(block);assert.match(block.content,/HIDDEN · KNOWS: Ада/);
+ const data=JSON.parse(block.content.split('\n')[2]);assert.equal(data.body,full);assert.equal(data.signature,'А.');assert(recalled.tokens<=approved.budget);
+ assert(!projectMemory(approved,rows,'','Борис перечитал дневник.').blocks.some(b=>b.source==='memory:echo-writing'));
+ assert(!projectMemory({...approved,budget:1000},rows,'','Ада перечитала дневник.').blocks.some(b=>b.source==='memory:echo-writing'));
+ const {echoDocument,...old}=f,legacy={...approved,facts:[old]};
+ const report=await inspectRecaps(legacy,rows,rows.length);assert.equal(report.documentsMissing,1);assert.equal(report.missing,0);assert.deepEqual(report.messages,[1]);
+ const backfilled=await memoryAction(legacy,action,refs,read);assert.equal(backfilled.candidates.length,0);assert.equal(backfilled.facts.length,1);assert.equal(backfilled.facts[0].id,f.id);assert.deepEqual(backfilled.facts[0].echoDocument,echoDocument);
+ assert.equal(backfilled.evidenceReport.results[0].status,'document-archived');
+ const repeated=await memoryAction(backfilled,action,refs,read);assert.equal(repeated.evidenceReport.results.length,0);
+ const altered=[{...source,_memoryRef:{...source._memoryRef,hash:'changed'}},rows[1]];assert(!projectMemory(backfilled,altered,'','Ада перечитала дневник.').blocks.some(b=>b.source==='memory:echo-writing'));
 });
