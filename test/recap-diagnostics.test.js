@@ -147,3 +147,19 @@ test('Recovery is bounded and respects existing facts, quarantine, manual refusa
  await assert.rejects(memoryAction({...reviewed,memoryPaused:true},a,refs,read));
  await assert.rejects(memoryAction(reviewed,{...a,messages:[...scan.messages,54]},refs,read));
 });
+
+test('Unmarked private diary is recoverable through the existing local scan without duplicate candidates or public knowledge',async()=>{
+ const quote='Среди⠀морозных окон этот маленький свет оказался надеждой.';
+ const source=row('<ru>Ада достала дневник.\n[DIARY]\n{diary|2 марта|'+quote+'|Дом|А.}\nАда закрыла дневник.</ru><en>Ada wrote privately.</en>');
+ const rows=[source,row('Next',2)],refs=rows.map(r=>r._memoryRef),read=async ref=>rows[refs.indexOf(ref)];
+ const scan=await inspectRecaps(state(),rows,rows.length);assert.equal(scan.missing,1);assert.deepEqual(scan.messages,[1]);assert.doesNotMatch(JSON.stringify(scan),/надеждой/);
+ const recovery={type:'evidence-recover-echoes',messages:scan.messages};
+ const batch={type:'evidence-batch',origin:'model',kind:'genesis',from:1,to:1,items:[]};
+ for(const action of [recovery,batch,{...batch,items:[{kind:'genesis',category:'quote',scope:'current',message:1,quote:quote.replaceAll('⠀',' '),text:'Ada wrote a reflection.',hidden:false,knows:[]}]}]){
+  const pending=await memoryAction(state(),action,refs,read);assert.equal(pending.facts.length,0);assert.equal(pending.candidates.length,1);
+  const c=pending.candidates[0];assert.equal(c.quote,quote);assert.equal(c.hidden,true);assert.deepEqual(c.knows,['Ада']);
+  assert.equal((await inspectRecaps(pending,rows,rows.length)).missing,0);assert.equal((await memoryAction(pending,recovery,refs,read)).candidates.length,1);
+  const approved=await memoryAction(pending,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'restricted',reason:'Original shows author writing her diary',confirmedKnows:['Ада'],permissionProof:[{name:'Ада',message:1,quote:'Ада достала дневник.'}]}]},refs,read);
+  assert.equal(approved.facts.length,1);assert.equal(approved.facts[0].quote,quote);assert.deepEqual(approved.facts[0].knows,['Ада']);assert.equal(approved.facts[0].hidden,true);
+ }
+});

@@ -45,3 +45,11 @@ test('combined Chronicle recap input carries bounded original dialogue separatel
  assert.equal(record.sourceKind,'recap');
  assert(raw.includes('\u2800'));
 });
+
+test('Chronicle recap-only source retains literal unquoted written diary hints without replacing the recap',async()=>{
+ const quote='Свет⠀за окном напомнил мне тепло прежних дней.';
+ const raw='<ru>Ада раскрыла блокнот.\n[DIARY]\n{diary|Tomorrow|'+quote+'|Home|А.}\nАда закрыла блокнот.</ru><en>Ada wrote a private diary.</en>';
+ const n={...narrative,async *contextRows(){yield {mes:raw,_memoryRef:ref};yield {mes:'PROTECTED SECRET',_memoryRef:{id:'b',hash:'j'}}}};
+ const x=await buildAuxiliaryInput(n,{...body,kind:'chronicle',includeEvidence:true});
+ const [source]=JSON.parse(x.messages[1].content);assert.equal(source.text,'Ada wrote a private diary.');assert.deepEqual(source.originalDialogueHints,[quote.replaceAll('⠀',' ')]);
+});

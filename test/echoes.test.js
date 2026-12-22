@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints,echoResonanceScores} from '../lib/echoes.js';
+import {collectEchoCandidates,validEchoSource,echoText,echoCatalog,ECHO_RECAP_RULES,originalDialogueHints,echoResonanceScores,projectEchoPrivacy,diaryContaining} from '../lib/echoes.js';
 import {verifyEvidenceBundle,evidenceRowMap} from '../lib/evidence-sources.js';
 const marker=(q,extra={})=>'ECHO '+JSON.stringify({source:'self',quote:q,speaker:'Ada',addressee:'Bea',context:'Winter farewell',significance:'A defining promise',scope:'current',hidden:false,knows:[],...extra});
 const row=(mes,id='a',is_user=false)=>({mes,is_user,_memoryRef:{id,hash:'h'+id}});
@@ -105,4 +105,30 @@ test('Echoes Resonance enters the ordinary measured history hand, not a second q
  assert(p.tokens<=state.budget);assert.equal(p.tokens,p.blocks.reduce((n,b)=>n+measure(b.content),0));
  const unrelated=run(['Ada eats breakfast.']);assert.equal(unrelated.evidence.echoResonance.matched,0);
  assert.equal(JSON.stringify(state),before);
+});
+
+// Synthetic fixture, not a user's story. The diary uses a five-field block
+// and the closing paragraph is not enclosed in quotation marks.
+const diaryQuote='Даже⠀в⠀пустой комнате тишина иногда звучит как обещание.';
+const diaryRow=(mark='',before='Ада раскрыла блокнот.',after='Ада закрыла тетрадь.',sig='А.')=>row('<ru>'+before+'\n[DIARY]\n{diary|2 марта|Я запомню этот день.\n\n'+diaryQuote+'|Дом|'+sig+'}\n'+after+'</ru><en>She wrote a reflection.\n'+mark+'</en>');
+test('Unmarked structured diary survives recap-only extraction and is proposed privately with literal spelling',()=>{
+ const r=diaryRow(),[c]=collectEchoCandidates([{message:1,row:r}]);
+ assert.equal(c.quote,diaryQuote);assert.equal(c.hidden,true);assert.deepEqual(c.knows,['Ада']);assert.match(c.text,/Ада/);
+ assert.equal(originalDialogueHints(r)[0],diaryQuote);
+ assert.equal(validEchoSource(c,r),true);assert.equal(validEchoSource({...c,hidden:false,knows:[]},r),false);
+ assert.equal(diaryContaining(r,'2 марта'),null);
+ assert.equal(diaryContaining(r,'Дом'),null);
+ assert.equal(validEchoSource({...c,quote:'2 марта'},r),false);
+ assert.equal(validEchoSource({...c,quote:diaryQuote+'|Дом|А.'},r),false);
+ assert.deepEqual(originalDialogueHints(row('<ru>He wrote a letter. <letter>May⠀the wind remember.</letter></ru><en>A letter.</en>')),['May⠀the wind remember.']);
+ assert.equal(collectEchoCandidates([{message:1,row:diaryRow('', 'Ада и Анна раскрыли тетрадь.', 'Ада и Анна закрыли тетрадь.')}]).length,0);
+ assert.equal(collectEchoCandidates([{message:1,row:diaryRow('', '[FLASHBACK] Ада раскрыла блокнот.')}]).length,0);
+ assert.equal(collectEchoCandidates([{message:1,row:{...r,worldPulseSwipeMismatch:true}}]).length,0);
+});
+test('A public diary marker is narrowed, never repeated as a second fallback; projection strips its public grant',()=>{
+ const r=diaryRow(marker(diaryQuote,{speaker:'Ада',addressee:'Борис'}));
+ const c=collectEchoCandidates([{message:1,row:r}]);assert.equal(c.length,1);assert.equal(c[0].hidden,true);assert.deepEqual(c[0].knows,['Ада']);
+ const projected=projectEchoPrivacy(r,r.mes);assert.match(projected,/"hidden":true,"knows":\[\]/);assert.match(r.mes,/"hidden":false/);
+ const privateRow=diaryRow(marker(diaryQuote,{speaker:'Ада',addressee:'unknown',hidden:true,knows:['Ада']}));
+ assert.deepEqual(collectEchoCandidates([{message:1,row:privateRow}])[0].knows,['Ада']);
 });
