@@ -231,17 +231,42 @@ function guillemetSpeech(s,start,close){
  if(attribution&&cue.test(attribution[1]))return true;
  return (start===0||/^\s*$/u.test(s.slice(0,start)))&&/^[\t \u00a0]*(?:[.!?…]+(?:\s|$)|$)/u.test(after);
 }
+// Straight quotes have no distinct opening/closing glyph. Inside a speech
+// span, a quote at a word's opening boundary can introduce a nested quotation.
+// Keep the inner pair with its outer speech; never search across a line.
+function nestedStraightEnd(s,firstClose){
+ const opens=i=>/[\s\u2800([{«“„:—–]/u.test(s[i-1]??'')&&/[\p{L}\p{N}«“„(…—–]/u.test(s[i+1]??'');
+ if(!opens(firstClose))return {close:firstClose+1};
+ let depth=2,i=firstClose+1;
+ for(;i<s.length&&s[i]!=='\n'&&s[i]!=='\r';i++){
+  if(s[i]!=='"')continue;
+  if(opens(i))depth++;
+  else if(--depth===0)return {close:i+1};
+ }
+ // Ambiguous/malformed input: retain the ordinary pair rather than consume
+ // unrelated prose or a different line looking for another delimiter.
+ return {close:firstClose+1,exhaustedUntil:i};
+}
 export function speechParts(s){
- const out=[];let end=0;
+ const out=[];let end=0,exhaustedUntil=0;
  // A complete Markdown span owns its contents: quotation marks inside an
  // italic thought must never split the span into separate dialogue blocks.
  // A quotation beginning outside a span still owns its inline formatting.
  const re=/(\x60[^\x60\n]*\x60|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~)|«[^»\n]+»|“[^”\n]+”|„[^“\n]+“|"[^"\n]+"/g;
- for(const hit of s.matchAll(re)){
+ let hit;
+ while((hit=re.exec(s))){
   if(hit.index<end||hit[1]!==undefined)continue;
-  if(hit[0].startsWith('«')&&!guillemetSpeech(s,hit.index,hit.index+hit[0].length))continue;
+  let close=hit.index+hit[0].length;
+  if(hit[0].startsWith('«')&&!guillemetSpeech(s,hit.index,close))continue;
+  if(hit[0].startsWith('"')&&close>exhaustedUntil){
+   const nested=nestedStraightEnd(s,close-1);close=nested.close;
+   if(nested.exhaustedUntil!==undefined)exhaustedUntil=nested.exhaustedUntil;
+  }
   if(hit.index>end)out.push({kind:'text',text:s.slice(end,hit.index)});
-  const close=hit.index+hit[0].length,suffix=/^[\t \u00a0]*[,.!?;:…]+/u.exec(s.slice(close))?.[0]??'';out.push({kind:'speech',text:hit[0]+suffix});end=close+suffix.length;
+  const suffix=/^[\t \u00a0]*[,.!?;:…]+/u.exec(s.slice(close))?.[0]??'';
+  end=close+suffix.length;
+  out.push({kind:'speech',text:s.slice(hit.index,end)});
+  re.lastIndex=end;
  }
  if(end<s.length)out.push({kind:'text',text:s.slice(end)});
  return out;

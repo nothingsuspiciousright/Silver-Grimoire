@@ -323,3 +323,31 @@ test('Composer frost uses a complete current header, prioritizes indoor temperat
  assert.equal(composerFrostScene(header('outdoor="-10°C"')+'<ru>Scene</ru>'+header('indoor="20°C"')),false);
  assert.equal(composerFrostScene('No header'),null);
 });
+
+test('nested straight quotations stay in one speech block without merging distinct replies',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ for(const [source,expected] of [
+  ['"Что "Алекс"? Я по делу." Он поднялся.', ['"Что "Алекс"? Я по делу."']],
+  ['"Она сказала: "Да!"", — ответил он. "И ушла."', ['"Она сказала: "Да!"",','"И ушла."']],
+  ['"Он сказал "да" и "нет" в одном предложении." Потом замолчал.', ['"Он сказал "да" и "нет" в одном предложении."']],
+  ['"Что "Алекс"? *Серьёзно?*" — спросил он.', ['"Что "Алекс"? *Серьёзно?*"']],
+  ['"Что «Алекс»? Я по делу."', ['"Что «Алекс»? Я по делу."']],
+  ['"Да". Она посмотрела. "Нет".', ['"Да".','"Нет".']],
+  ['"Да" "Нет".', ['"Да"','"Нет".']],
+  ['*Мысль "внутри" мысли.* "Ответ."',['"Ответ."']],
+  ['"Что "Алекс"?\n"Новая реплика."', ['"Что "','"Новая реплика."']],
+  ['"Что⠀"Алекс"?⠀Я⠀по⠀делу."⠀Он поднялся.', ['"Что⠀"Алекс"?⠀Я⠀по⠀делу."']]
+ ]){
+  const parts=speechParts(source);
+  assert.equal(parts.map(p=>p.text).join(''),source);
+  assert.deepEqual(parts.filter(p=>p.kind==='speech').map(p=>p.text),expected,source);
+ }
+});
+
+test('malformed nested quotes do not repeatedly rescan a long line',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ const source='"word '.repeat(20000)+'\n"Next reply."';
+ const parts=speechParts(source);
+ assert.equal(parts.map(p=>p.text).join(''),source);
+ assert.equal(parts.at(-1).text,'"Next reply."');
+});

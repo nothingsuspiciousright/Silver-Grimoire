@@ -341,3 +341,18 @@ test('the recap fold hides Chronicle notes in both layouts and raw view preserve
   }
  }
 });
+
+test('nested straight quotes render as one Celestial Whisper, including in book mode',async({page})=>{
+ await page.goto('/');
+ const reply='"Что⠀"Алекс"?⠀Я⠀по⠀делу."',mes='<ru>"Доброе⠀утро."\n\n'+reply+'⠀Он поднялся.\n\n*Мысль "внутри".*\n\n"До встречи."</ru>';
+ await page.locator('#file').setInputFiles({name:'nested-speech.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:false}))});
+ const row=page.locator('.message[data-id="0"]');
+ const whispers=row.locator('.celestial-whisper');
+ await expect(whispers).toHaveText(['"Доброе утро."','"Что "Алекс"? Я по делу."','"До встречи."']);
+ await expect(row.locator('.body p')).toHaveText(['Он поднялся.','Мысль "внутри".']);
+ await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('book');
+ await expect(whispers).toHaveText(['"Доброе утро."','"Что "Алекс"? Я по делу."','"До встречи."']);
+ await page.locator('#book-toggle').click();
+ await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('raw');
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});
