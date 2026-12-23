@@ -936,3 +936,25 @@ test('Chronicle input preserves distinct sourced relationship episodes for compr
  assert.ok(records.some(r=>r.message===1&&r.text.includes(first)));
  assert.ok(records.some(r=>r.message===3&&r.text.includes(second)));
 });
+
+test('private inside joke can be recovered from an old player turn without a new model call',async t=>{
+ const {id,n,s}=await setup(t);
+ const character=await id.save({kind:'character',payload:{name:'Bea',description:'A traveler'}});
+ const persona=await id.save({kind:'persona',name:'Ada',description:'A traveler'});
+ let story=await n.create({title:'Joke fixture',text:'<ru>Bea lent Ada a kettle.</ru><en><details closed><summary>recap</summary>Bea lent Ada a kettle.</details></en>',binding:{character:character.id,persona:persona.id}});
+ const quote='The kettle has declared independence.';
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'"'+quote+'"'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text:'<ru>Bea laughed.</ru><en><details closed><summary>recap</summary>Bea laughed at Ada’s political joke.</details></en>'});
+ const candidate={kind:'genesis',category:'quote',message:2,quote,text:'Ada → Bea: joking about the borrowed kettle; significance: political metaphor for borrowed household objects',scope:'current',slot:'',due:'',hidden:true,knows:['Ada','Bea']};
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'manual',from:2,to:2,items:[candidate]}});
+ let memory=(await n.memory(story.id,story.revision)).memory;
+ assert.equal(memory.candidates.length,1);
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-review',items:[{id:memory.candidates[0].id,decision:'approve'}]}});
+ memory=(await n.memory(story.id,story.revision)).memory;
+ assert.equal(memory.facts.length,1);assert.equal(memory.facts[0].quote,quote);assert.deepEqual(memory.facts[0].knows,['Ada','Bea']);
+ const p=await s.preview({story:story.id,revision:story.revision,draft:'Ada returns the kettle.',generationMode:'send'});
+ const wire=p.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
+ assert.match(wire,/inside jokes, playful metaphors, nicknames, shared vocabulary and memorable banter equal priority/);
+ assert.match(wire,/For any relationship, briefly retain the concrete premise and occasion of a distinctive joke/);
+ assert.match(wire,/HIDDEN · KNOWS: Ada, Bea[^\n]*ECHO[^\n]*EXACT WORDS: "The kettle has declared independence\."/);
+});

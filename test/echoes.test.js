@@ -171,3 +171,18 @@ test('a writing language is optional, source-attributed and distinct from the di
  const conflict=create('In French, she wrote a short entry.',exact.mes.match(/<ru>([\s\S]*)<\/ru>/)[1]);assert(!Object.hasOwn(echoWritingArchive(fact(conflict),conflict),'inWorldLanguage'));
  const languageTampered={...archived,echoDocument:{...d,inWorldLanguage:'French'}};assert.equal(verifiedEchoLanguage(languageTampered,map),'');
 });
+
+test('distinctive private banter merits a verbatim Echo despite no plot consequence',async()=>{
+ const {ECHO_EXTRACT_RULES,ECHO_AUDIT_RULES}=await import('../lib/echoes.js');
+ assert.match(ECHO_RECAP_RULES,/inside jokes, playful metaphors, nicknames, shared vocabulary and memorable banter equal priority/);
+ assert.match(ECHO_EXTRACT_RULES,/even without immediate plot significance/);
+ assert.match(ECHO_AUDIT_RULES,/relationship significance; immediate plot consequences or repeated occurrence are not required/);
+ const quote='The kettle has declared independence.';
+ const user=row('Ada pointed at the borrowed kettle. "'+quote+'"','u',true);
+ const answer=row('<ru>Bea laughed at the joke.</ru>\n<!--SC_MEMORY\n'+marker(quote,{source:'previous_user',context:'Ada joked about the borrowed kettle',significance:'Their playful metaphor for borrowing household things',hidden:true,knows:['Ada','Bea']})+'\n-->\n<en><details closed><summary>recap</summary>They joked about the kettle.</details></en>','a');
+ const [c]=collectEchoCandidates([{message:4,row:user},{message:5,row:answer}]);
+ assert.equal(c.message,4);assert.equal(c.quote,quote);
+ assert.equal(c.hidden,true);assert.deepEqual(c.knows,['Ada','Bea']);
+ assert.equal(validEchoSource(c,user),true);assert.equal(validEchoSource({...c,quote:'They joked about the kettle.'},answer),false);
+ assert.deepEqual(originalDialogueHints(user),[quote]);
+});
