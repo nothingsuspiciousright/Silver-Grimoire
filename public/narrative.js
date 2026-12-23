@@ -5,7 +5,7 @@ import {runInteractiveScript} from './stscript-dialog.js';
 import {cognitiveEnabled} from './cognitive-tools.js';
 import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex} from './reader.js';
 import EventSourceStream,{power_user,Stopwatch} from './silly-streaming.js';
-import {smoothStreamingEnabled,createSmoothPresenter} from './smooth-presenter.js';
+import {smoothStreamingEnabled,createSmoothPresenter,presentProviderStream} from './smooth-presenter.js';
 import {createGenerationLifecycle,eventSource,event_types,nexus_events,revisionEvents} from './nexus.js';
 import {bindExtensionContext,registerExtension,initializeExtensions,runGenerationInterceptors} from './constellations.js';
 import {armChime,playChime} from './atmosphere.js';
@@ -397,13 +397,14 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  // Explicit permission per call, separate from the profile's capability switch.
  const count=a.identity?.media?.length??0;
  if(config.media&&count>0&&!window.confirm('Отправить '+count+' выбранных изображений вместе с контекстом на '+new URL(config.endpoint).host+'?'))return;
- if(!beginLive(mode,value,config.model,config.stream,targetRow)){commandStatus('История ещё не готова к генерации.');return}
+ const displayStreaming=presentProviderStream(config.stream);
+ if(!beginLive(mode,value,config.model,displayStreaming,targetRow)){commandStatus('История ещё не готова к генерации.');return}
  armChime();const magic=targetRow?{}:prepareMagic(a,mode);
  const controller=new AbortController(),ticket=serial;generation={controller,id:a.id};busy=true;sync();
  const lifecycle=createGenerationLifecycle({story:a.id,revision:a.revision,mode,model:config.model,stream:config.stream,swipe});
  let saved=null,partial='',model=config.model,vaultId=null,runAfterAnswer=false;failedVault=null;
  const reducedMotion=()=>document.body.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
- const smooth=config.stream!==false&&!reducedMotion()&&smoothStreamingEnabled();
+ const smooth=displayStreaming&&!reducedMotion()&&smoothStreamingEnabled();
  // Original SillyTavern StreamingProcessor cadence (30 FPS by default).
  const sw=new Stopwatch(1000/power_user.streaming_fps),started=performance.now();
  let firstDelta=null,lastDelta=null,deltaCount=0;
@@ -413,7 +414,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  let recoveryTicket=ticket;
  async function recoverSaved(){
   if(!valid())return false;
-  try{const adopted=await adoptRevision(a,saved.revision,ticket,false,{revealNonstream:!targetRow&&config.stream===false});if(adopted!==null)return adopted;if(!valid())return false;recoveryTicket=serial+1;return await openStory(a.id,liveAnchor(targetRow?.id??(mode==='opening'?0:mode==='send'?a.messages+1:mode==='reply'?a.messages:a.messages-1)),()=>active?.id===a.id,{revealNonstream:!targetRow&&config.stream===false})}catch{return false}
+  try{const adopted=await adoptRevision(a,saved.revision,ticket,false,{revealNonstream:!targetRow&&!displayStreaming});if(adopted!==null)return adopted;if(!valid())return false;recoveryTicket=serial+1;return await openStory(a.id,liveAnchor(targetRow?.id??(mode==='opening'?0:mode==='send'?a.messages+1:mode==='reply'?a.messages:a.messages-1)),()=>active?.id===a.id,{revealNonstream:!targetRow&&!displayStreaming})}catch{return false}
  }
  function warnSaved(){if(active?.id===a.id&&serial===recoveryTicket)updateLive(partial,model,'Ответ сохранён на сервере · обнови историю, не повторяй запрос.');}
  try{
@@ -450,18 +451,18 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
     if(typeof text!=='string'||!text)return;
     partial+=text;lastDelta=performance.now();deltaCount++;
     await lifecycle.token(partial);
-    if(firstDelta===null){firstDelta=lastDelta;if(config.stream!==false){if(presenter)presenter.offer(partial);else paint()}}
-    else if(config.stream!==false){if(presenter)presenter.offer(partial);else await sw.tick(paint)}
+    if(firstDelta===null){firstDelta=lastDelta;if(displayStreaming){if(presenter)presenter.offer(partial);else paint()}}
+    else if(displayStreaming){if(presenter)presenter.offer(partial);else await sw.tick(paint)}
    }
   };
   try{for(;;){const {done,value}=await reader.read();if(done)break;if(value.data==='[DONE]')break;await event(value.data)}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
   if(!saved){const err=Error('Поток завершился без подтверждения сохранения.');err.recoverable=true;throw err}
   if(!targetRow)finishMagic(a,mode,value,partial,magic);
-  // Streamed text is already visible. Non-streamed text stays behind the
+  // Live-presented text is already visible. Buffered presentation stays behind the
   // waiting verse until the authoritative saved row can fade in; no flash
   // of the temporary full answer before the saved revision is adopted.
-  presenter?.flush();if(config.stream!==false)paint();
-  console.info('[Starlight · Silly stream]',{stream:config.stream!==false,smooth,deltaCount,firstDeltaMs:firstDelta===null?null:Math.round(firstDelta-started),deltaSpanMs:firstDelta===null?null:Math.round(lastDelta-firstDelta)});
+  presenter?.flush();if(displayStreaming)paint();
+  console.info('[Starlight · Silly stream]',{stream:config.stream!==false,displayStreaming,smooth,deltaCount,firstDeltaMs:firstDelta===null?null:Math.round(firstDelta-started),deltaSpanMs:firstDelta===null?null:Math.round(lastDelta-firstDelta)});
   if(valid()){
    if((mode==='send'||clearCommand)&&draft.value===value){draft.value='';saveDraft(true)}
    const restored=await recoverSaved();if(restored&&active?.id===a.id&&!controller.signal.aborted){playChime();runAfterAnswer=!targetRow;}else if(!restored)warnSaved();if(saved.globalVariableWarning)commandStatus('Ответ сохранён, но глобальные переменные не записаны: конфликт ревизии или ошибка хранилища.');

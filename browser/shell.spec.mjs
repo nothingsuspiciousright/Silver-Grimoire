@@ -379,3 +379,11 @@ test('updater preserves falling stars and adds a separate quiet silver sky with 
  finally{await page.evaluate(()=>window.testNormalLoader.end())}
  await expect(loader).toBeHidden();
 });
+
+test('Lyric of the Stars presentation preference is independent and persists',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const checkbox=page.locator('.poetic-streaming-preference input');
+ await expect(checkbox).not.toBeChecked();await checkbox.check();await expect(checkbox).toBeChecked();
+ await page.reload();await page.locator('.header-actions [data-panel="settings"]').click();
+ await expect(checkbox).toBeChecked();await checkbox.uncheck();await expect(checkbox).not.toBeChecked();
+});

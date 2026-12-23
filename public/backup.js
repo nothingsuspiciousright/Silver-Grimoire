@@ -21,7 +21,7 @@ export function mountBackups(parent,openLibraries){
 
 // Settings checkpoints are local to this browser, library and story.
 // Do not snapshot chat messages, generated memory, API credentials or provider safety policy.
-const checkpointKeys=['starlight-workspace-v1','starlight-appearance-v1','starlight-story-appearance-v1','starlight-theme-profiles-v1','starlight-quick-replies-enabled','starlight-recent-message-limit','starlight-reading-mode','starlight-atmosphere-v1','starlight-soundscape-v1','starlight-summary-settings-v1'];
+const checkpointKeys=['starlight-workspace-v1','starlight-appearance-v1','starlight-story-appearance-v1','starlight-theme-profiles-v1','starlight-quick-replies-enabled','starlight-recent-message-limit','starlight-poetic-streaming-v1','starlight-reading-mode','starlight-atmosphere-v1','starlight-soundscape-v1','starlight-summary-settings-v1'];
 const profileFields=['id','name','endpoint','model','stream','consoleTrace','usage','requestTokenProbabilities','keyless','media','reasoning','imageQuality','requestReasoning','saveReasoning','verbosity','webSearch','discoveryMode','adaptSystem','promptPostProcessing','top_k','seed','stopSequences','temperature','top_p','frequency_penalty','presence_penalty'];
 const connectionKey='starlight-connections-v1';
 const sameValue=(a,b)=>JSON.stringify(a)===JSON.stringify(b);

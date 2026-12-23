@@ -3,6 +3,11 @@
 const KEY='starlight-smooth-streaming-v1';
 export function smoothStreamingEnabled(){try{return localStorage.getItem(KEY)!=='off'}catch{return true}}
 export function setSmoothStreaming(enabled){try{localStorage.setItem(KEY,enabled?'on':'off');return true}catch{return false}}
+const POETIC_KEY='starlight-poetic-streaming-v1';
+export function poeticStreamingEnabled(){try{return localStorage.getItem(POETIC_KEY)==='on'}catch{return false}}
+export function setPoeticStreaming(enabled){try{localStorage.setItem(POETIC_KEY,enabled?'on':'off');return true}catch{return false}}
+// Transport still streams, regardless of whether the reader shows its deltas.
+export function presentProviderStream(stream,poetic=poeticStreamingEnabled()){return stream!==false&&!poetic}
 export function createSmoothPresenter({paint,frameMs=1000/30,maxLagMs=660,now=()=>performance.now(),schedule=fn=>setTimeout(fn,frameMs),cancel=clearTimeout}={}){
  let target='',shown=0,deadline=0,timer=null,disposed=false;
  function tick(){

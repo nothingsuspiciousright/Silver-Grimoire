@@ -294,3 +294,39 @@ test('Composer expands to three complete lines, scrolls longer drafts and keeps 
  await expect(frost).toHaveCSS('pointer-events','none');
  await draft.fill('');await expect(draft).toHaveCSS('height','20px');
 });
+
+test('Lyric of the Stars hides received stream deltas until the authoritative saved response',async({page})=>{
+ await page.addInitScript(()=>{
+  localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}));
+  localStorage.setItem('starlight-poetic-streaming-v1','on');
+  const network=window.fetch;
+  window.lyricWire={calls:0,received:[]};
+  window.fetch=(input,options)=>{
+   if(input!=='/api/generate')return network(input,options);
+   const wire=window.lyricWire;wire.calls++;wire.body=JSON.parse(options.body);
+   const encoder=new TextEncoder();
+   return Promise.resolve(new Response(new ReadableStream({start(controller){wire.push=e=>controller.enqueue(encoder.encode('data: '+JSON.stringify(e)+'\n\n'));wire.end=()=>controller.close()}}),{headers:{'Content-Type':'text/event-stream'}}));
+  };
+ });
+ await page.goto('/');await openLegacyArchive(page);
+ await page.evaluate(async()=>{const {eventSource,event_types}=await import('/nexus.js');eventSource.on(event_types.STREAM_TOKEN_RECEIVED,text=>window.lyricWire.received.push(text))});
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Lyric streaming '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');
+ await row.getByRole('button',{name:'Сгенерировать новый вариант',exact:true}).click();
+ await expect(row.locator('.poetic-wait')).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>window.lyricWire.calls)).toBe(1);
+ const b=await page.evaluate(()=>window.lyricWire.body);expect(b.connection.stream).toBe(true);
+ await page.evaluate(()=>window.lyricWire.push({type:'delta',choices:[{delta:{content:'A completed '}}]}));
+ await expect.poll(()=>page.evaluate(()=>window.lyricWire.received.at(-1))).toBe('A completed ');
+ await expect(row.locator('.poetic-wait')).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('A completed');
+ await page.evaluate(()=>window.lyricWire.push({type:'delta',choices:[{delta:{content:'answer.'}}]}));
+ await expect.poll(()=>page.evaluate(()=>window.lyricWire.received.at(-1))).toBe('A completed answer.');
+ await expect(row.locator('.poetic-wait')).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('answer.');
+ const origin=new URL(page.url()).origin,current=await(await page.request.get(origin+'/api/stories/'+b.story)).json();
+ const response=await page.request.post(origin+'/api/stories/'+b.story,{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{revision:b.revision,op:'alternate',message:current.rowIds[0],text:'A completed answer.'}});
+ expect(response.ok()).toBeTruthy();const saved=await response.json();
+ await page.evaluate(saved=>{window.lyricWire.push({type:'saved',story:saved.id,revision:saved.revision});window.lyricWire.end()},saved);
+ await expect(row.locator('.body')).toHaveText('A completed answer.');await expect(row.locator('.poetic-wait')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.lyricWire.calls)).toBe(1);
+});
