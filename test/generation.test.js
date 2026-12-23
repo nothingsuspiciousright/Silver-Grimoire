@@ -840,7 +840,8 @@ test('close-relationship continuity reaches the real Chronicle generation reques
  const card=await id.save({kind:'character',payload:{name:'Alec',description:'An adult character.'}});
  let story=await n.create({title:'Relationship continuity fixture',text:'<ru>Two adult partners had tea.</ru><en><details closed><summary>recap</summary>Two adult partners had tea.</details></en>',binding:{character:card.id}});
  const preference={op:'ADD',id:'alec_prefers_quiet_affection',kind:'preference',text:'Alec explicitly prefers quiet affection with Robin.',scope:'HIDDEN',known:['Alec','Robin']};
- const reply='<ru>Alec told Robin, "I prefer quiet affection with you."</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify([preference])+'-->\n<en><details closed><summary>recap</summary>Alec told Robin he prefers quiet affection with Robin.</details></en>';
+ const namedPreference={op:'ADD',id:'alec_named_preference',kind:'preference',text:'Alec stated that he has a foot fetish.',scope:'HIDDEN',known:['Alec','Robin']};
+ const reply='<ru>Alec told Robin that he prefers quiet affection and has a foot fetish.</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify([preference,namedPreference])+'-->\n<en><details closed><summary>recap</summary>Alec told Robin about his preferences, quiet affection and a foot fetish.</details></en>';
  let requests=0,sent;
  const generate=createGeneration(n,s,id,async(_url,o)=>{
   requests++; sent=JSON.parse(o.body);
@@ -852,9 +853,12 @@ test('close-relationship continuity reaches the real Chronicle generation reques
  assert.match(instruction,/Preserve in the recap explicitly established or changed adult relationship preferences/);
  assert.match(instruction,/never prescribe a repeated scene, imply present consent/);
  assert.match(instruction,/never assume a lasting liking from one scene or compliance/);
+ assert.match(instruction,/Name established adult sexual preferences or fetishes using precise neutral terminology without euphemisms/);
+ assert.match(instruction,/retain the precise neutral name of an established adult sexual preference or fetish rather than generalizing it to affection/);
  const p=await s.preview({story:story.id,revision:story.revision,draft:'A new day',generationMode:'send'});
  const wire=p.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
  assert.match(wire,/"id":"alec_prefers_quiet_affection"[^\n]*"kind":"preference"[^\n]*"scope":"HIDDEN"[^\n]*"known":\["Alec","Robin"\]/);
+ assert.match(wire,/"id":"alec_named_preference"[^\n]*"text":"Alec stated that he has a foot fetish\."[^\n]*"scope":"HIDDEN"[^\n]*"known":\["Alec","Robin"\]/);
  assert.equal(requests,1);
 });
 
@@ -867,9 +871,12 @@ test('relationship preferences remain restricted, and later evidence updates rat
   assert.match(prompt,/only repeated distinct original episodes can support an inferred tendency/);
   assert.match(prompt,/Keep private details in restricted records with actual confirmed knowers/);
   assert.match(prompt,/No explicit sexual descriptions or sexual details involving minors/);
+  assert.match(prompt,/foot fetish/);
+  assert.match(prompt,/A neutral name alone is not an explicit description/);
  }
  assert.match(ANIMA_CONTINUITY_RULES,/specific to owner, counterpart \(if relevant\) and aspect/);
  assert.match(AUDIT_INSTRUCTION,/do not promote a single encounter, compliance, silence or retelling to a stable liking/);
+ assert.match(AUDIT_INSTRUCTION,/A factual name alone is not an explicit sexual description/);
  const row=(prose,ops)=>({mes:'<ru>'+prose+'</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n<en><details closed><summary>recap</summary>'+prose+'</details></en>'});
  const id='alec_prefers_quiet_affection',first='Alec told Robin he prefers quiet affection.',later='Alec told Robin he now prefers more spontaneous affection.';
  const old=row(first,[{op:'ADD',id,kind:'preference',text:first,scope:'HIDDEN',known:['Alec','Robin']}]);
