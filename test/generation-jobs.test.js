@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createGenerationJobs} from '../lib/generation-jobs.js';
+const id=()=>randomUUID().replaceAll('-','');
+const input=(story=id())=>({jobId:id(),story,revision:1,mode:'send',draft:'Private draft',draftAt:123,connection:{key:'not in receipt'}});
+test('one server-owned job and a non-secret terminal receipt',()=>{
+ const jobs=createGenerationJobs(),b=input(),job=jobs.start(b);
+ assert.equal(jobs.status(b.story,b.jobId).state,'running');
+ assert.equal(jobs.hasActiveStory(b.story),true);
+ assert.equal(jobs.hasActiveStory(id()),false);
+ assert.throws(()=>jobs.start(input()),/already running/);
+ assert.equal(job.controller.signal.aborted,false);
+ jobs.finish(job,'saved',{savedRevision:2});
+ const receipt=jobs.status(b.story,b.jobId);
+ assert.equal(receipt.savedRevision,2);
+ assert.equal(receipt.state,'saved');
+ assert.equal(jobs.hasActiveStory(b.story),false);
+ assert.ok(!JSON.stringify(receipt).includes('Private draft'));
+ assert.ok(!JSON.stringify(receipt).includes('not in receipt'));
+ assert.throws(()=>jobs.start(b),/already used/);
+ assert.equal(jobs.stop(b.story,b.jobId).state,'saved');
+ assert.equal(job.controller.signal.aborted,false);
+});
+test('only exact explicit stop aborts; stale stop cannot cancel a different job',()=>{
+ const jobs=createGenerationJobs(),b=input(),job=jobs.start(b);
+ jobs.stop(b.story,id());assert.equal(job.controller.signal.aborted,false);
+ jobs.stop(id(),b.jobId);assert.equal(job.controller.signal.aborted,false);
+ assert.equal(jobs.stop(b.story,b.jobId).state,'stopping');
+ assert.equal(job.controller.signal.aborted,true);
+ jobs.finish(job,'stopped');assert.equal(jobs.status(b.story).state,'stopped');
+ const next=input(b.story),newJob=jobs.start(next);
+ jobs.stop(b.story,b.jobId);assert.equal(newJob.controller.signal.aborted,false);
+ assert.equal(jobs.status(b.story,b.jobId).state,'stopped');
+ assert.equal(jobs.status(b.story).id,next.jobId);
+});
+test('stop racing initial upload prevents a paid start',()=>{
+ const jobs=createGenerationJobs(),b=input();
+ assert.equal(jobs.stop(b.story,b.jobId).state,'stopped-before-start');
+ assert.throws(()=>jobs.start(b),/Generation stopped/);
+ assert.equal(jobs.hasActiveStory(b.story),false);
+ assert.equal(jobs.start(input(b.story)).receipt.state,'running');
+});

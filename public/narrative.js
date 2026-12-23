@@ -49,6 +49,86 @@ async function vaultApi(query='',body){const r=await fetch('/api/recovery'+query
 async function refreshVaultNotice(){const t=++vaultEpoch,a=active,notice=$('recovery-vault-notice');if(!notice)return;if(!a){notice.hidden=true;return}try{const v=await vaultApi('?story='+encodeURIComponent(a.id));if(t!==vaultEpoch||active?.id!==a.id)return;const n=v.entries.filter(x=>x.status!=='streaming').length;notice.hidden=!n;notice.textContent='✧ Recovery Vault · '+n+' фрагм.'}catch{if(t===vaultEpoch)notice.hidden=true}}
 const facetPortrait=(item,id)=>item?.facets?.find(f=>f.id===id)?.portrait??item?.portrait??null;
 const stop=$('generation-stop');
+const jobHeaders={'Content-Type':'application/json','X-Starlight-Import':'1'};
+const jobRunning=job=>job?.state==='running'||job?.state==='stopping';
+async function jobStatus(story,id=null){
+ const r=await fetch('/api/generation-job?story='+encodeURIComponent(story)+(id?'&id='+encodeURIComponent(id):''),{headers:jobHeaders,cache:'no-store'});
+ if(!r.ok)throw Error('Не удалось проверить фоновую генерацию');
+ return (await r.json()).job??null;
+}
+function detachGeneration(){
+ const g=generation;if(!g)return;
+ generation=null;busy=false;g.detached=true;
+ // Abort only the local reader, never the server-owned provider request.
+ g.controller.abort();discardLive(false);
+}
+async function stopGeneration(){
+ const g=generation;if(!g||g.stopping)return;
+ if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
+ g.stopping=true;stop.disabled=true;
+ try{
+  const r=await fetch('/api/generation-job/stop',{method:'POST',headers:jobHeaders,body:JSON.stringify({story:g.id,id:g.jobId})});
+  if(!r.ok)throw Error('Не удалось подтвердить остановку. Попробуй ещё раз.');
+  const {job}=await r.json();
+  if(job?.state==='stopped-before-start'){g.explicitStop=true;g.controller.abort()}
+  else if(job?.state==='stopping'||job?.state==='stopped')g.explicitStop=true;
+ }catch(e){if(generation===g)commandStatus(e.message)}
+ finally{g.stopping=false;if(generation===g)stop.disabled=false}
+}
+async function waitForJob(g,initial){
+ let job=initial,failures=0;
+ while(!g.controller.signal.aborted&&generation===g){
+  if(job&&!jobRunning(job))return job;
+  if(job)commandStatus('✧ Генерация продолжается на сервере · можно вернуться позже');
+  if(job||failures)await new Promise(resolve=>setTimeout(resolve,900));
+  if(g.controller.signal.aborted||generation!==g)return null;
+  try{job=await jobStatus(g.id,g.jobId);failures=0;if(!job)return null}
+  catch{if(++failures>=6)return null;}
+ }
+ return null;
+}
+async function clearSubmittedDraft(job){
+ const a=active,at=draftState.updatedAt,text=draft.value;
+ if(!a||a.id!==job.story||a.revision!==job.savedRevision||job.mode!=='send'||at!==job.draftAt||!job.draftHash||!text||!crypto.subtle)return;
+ try{
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  const hash=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+  if(hash===job.draftHash&&active===a&&draftState.updatedAt===at&&draft.value===text){draft.value='';saveDraft(true)}
+ }catch{/* never discard an unverified draft */}
+}
+async function followBackground(job,a){
+ if(generation||busy||opening||active!==a)return;
+ const g={id:a.id,jobId:job.id,controller:new AbortController(),submitted:true,stopping:false,background:true};
+ generation=g;busy=true;sync();
+ const ticket=serial;
+ const still=()=>generation===g&&active?.id===a.id&&serial===ticket;
+ try{
+  const done=jobRunning(job)?await waitForJob(g,job):job;
+  if(!still())return;
+  if(done?.state==='saved'&&Number.isSafeInteger(done.savedRevision)){
+   let adopted=true;
+   if(active.revision<done.savedRevision){
+    adopted=await adoptRevision(a,done.savedRevision,ticket,false,{revealNonstream:true});
+    if(adopted===null)adopted=await openStory(a.id,null,()=>generation===g&&active?.id===a.id,{revealNonstream:true});
+   }
+   if(generation===g&&active?.id===a.id){
+    if(adopted){await clearSubmittedDraft(done);commandStatus('✧ Ответ сохранён в истории')}
+    else commandStatus('Ответ сохранён на сервере · обнови историю, не повторяй запрос.');
+   }
+  }else if(done)commandStatus(done.state==='stopped'?'Генерация остановлена · проверь Recovery Vault':(done.message||'Генерация не завершилась')+' · проверь Recovery Vault');
+  else if(!g.controller.signal.aborted)commandStatus('Не удалось проверить фоновую генерацию. Открой историю снова, не повторяй запрос.');
+ }finally{if(generation===g){generation=null;busy=false;sync();void refreshVaultNotice()}}
+}
+async function checkBackground(a){
+ if(!a||active!==a||generation||busy||opening)return;
+ try{
+  const job=await jobStatus(a.id);
+  if(active!==a||generation||busy||opening||!job)return;
+  if(jobRunning(job)||job.state==='saved'&&job.savedRevision>a.revision)void followBackground(job,a);
+  else if(job.state==='saved')await clearSubmittedDraft(job);
+ }catch{/* normal opening remains available; server still prevents duplicate jobs */}
+}
+
 export const readyChronicle=()=>!busy&&!opening&&!generation&&active?.chronicleNotice==='draft-ready'&&active.chronicleDraftId?{id:active.id,draft:active.chronicleDraftId}:null;
 export const macroRuntime=()=>({isMobile:/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||navigator.maxTouchPoints>1&&matchMedia('(pointer: coarse)').matches,firstDisplayed:macroDisplayedIndex()});
 export const currentStory=()=>active?{id:active.id,title:active.title,revision:active.revision,assistant:active.assistant===true,messages:active.messages,identity:structuredClone(active.identity),spectrum:structuredClone(active.spectrum)}:null;
@@ -272,7 +352,7 @@ function sync(){
  }
  brandTitle.disabled=!active||busy;brandTitle.title=active?'Переименовать чат · '+title:'Starlight Constellations';
  document.body.dataset.assistant=active?.assistant?'on':'off';const enabled=!!active,connection=active?selectedConnection(active.id):null;tools.hidden=!enabled;if(!enabled||busy||!quickRepliesEnabled())quickReplyMenu.close();draft.disabled=!enabled||busy;send.disabled=!enabled||busy;draft.placeholder=enabled?(connection?'Продолжение истории…':'Добавить сообщение вручную…'):'Открой историю…';
- draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;
+ draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;stop.disabled=!!generation?.stopping;send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;
  $('composer-status').textContent=enabled?(connection?connection.model:'Ручное редактирование')+(active.chronicleNotice==='draft-ready'?' · ✧ том готов':''):'Только чтение';
  $('narrative-undo').disabled=busy||!active?.undo;$('narrative-redo').disabled=busy||!active?.redo;
  for(const id of ['narrative-clone','narrative-rename','narrative-refresh','narrative-role'])$(id).disabled=busy||!enabled;
@@ -287,15 +367,15 @@ $('narrative-export').addEventListener('click',async e=>{
  catch(error){if(active?.id===story.id)$('composer-status').textContent='Экспорт: '+error.message}
  finally{exportingChat=false;link.removeAttribute('aria-busy')}
 });
-function clear(){const previous=active?.id;saveDraft(true);discardOnExit(active);failedVault=null;++vaultEpoch;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true;quickReplyMenu.close();generation?.controller.abort();active=null;activePersona=null;marks=new Map();marksSerial++;serial++;draftState=emptyDraft();draft.value='';draft.title='';sync();if(previous)void eventSource.emit(event_types.CHAT_CHANGED,null)}
+function clear(){const previous=active?.id;saveDraft(true);discardOnExit(active);failedVault=null;++vaultEpoch;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true;quickReplyMenu.close();detachGeneration();active=null;activePersona=null;marks=new Map();marksSerial++;serial++;draftState=emptyDraft();draft.value='';draft.title='';sync();if(previous)void eventSource.emit(event_types.CHAT_CHANGED,null)}
 document.addEventListener('starlight:opening',()=>{if(!opening)clear()});
 document.addEventListener('starlight:closed',clear);
 document.addEventListener('starlight:connections',sync);
 document.addEventListener('starlight:quick-replies-preference',sync);
-draft.addEventListener('input',()=>{if(draft.value.trim())clearEmptySendHint();saveDraft()});$('narrative-role').onchange=()=>saveDraft();window.addEventListener('pagehide',event=>{saveDraft(true);for(const id of pendingDrafts.keys())flushDraft(id);if(!event.persisted)discardOnExit(active,{closing:true})});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveDraft(true)});
+draft.addEventListener('input',()=>{if(draft.value.trim())clearEmptySendHint();saveDraft()});$('narrative-role').onchange=()=>saveDraft();window.addEventListener('pagehide',event=>{saveDraft(true);for(const id of pendingDrafts.keys())flushDraft(id);if(!event.persisted)discardOnExit(active,{closing:true})});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveDraft(true);else void checkBackground(active)});
 export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,revealNonstream=false}={}){
  if(active?.id!==id&&hasPendingIdentityEdits())await flushIdentityEdits();
- if(generation&&active?.id!==id){generation.controller.abort();discardLive(false)}
+ if(generation&&active?.id!==id)detachGeneration();
  const ticket=++serial;
  let v=await(await api('/'+id)).json();
  if(v.trashed)throw Error('Чат находится в корзине. Сначала восстановите его.');
@@ -306,7 +386,7 @@ export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,re
  const portraits=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.portrait])),names=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.name]));
  if(active?.id!==id){saveDraft(true);const saved=await readDraft(id);if(ticket!==serial||!guard())return false;saveDraft(true);discardOnExit(active);draftState=saved;draft.value=saved.text;$('narrative-role').value=saved.role==='assistant'?'assistant':'user';draft.title=''}
  if(active?.id!==id){marks=new Map();marksSerial++;failedVault=null;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true}
- const previousStory=active?.id;active=v;activePersona=identities.user??null;if(!v.assistant&&links.persona&&identities.user&&lastPersona()===null)rememberLastPersona(links);opening=true;try{openHistory(new File([blob],v.title,{type:'application/json'}),{id,anchor,action,editTicket,marksFor,portraits,names,swipeState,preset:v.spectrum?.preset??null,character:links.character??null,assistant:v.assistant===true,revealNonstream})}finally{opening=false}sync();refreshMarks(id);void refreshVaultNotice();if(previousStory!==id)void eventSource.emit(event_types.CHAT_CHANGED,id);if(newStory&&!v.assistant)document.dispatchEvent(new CustomEvent('starlight:new-story',{detail:{id,title:v.title}}));return true;
+ const previousStory=active?.id;active=v;activePersona=identities.user??null;if(!v.assistant&&links.persona&&identities.user&&lastPersona()===null)rememberLastPersona(links);opening=true;try{openHistory(new File([blob],v.title,{type:'application/json'}),{id,anchor,action,editTicket,marksFor,portraits,names,swipeState,preset:v.spectrum?.preset??null,character:links.character??null,assistant:v.assistant===true,revealNonstream})}finally{opening=false}sync();refreshMarks(id);void refreshVaultNotice();if(previousStory!==id)void eventSource.emit(event_types.CHAT_CHANGED,id);if(newStory&&!v.assistant)document.dispatchEvent(new CustomEvent('starlight:new-story',{detail:{id,title:v.title}}));setTimeout(()=>void checkBackground(v),0);return true;
 }
 async function adoptRevision(a,revision,ticket,identityChanged=false,{revealNonstream=false}={}){
  let delta;try{delta=await(await api('/'+a.id+'/delta?base='+a.revision+'&revision='+revision)).json()}catch{return null}
@@ -400,7 +480,8 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  const displayStreaming=presentProviderStream(config.stream);
  if(!beginLive(mode,value,config.model,displayStreaming,targetRow)){commandStatus('История ещё не готова к генерации.');return}
  armChime();const magic=targetRow?{}:prepareMagic(a,mode);
- const controller=new AbortController(),ticket=serial;generation={controller,id:a.id};busy=true;sync();
+ const controller=new AbortController(),ticket=serial;
+ const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false};generation=g;busy=true;sync();
  const lifecycle=createGenerationLifecycle({story:a.id,revision:a.revision,mode,model:config.model,stream:config.stream,swipe});
  let saved=null,partial='',model=config.model,vaultId=null,runAfterAnswer=false;failedVault=null;
  const reducedMotion=()=>document.body.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -423,7 +504,8 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   controller.signal.throwIfAborted();
   if(await runGenerationInterceptors({story:a.id,revision:a.revision,mode,messageCount:a.messages,swipe:swipe===true},a.spectrum?.context??null,mode,controller.signal)){controller.abort();throw Error('Генерация остановлена локальным расширением')}
   controller.signal.throwIfAborted();
-  const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
+  saveDraft(true);g.submitted=true;
+   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,draftAt:draftState.updatedAt,...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
   if(!response.ok||!response.body){let detail='';try{const v=await response.json();if(typeof v.error==='string')detail=v.error.slice(0,600)}catch{}throw Error('Локальный HTTP '+response.status+(detail?' · '+detail:''))}
   // Older local callers and browser fixtures may still return NDJSON.
   // Production uses SSE directly, with the original upstream transform.
@@ -439,7 +521,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   const reader=wire.pipeThrough(eventStream).getReader();
   const event=async line=>{
    const e=JSON.parse(line);
-   if(e.type==='error'){const err=Error(e.message);err.recoverable=e.recoverable===true;throw err}
+   if(e.type==='error'){if(e.stopped===true)g.explicitStop=true;const err=Error(e.message);err.recoverable=e.recoverable===true;err.serverReported=true;throw err}
    if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved);return}
    if(!valid())return;
    if(e.type==='vault'&&typeof e.id==='string')vaultId=e.id;
@@ -467,13 +549,22 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
    if((mode==='send'||clearCommand)&&draft.value===value){draft.value='';saveDraft(true)}
    const restored=await recoverSaved();if(restored&&active?.id===a.id&&!controller.signal.aborted){playChime();runAfterAnswer=!targetRow;}else if(!restored)warnSaved();if(saved.globalVariableWarning)commandStatus('Ответ сохранён, но глобальные переменные не записаны: конфликт ревизии или ошибка хранилища.');
   }
- }catch(e){presenter?.dispose();if(valid()){if(saved){
+ }catch(e){presenter?.dispose();if(valid()){
+   if(!saved&&g.submitted&&!controller.signal.aborted&&!e.serverReported){
+    let receipt=null;try{receipt=await jobStatus(a.id,jobId)}catch{}
+    if(jobRunning(receipt))receipt=await waitForJob(g,receipt);
+    if(receipt?.state==='saved'&&Number.isSafeInteger(receipt.savedRevision)){saved={story:a.id,revision:receipt.savedRevision};void revisionEvents.committed(a,{id:a.id,revision:saved.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved)}
+    else if(receipt?.state==='stopped')g.explicitStop=true;
+    else if(receipt?.state==='error'){e.message=receipt.message||e.message;e.recoverable=receipt.recoverable===true}
+   }
+   if(!valid())return;
+   if(saved){
    // The server has committed this turn. Never present it as an unsaved retry.
    if((mode==='send'||clearCommand)&&draft.value===value){draft.value='';saveDraft(true)}
    if(!await recoverSaved())warnSaved();
-  }else {if(vaultId)failedVault={id:vaultId,story:a.id,revision:a.revision,mode,draft:mode==='send'?value:''};updateLive(partial,model,controller.signal.aborted?'Остановлено · полученный текст не сохранён':e.message,!targetRow&&!!partial.trim()&&(controller.signal.aborted||e.recoverable===true||e instanceof TypeError))}}}
- finally{presenter?.dispose();generation=null;busy=false;sync();void refreshVaultNotice();setTimeout(()=>void refreshVaultNotice(),1200);
-  await lifecycle.finish({stopped:controller.signal.aborted,adopted:runAfterAnswer,savedRevision:saved?.revision??null,messageCount:active?.id===a.id?active.messages:null});
+  }else {if(vaultId)failedVault={id:vaultId,story:a.id,revision:a.revision,mode,draft:mode==='send'?value:''};updateLive(partial,model,(controller.signal.aborted||g.explicitStop)?'Остановлено · полученный текст не сохранён':e.message,!targetRow&&!!partial.trim()&&(controller.signal.aborted||g.explicitStop||e.recoverable===true||e instanceof TypeError))}}}
+ finally{presenter?.dispose();if(generation===g){generation=null;busy=false;sync();void refreshVaultNotice();setTimeout(()=>void refreshVaultNotice(),1200)}
+  await lifecycle.finish({stopped:!!g.explicitStop||controller.signal.aborted&&!g.detached,adopted:runAfterAnswer,savedRevision:saved?.revision??null,messageCount:active?.id===a.id?active.messages:null});
  }
 }
 // Quick Replies now subscribes to the successful, adopted generation lifecycle.
@@ -603,7 +694,7 @@ $('generation-manual').onclick=manualSend;
 export function generateOpening(){return generate('opening')}
 $('generation-repeat').onclick=()=>generate('regenerate');
 $('generation-continue').onclick=()=>generate('continue');
-stop.onclick=()=>generation?.controller.abort();
+stop.onclick=()=>void stopGeneration();
 
 
 $('narrative-undo').onclick=()=>operation({op:'undo'},Math.max(0,Number($('number').value)-1));

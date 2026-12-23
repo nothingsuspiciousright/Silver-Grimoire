@@ -330,3 +330,116 @@ test('Lyric of the Stars hides received stream deltas until the authoritative sa
  await expect(row.locator('.body')).toHaveText('A completed answer.');await expect(row.locator('.poetic-wait')).toHaveCount(0);
  expect(await page.evaluate(()=>window.lyricWire.calls)).toBe(1);
 });
+
+// Real local provider, not a mocked /api/generate route. Control exactly when
+// the upstream response finishes, while Chromium closes/reopens the document.
+async function backgroundProvider(stream){
+ const {createServer}=await import('node:http');
+ let calls=0,closed=false,response=null;
+ const server=createServer(async(req,res)=>{
+  if(!req.url.endsWith('/chat/completions')){res.writeHead(404);res.end();return}
+  for await(const _ of req){}
+  calls++;response=res;
+  res.on('close',()=>{closed=true});
+  if(stream){
+   res.writeHead(200,{'Content-Type':'text/event-stream'});
+   res.write('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'Background first '},finish_reason:null}]})+'\n\n');
+  }
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ return {endpoint:'http://127.0.0.1:'+server.address().port+'/v1',get calls(){return calls},get closed(){return closed},
+  finish(){if(!response||response.destroyed)return;if(stream)response.end('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'finished'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');else response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({model:'mock',choices:[{message:{content:'Background finished'},finish_reason:'stop'}]}))},
+  close(){server.closeAllConnections();return new Promise(resolve=>server.close(resolve))}
+ };
+}
+async function setupBackgroundStory(page,provider,stream){
+ const title='Background '+randomUUID();await page.goto('/');
+ await page.evaluate(({endpoint,stream})=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Loopback',endpoint,model:'mock',stream,keyless:true}],selected:'fixture',stories:{}})),{endpoint:provider.endpoint,stream});
+ await page.reload();await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(title);await page.locator('#narrative-text').fill('Original opening');await page.locator('#narrative-confirm').click();
+ await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Original opening');
+ const story=await page.evaluate(async()=>(await import('/narrative.js')).currentStory());
+ return {title,story};
+}
+async function reopenBackgroundStory(page,title){
+ await page.goto('/');await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+}
+async function backgroundReceipt(page,story){
+ return (await (await page.request.get('/api/generation-job?story='+story.id,{headers:{'X-Starlight-Import':'1'}})).json()).job;
+}
+test('closing a tab mid-swipe keeps the real provider running and reopens the saved variant',async({page,context})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {title,story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('running');
+  await page.close();
+  const resumed=await context.newPage();await reopenBackgroundStory(resumed,title);
+  await expect(resumed.locator('#generation-stop')).toBeVisible();
+  expect(provider.closed).toBe(false);expect(provider.calls).toBe(1);
+  // A stale/second tab cannot start another paid swipe on the same story.
+  const origin=new URL(resumed.url()).origin;
+  const duplicate=await resumed.request.post('/api/generate',{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{story:story.id,revision:story.revision,mode:'regenerate',jobId:randomUUID().replaceAll('-','')}});
+  expect(duplicate.status()).toBe(409);expect(provider.calls).toBe(1);
+  provider.finish();
+  await expect(resumed.locator('.message[data-id="0"] .body')).toHaveText('Background first finished');
+  await expect(resumed.locator('.message[data-id="0"] .swipes span')).toHaveText('2 / 2');
+  await expect(resumed.locator('#generation-stop')).toBeHidden();
+  expect((await backgroundReceipt(resumed,story)).state).toBe('saved');expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+test('nonstream answer completed with no browser open is saved and clears only the sent draft',async({page,context})=>{
+ const provider=await backgroundProvider(false);
+ try{
+  const {title,story}=await setupBackgroundStory(page,provider,false);
+  await page.getByLabel('Черновик сообщения').fill('My queued reply');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await page.close();expect(provider.closed).toBe(false);
+  provider.finish();
+  const resumed=await context.newPage();
+  await expect.poll(async()=> (await backgroundReceipt(resumed,story))?.state).toBe('saved');
+  await reopenBackgroundStory(resumed,title);
+  await expect(resumed.locator('.message[data-id="2"] .body')).toHaveText('Background finished');
+  await expect(resumed.getByLabel('Черновик сообщения')).toHaveValue('');
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+test('astrolabe explicitly stops the real detached generation after reopening',async({page,context})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {title,story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  await page.close();
+  const resumed=await context.newPage();await reopenBackgroundStory(resumed,title);
+  await expect(resumed.locator('#generation-stop')).toBeVisible();
+  await resumed.locator('#generation-stop').click();
+  await expect.poll(async()=> (await backgroundReceipt(resumed,story))?.state).toBe('stopped');
+  await expect.poll(()=>provider.closed).toBe(true);
+  await expect(resumed.locator('#generation-stop')).toBeHidden();
+  await expect(resumed.locator('.message[data-id="0"] .body')).toHaveText('Original opening');
+  await expect(resumed.locator('#recovery-vault-notice')).toBeVisible();
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
+test('astrolabe still stops an attached live request and retains its received fragment',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  await page.locator('#generation-stop').click();
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
+  await expect.poll(()=>provider.closed).toBe(true);
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  await expect(page.locator('.live-failed .live-error')).toContainText('Остановлено');
+  await expect(page.locator('#recovery-vault-notice')).toBeVisible();
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});

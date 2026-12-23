@@ -22,6 +22,7 @@ import {discoverModels,probeExplicitCache,probeSyntheticCache} from './lib/model
 import {modelHealth} from './lib/model-health.js';
 import {createObservatory} from './lib/observatory.js';
 import {createGeneration} from './lib/generation.js';
+import {createGenerationJobs} from './lib/generation-jobs.js';
 import {createCorrespondence} from './lib/v-correspondence.js';
 import {createRecoveryVault,recoverableInterruption} from './lib/recovery-vault.js';
 import {createMemoryAuxiliary} from './lib/memory-auxiliary.js';
@@ -83,6 +84,7 @@ const linguisticInstaller=createLinguisticInstaller({onInstalled:()=>spectrum.re
 const observatory=createObservatory(root);
 const recoveryVault=createRecoveryVault(root,narrative,{onWarning:()=>console.error('[Starlight · Recovery Vault] Checkpoint write failed')});
 const generate=createGeneration(narrative,spectrum,identity,waitForProvider,observatory,console.log,recoveryVault);
+const generationJobs=createGenerationJobs();
 const replyToLetter=createCorrespondence(waitForProvider);
 const generateMemory=createMemoryAuxiliary(narrative,observatory);
 const summaries=createSummaryService(root,narrative,identity,observatory);
@@ -481,8 +483,20 @@ const server=createServer(async(req,res)=>{
       json(res,200,body.op==='restore'?await recoveryVault.restore(body.id,body):await recoveryVault.discard(body.id));
      }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Recovery Vault failed',e.code||e.name);json(res,500,{error:'Recovery Vault: local storage error'})}}return;
     }
+    if(url.pathname==='/api/generation-job'||url.pathname==='/api/generation-job/stop'){
+     try{
+      if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      if(req.method==='GET'&&url.pathname==='/api/generation-job'){
+       json(res,200,{job:generationJobs.status(url.searchParams.get('story'),url.searchParams.get('id'))});return;
+      }
+      if(req.method!=='POST'||url.pathname!=='/api/generation-job/stop'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
+      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+      let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+      json(res,200,{job:generationJobs.stop(body?.story,body?.id)});
+     }catch(e){if(!res.destroyed)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Generation status unavailable'})}return;
+    }
     if(url.pathname==='/api/generate'||url.pathname==='/api/observatory/preview-swipe'){
-     const controller=new AbortController();
+     let job=null;
      try{
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>2*1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
@@ -491,21 +505,29 @@ const server=createServer(async(req,res)=>{
       if(url.pathname==='/api/observatory/preview-swipe'){
        json(res,200,await generate.previewSwipe(body));return;
       }
-      res.on('close',()=>controller.abort());
-      res.setTimeout(0); // No local response inactivity timeout for narrative generation.
-      // The browser uses the upstream SillyTavern SSE decoder. Keep the
-      // old NDJSON wire format for older callers and local test fixtures.
+      job=generationJobs.start(body);
+      const controller=job.controller;
+      // A closed tab only removes the observer. The server finishes the paid
+      // request and commits its revision; only the explicit Stop endpoint aborts.
+      res.setTimeout(0);
       const useSse=String(req.headers.accept??'').includes('text/event-stream');
-      res.socket?.setNoDelay(true);
-      res.writeHead(200,{'Content-Type':useSse?'text/event-stream; charset=utf-8':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no','X-Content-Type-Options':'nosniff'});res.flushHeaders();
+      res.on('error',()=>{});res.socket?.setNoDelay(true);
+      if(!res.destroyed){res.writeHead(200,{'Content-Type':useSse?'text/event-stream; charset=utf-8':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no','X-Content-Type-Options':'nosniff'});res.flushHeaders()}
       const emit=event=>{
+       if(event.type==='saved')job.receipt.savedRevision=event.revision;
        if(res.destroyed||res.writableEnded)return;
-       // Use the OpenAI delta shape understood by upstream SmoothEventSourceStream.
        const data=useSse&&event.type==='delta'?{type:'delta',choices:[{delta:{content:event.text}}]}:event;
-       res.write(useSse?'data: '+JSON.stringify(data)+'\n\n':JSON.stringify(data)+'\n');
+       try{res.write(useSse?'data: '+JSON.stringify(data)+'\n\n':JSON.stringify(data)+'\n')}catch{/* observer detached */}
       };
-      await generate({...body,connection:await credentials.resolve(body.connection)},controller.signal,emit);res.end();
-     }catch(e){const message=e instanceof LibraryError?e.message:controller.signal.aborted?'Generation stopped':'Generation failed';const recoverable=e?.vaultRecoverable===true||recoverableInterruption(e,controller.signal);if(!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:message});else if(!res.destroyed&&!res.writableEnded){const frame=JSON.stringify({type:'error',message,recoverable});res.write(String(req.headers.accept??'').includes('text/event-stream')?'data: '+frame+'\n\n':frame+'\n');res.end()}}
+      const connection=await credentials.resolve(body.connection);
+      controller.signal.throwIfAborted();
+      const saved=await generate({...body,connection},controller.signal,emit);
+      generationJobs.finish(job,'saved',{savedRevision:saved.revision});if(!res.destroyed&&!res.writableEnded)res.end();
+     }catch(e){
+      const signal=job?.controller.signal,message=e instanceof LibraryError?e.message:signal?.aborted?'Generation stopped':'Generation failed',recoverable=e?.vaultRecoverable===true||recoverableInterruption(e,signal);
+      if(job)generationJobs.finish(job,job.receipt.savedRevision!==undefined?'saved':signal?.aborted?'stopped':'error',{message,recoverable});
+      if(!res.destroyed&&!res.writableEnded){if(!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:message});else{const frame=JSON.stringify({type:'error',message,recoverable,stopped:signal?.aborted===true});res.write(String(req.headers.accept??'').includes('text/event-stream')?'data: '+frame+'\n\n':frame+'\n');res.end()}}
+     }
      return;
     }
     if(url.pathname==='/api/celestial-library'){
@@ -714,8 +736,8 @@ const server=createServer(async(req,res)=>{
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
         if(!Number.isSafeInteger(body?.revision)||body.revision<0)throw new LibraryError('Invalid revision');
         const value=await drafts.discardEmpty(id,()=>narrative.discardUnstarted(id,body.revision,async()=>{
-         if(recoveryVault.hasActiveStory(id))return false;
-         const recovery=await recoveryVault.list(id);return !recovery.warnings&&!recovery.entries.length&&!recoveryVault.hasActiveStory(id);
+         if(generationJobs.hasActiveStory(id)||recoveryVault.hasActiveStory(id))return false;
+         const recovery=await recoveryVault.list(id);return !recovery.warnings&&!recovery.entries.length&&!generationJobs.hasActiveStory(id)&&!recoveryVault.hasActiveStory(id);
         }));
         json(res,200,value);return;
        }
@@ -761,6 +783,7 @@ const server=createServer(async(req,res)=>{
         let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>MAX_BYTES)throw new LibraryError('Request too large',413);chunks.push(chunk)}
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
         if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid body');
+        if(id&&generationJobs.hasActiveStory(id))throw new LibraryError('Генерация ещё выполняется. Дождись ответа или останови её.',409);
         json(res,id?200:201,id?await narrative.mutate(id,body):await narrative.create(body));return;
        }
        json(res,404,{error:'Not found'});
