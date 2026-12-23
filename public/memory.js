@@ -1,4 +1,5 @@
 import {panelPaint} from './loading.js';
+import {mountNpcProfiles} from './npc-profiles.js';
 import {epochProtectionFor,epochProtectionVersion} from './epoch-protection.js';
 import {memoryExtractionPlans,extractionGroup,backgroundChronicleAllowed,createMemoryLive,memoryOperationStatus,memoryProgressText,memoryCheckpointAction,automaticAuditOffer,readyCheckpointRecovery,auditShortcutState,recoveryShortcutState,auditAwaitingConsent,holdAuditConsent,releaseAuditConsent,automaticAttemptSeen,claimAutomaticAttempt,nextAutomaticEvidence,readEvidenceResult,recoverMemorySnapshot,mountMemoryPages,whenMemoryOpen,mountRemoteMemoryPages,sortQuarantineNewest,captureMemoryView,restoreMemoryView} from './memory-live.js';
 import {currentStory,saveMemory,adoptMemoryRevision,refreshMemoryStory} from './narrative.js';
@@ -241,6 +242,9 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   }else{
    dashboard=section(body,'✧ Память истории');dashboard.classList.add('chronicle-dashboard');
    settings=details(body,'Расширенные настройки');
+   const profileSnapshot={id:data.story,revision:data.revision};
+   const profilePanel=mountNpcProfiles(body,data,{current:()=>same()&&currentStory()?.revision===profileSnapshot.revision,onSource:number=>{if(!same()||currentStory()?.revision!==profileSnapshot.revision){status.textContent='История изменилась; открой профиль снова.';return}const n=document.getElementById('number'),j=document.getElementById('jump');if(!n||!j||j.disabled)return;n.value=String(number);dialog?.close();j.click()}});
+   body.insertBefore(profilePanel,settings);
    const switches=el('div','celestial-memory-switches');dashboard.append(switches);
    const settingsScope=data.chronicleSettings??{scope:'legacy',revision:0,settings:null},global=settingsScope.settings;
    const cfg=global??s.chronicleConfig??{},enabled=field(switches,'Память включена',s.mode==='chronicle'&&s.memoryPaused!==true,'checkbox');

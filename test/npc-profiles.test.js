@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {profileMarkers,inspectNpcProfiles,profileSlot,currentProfileFacts} from '../lib/npc-profiles.js';
+import {emptyMemory,projectMemory,recapEnvelope} from '../lib/memory-core.js';
+import {compile,defaultPreset} from '../lib/spectrum-core.js';
+import {evidenceAction} from '../lib/evidence-core.js';
+import {auditFingerprint} from '../lib/astral-auditor.js';
+import {createLibrary} from '../lib/library-store.js';
+import {createNarrative} from '../lib/narrative-store.js';
+import {createIdentity} from '../lib/identity-store.js';
+const row=(i,mes,extra={})=>({mes,_memoryRef:{id:'r'+i,hash:createHash('sha256').update(mes).digest('hex')},...extra});
+const marker=(owner,facet,aspect,text,quote,extra={})=>({source:'self',owner,observer:'Player',basis:'observed',facet,aspect,text,quote,scope:'current',hidden:false,knows:[],...extra});
+const wrap=(prose,notes=[],ops=[])=>'<ru>'+prose+'</ru>\n'+(notes.length?'<!--SC_MEMORY\n'+notes.map(n=>'PROFILE '+JSON.stringify(n)).join('\n')+'\n-->\n':'')+(ops.length?'<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n':'')+'<en><details closed><summary>recap</summary>A meeting took place.</details></en>';
+const build=(i,quote,m)=>row(i,wrap(quote,[m]),{extra:{generation_identity:{user:'Player'}}});
+const run=(s,rs,a)=>evidenceAction(s,a,rs.map(r=>r._memoryRef),async ref=>rs.find(r=>r._memoryRef.id===ref.id));
+const mem=()=>({...emptyMemory(),mode:'chronicle',budget:24000,recent:2,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},evidenceConfig:{genesis:true,anima:true}});
+const grant=async(s,rs,c,extra={})=>run(s,rs,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'public',reason:'Exact original confirms this facet.',...extra}]});
+test('Personae markers keep source, owner, public/restricted roles and omit unknown, player, wrong swipe, dream, invented quote',()=>{
+ const q='Bea has dark hair. Bea said she has always loved swimming.';
+ const good=marker('Bea','appearance','hair','Bea has dark hair.','Bea has dark hair.');
+ const invalid=[marker('Player','skill','swim','Player swims well.',q),marker('Bea','origin','canon','Bea is mysterious.',q),marker('Bea','appearance','eyes','Bea has purple eyes.','Bea has purple eyes.'),{...good,facet:'invented'}];
+ const r=row(0,wrap(q,[...invalid,good]),{extra:{generation_identity:{user:'Player'}}});
+ // Bound accepted count, not arbitrary invalid rows.
+ const p=profileMarkers([{message:1,row:r}]);assert.equal(p.length,1);assert.equal(p[0].text,good.text);
+ assert.ok(recapEnvelope(r.mes).notes);
+ assert.equal(profileMarkers([{message:1,row:{...r,swipes:['changed']}}]).length,0);
+ assert.equal(profileMarkers([{message:1,row:row(0,wrap('[DREAM]\n'+q,[good]))}]).length,0);
+ const s=mem(),pending=inspectNpcProfiles(s,[r]).records[0];
+ assert.equal(pending.facets[0].status,'unreviewed');assert.deepEqual(pending.facets[0].knows,[]);assert.equal(pending.origin,'unknown');
+});
+test('existing audit reviews original-only profile; old appearance retained after evidenced change, no new fields invented',async()=>{
+ const a='Bea has dark hair.',b='Bea returned with her hair dyed copper.';
+ const rs=[build(0,a,marker('Bea','appearance','hair',a,a)),build(1,b,marker('Bea','appearance','hair','Bea now has copper hair.',b))];
+ const s=mem();
+ await run(s,rs,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:1,items:[]});
+ assert.equal(s.candidates.length,1);await grant(s,rs,s.candidates[0]);assert.equal(s.facts.length,1);
+ await run(s,rs,{type:'evidence-batch',origin:'model',kind:'both',from:2,to:2,items:[]});
+ const next=s.candidates.find(x=>x.message===2);assert.ok(next);
+ // Explicit later original is needed for the change.
+ await grant(s,rs,next,{replacement:next.text,stateProof:{message:2,quote:b}});
+ assert.equal(s.facts.length,2);
+ const p=inspectNpcProfiles(s,rs).records[0];
+ assert.equal(p.count,2);assert.equal(p.origin,'unknown');
+ assert.equal(p.facets.find(x=>x.status==='current').text,'Bea now has copper hair.');
+ assert.equal(p.facets.find(x=>x.status==='historical').text,a);
+ assert.deepEqual(new Set(p.facets.map(x=>x.facet)),new Set(['appearance']));
+ const queryRows=[...rs,row(2,'Bea approached.')];
+ const direct=projectMemory(s,queryRows,'','Bea',null,undefined,null,{playerName:'Player'});assert.ok(direct.blocks.some(z=>z.content.includes('Bea now has copper hair')));
+ const c=compile({rows:queryRows,memory:s,preset:defaultPreset(),settings:{context:64000,output:1000},persona:{name:'Player'},draft:'Bea smiled.'});
+ assert.equal(c.blocked,false);const wire=c.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
+ assert.match(wire,/Bea now has copper hair/);assert.doesNotMatch(wire,/ANIMA[^\n]*Bea has dark hair/);
+ const alt=[...rs,row(2,wrap('The story moved into another branch.',[],[{op:'BRANCH',id:'other'}])),row(3,'An unrelated scene. ')];
+ assert.equal(currentProfileFacts(s.facts,alt).length,0);
+ assert.ok(inspectNpcProfiles(s,alt).records[0].facets.every(x=>x.status==='historical'));
+});
+test('profile source mutation is not a learned fact and private live observations remain unverified',()=>{
+ const q='Bea whispered to Player: "I am afraid of crowds."';
+ const m=marker('Bea','motive','crowds','Bea fears crowds.',q,{hidden:true,knows:['Bea','Player'],basis:'learned'});
+ const r=build(0,q,m),s=mem(),p=inspectNpcProfiles(s,[r]).records[0];
+ assert.deepEqual(p.facets[0].declaredKnows,['Bea','Player']);
+ assert.deepEqual(p.facets[0].knows,[]);assert.equal(p.facets[0].status,'unreviewed');
+ assert.equal(inspectNpcProfiles(s,[{...r,worldPulseSwipeMismatch:true}]).records.length,0);
+});
+test('Personae actual memory-page endpoint data is revision-bound and uses source-bound live markers',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'npc-profile-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const identity=createIdentity(dir),n=createNarrative(dir,createLibrary(dir),identity);
+ const q='Bea has dark hair.',m=marker('Bea','appearance','hair',q,q);
+ let v=await n.create({title:'NPC discovery',text:'Bea came to the door.'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'user',name:'Player',text:'I look at Bea.'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'assistant',text:wrap(q,[m])});
+ v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:24000}});
+ const page=await n.memoryPage(v.id,v.revision,'npcProfiles',{offset:0,limit:40});
+ assert.equal(page.count,1);assert.equal(page.records[0].facets[0].text,q);
+ assert.equal(page.records[0].facets[0].status,'unreviewed');assert.equal(page.next,null);
+ const got=await n.memoryPage(v.id,v.revision,'npcProfiles',{offset:0,limit:40});assert.deepEqual(got,page);
+});
+
+test('same NPC, distinct player perspectives and relationship counterparts cannot overwrite one another',()=>{
+ const q1='Player told Bea: "You seem kind to me."';
+ const q2='Other told Bea: "You seem cruel to me."';
+ const p1=row(0,q1,{name:'Player',is_user:true}),p2=row(2,q2,{name:'Other',is_user:true});
+ const a=marker('Bea','relationship','player-trust','Bea seems kind to Player.',q1,{observer:'Player',source:'previous_user',basis:'impression',hidden:true,knows:['Player','Bea']});
+ const b=marker('Bea','relationship','other-conflict','Bea seems cruel to Other.',q2,{observer:'Other',source:'previous_user',basis:'impression',hidden:true,knows:['Other','Bea']});
+ const r1=row(1,wrap('Bea listened.',[a]),{extra:{generation_identity:{user:'Player'}}});
+ const r2=row(3,wrap('Bea listened.',[b]),{extra:{generation_identity:{user:'Other'}}});
+ const rs=[p1,r1,p2,r2],markers=profileMarkers(rs.map((row,i)=>({message:i+1,row})));
+ assert.equal(markers.length,2);assert.notEqual(markers[0].slot,markers[1].slot);
+ const profiles=inspectNpcProfiles(mem(),rs).records;assert.equal(profiles.length,2);
+ assert.deepEqual(profiles.map(x=>x.perspective).sort(),['Other','Player']);
+ assert.ok(profiles.every(x=>x.facets[0].basis==='impression'&&x.facets[0].status==='unreviewed'));
+ const wrong=build(4,'Bea thought in an empty room: "Nobody understands me."',marker('Bea','motive','loneliness','Bea feels lonely.','Bea thought in an empty room: "Nobody understands me."',{hidden:true,knows:['Bea'],basis:'learned'}));
+ assert.equal(profileMarkers([{message:5,row:wrong}]).length,0,'unheard private thoughts are not a player profile');
+});
+
+test('reader-visible meanwhile scene does not become the player view; actual subsequent encounter can',()=>{
+ const q='Bea has silver hair.',m=marker('Bea','appearance','hair',q,q);
+ const r=build(0,'Player rested.\n[MEANWHILE - distant room]\n'+q,[m][0]);
+ assert.equal(profileMarkers([{message:1,row:r}]).length,0);
+ const later=build(1,'[MEANWHILE - distant room]\nA stranger waited.\n[MEANWHILE - END]\nPlayer saw Bea. '+q,m);
+ assert.equal(profileMarkers([{message:2,row:later}]).length,1);
+});
+
+test('base profile collected by normal volume packet even without hidden marker, recap locator independently repaired',async()=>{
+ const {candidatePacket}=await import('../lib/candidate-contract.js');
+ const {memoryAction}=await import('../lib/memory-core.js');
+ const original='Player watched Bea complete the long swim without resting.';
+ const recap='Player observed Bea completing a long swim.';
+ const rs=[row(0,'<ru>'+original+'</ru><en><details closed><summary>recap</summary>'+recap+'</details></en>',{extra:{generation_identity:{user:'Player'}}}),row(1,'Player waited.')];
+ const refs=rs.map(r=>r._memoryRef),read=async ref=>rs.find(r=>r._memoryRef.id===ref.id);
+ let s={...mem(),recent:1};s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
+ const packet=candidatePacket({items:[{kind:'anima',category:'condition',scope:'current',slot:'',due:'',hidden:false,knows:[],message:1,quote:recap,text:'Bea demonstrated endurance during a long swim.',profile:{owner:'Bea',observer:'Player',basis:'observed',facet:'skill',aspect:'swimming-endurance'}}],questions:[],names:[]},{combined:true});
+ s=await memoryAction(s,{type:'volume-generated-apply',id:s.draft.id,sourceFrom:1,finish:'stop',jobId:'test-profile',text:'Bea demonstrated swimming endurance.',bundledEvidence:{kind:'both',...packet}},refs,read);
+ const c=s.candidates.find(v=>v.slot.startsWith('condition:profile:'));assert.ok(c);
+ await grant(s,rs,c,{originalProof:{message:1,quote:original}});
+ assert.equal(s.facts.length,1);assert.equal(s.facts[0].quote,original);assert.equal(inspectNpcProfiles(s,rs).records[0].facets[0].status,'current');
+});
+test('recent dynamic portrait is optional player-view context before audit, never permission or a verified fact',()=>{
+ const q='Player observed Bea speak very softly.',m=marker('Bea','voice','volume','Bea speaks softly.',q);
+ const rs=[build(0,q,m),row(1,'Player comes closer.')],s=mem();
+ const p=projectMemory(s,rs,'','Bea',null,undefined,null,{playerName:'Player',sceneText:'Bea'});
+ const block=p.blocks.find(b=>b.source==='memory:profile-hints');
+ assert.ok(block);assert.match(block.content,/provisional, not independently reviewed/);
+ assert.match(block.content,/Bea speaks softly/);assert.equal(p.evidence.npcProfiles.provisional,1);assert.equal(s.facts.length,0);
+ const different=projectMemory(s,rs,'','Bea',null,undefined,null,{playerName:'Other',sceneText:'Bea'});
+ assert.ok(!different.blocks.some(b=>b.source==='memory:profile-hints'));
+});
+
+test('profile returns ahead of a source-confirmed same-day meeting without forcing that event',async()=>{
+ const {storyDay}=await import('../lib/narrative-calendar.js');
+ const trait='Player noticed that Bea speaks in short, dry sentences.';
+ const plan='Player agreed to meet Bea on 2026-01-05.';
+ const rs=[row(0,trait),row(1,plan),row(2,'Player packs a bag.')];
+ const s=mem();s.facts=[
+  {id:'profile',kind:'anima',category:'condition',scope:'current',slot:profileSlot('Bea','Player','voice','sentence-length'),profileBasis:'observed',text:'Bea speaks in short, dry sentences.',quote:trait,source:rs[0]._memoryRef,hidden:false,knows:[]},
+  {id:'meeting',kind:'anima',category:'obligation',scope:'current',slot:'obligation:player:meeting',text:plan,quote:plan,due:'2026-01-05',source:rs[1]._memoryRef,hidden:false,knows:[]}
+ ];
+ const p=projectMemory(s,rs,'','Pack a bag.',null,undefined,null,{playerName:'Player',sceneText:'Player packs a bag.',calendar:{day:storyDay('2026-01-05'),anchor:'Player packs a bag.'}});
+ assert.equal(p.blocked,false);
+ const w=p.blocks.map(b=>b.content).join('\n');assert.match(w,/PERSONAE · PLAYER VIEW: player/);assert.match(w,/Bea speaks in short, dry sentences/);
+ assert.match(w,/last-reviewed commitments/);
+});

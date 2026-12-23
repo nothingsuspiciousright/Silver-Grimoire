@@ -2027,3 +2027,44 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 #panel .checkpoint-entry{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 #panel .checkpoint-entry>div{display:grid;min-width:0;gap:3px;font-size:12px;overflow-wrap:anywhere}
 #panel .checkpoint-entry button{flex:none;padding-inline:8px;min-height:36px;font-size:12px}
+/* Personae · NPC dossiers. Silver monochrome reading surface, not a second
+   ledger. Keep the panel's existing glass, typography and mobile dimensions. */
+#panel .memory-view .npc-profiles{
+ border-color:color-mix(in srgb,var(--ink) 23%,transparent);
+ background:linear-gradient(145deg,color-mix(in srgb,var(--ink) 5%,transparent),transparent 65%);
+}
+#panel .memory-view .npc-profiles>summary{letter-spacing:.015em}
+#panel .memory-view .npc-profile-card{
+ position:relative;min-width:0;margin:8px 0;padding:7px 3px;
+ border-top:1px solid color-mix(in srgb,var(--ink) 15%,transparent);
+}
+#panel .memory-view .npc-profile-summary{color:var(--ink)}
+#panel .memory-view .npc-profile-name{
+ display:inline-flex;align-items:center;gap:7px;vertical-align:middle;
+ max-width:calc(100% - 20px);min-width:0;font-size:16px;line-height:1.35;
+}
+#panel .memory-view .npc-profile-name-text{overflow-wrap:anywhere}
+#panel .memory-view .npc-profile-seal{flex:none;color:var(--muted);font-size:19px}
+#panel .memory-view .npc-profile-meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;padding:4px 0 1px 18px;color:var(--muted);font-size:11px;line-height:1.4}
+#panel .memory-view .npc-profile-origin{letter-spacing:.03em}
+#panel .memory-view .npc-profile-count{font-variant-numeric:tabular-nums}
+#panel .memory-view .npc-profile-content{padding:3px 3px 7px}
+#panel .memory-view .npc-profile-facet{margin:12px 0;min-width:0}
+#panel .memory-view .npc-profile-facet-title{font-size:11px;font-weight:500;letter-spacing:.075em;color:var(--muted);margin:0 0 7px;text-transform:uppercase;overflow-wrap:anywhere}
+#panel .memory-view .npc-profile-row{padding:9px 9px 8px;margin:5px 0;min-width:0;border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);border-radius:var(--round,7px);background:color-mix(in srgb,var(--ink) 3%,transparent);overflow-wrap:anywhere}
+#panel .memory-view .npc-profile-row[data-profile-status="historical"]{background:transparent;border-style:dashed}
+#panel .memory-view .npc-profile-row[data-profile-status="unreviewed"],#panel .memory-view .npc-profile-row[data-profile-status="uncertain"]{border-inline-start:2px dotted color-mix(in srgb,var(--ink) 45%,transparent)}
+#panel .memory-view .npc-profile-row-meta{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;margin:0 0 5px;color:var(--muted);font-size:11px}
+#panel .memory-view .npc-profile-source-label{font-variant-numeric:tabular-nums}
+#panel .memory-view .npc-profile-text{font:inherit;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0 7px;color:var(--ink)}
+#panel .memory-view .npc-profile-privacy{color:var(--muted);font-size:11px;line-height:1.45;margin:5px 0;overflow-wrap:anywhere}
+#panel .memory-view .npc-profile-privacy-label{color:var(--ink)}
+#panel .memory-view .npc-profile-proof{padding-top:5px;border-top:1px solid color-mix(in srgb,var(--ink) 11%,transparent);margin-top:6px}
+#panel .memory-view .npc-profile-proof>summary{cursor:pointer;font-size:11px;color:var(--muted);line-height:1.4;padding:4px 0;overflow-wrap:anywhere}
+#panel .memory-view .npc-profile-quote{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font-size:12px;margin:7px 0;padding:0 0 0 8px;border-inline-start:1px solid color-mix(in srgb,var(--ink) 30%,transparent);color:var(--muted)}
+#panel .memory-view .npc-profile-jump{font-size:11px;margin-top:3px}
+@media(max-width:430px){
+ #panel .memory-view .npc-profile-content{padding-inline:0}
+ #panel .memory-view .npc-profile-row{padding-inline:8px}
+ #panel .memory-view .npc-profile-name{font-size:15px}
+}
