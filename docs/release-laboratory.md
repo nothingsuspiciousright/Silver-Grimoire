@@ -81,3 +81,13 @@ All seven original TODO regressions have been converted into ordinary tests:
 - The three transport tests now reserve enough fixture context to reach their actual assertions with the conservative tokenizer fallback; a separate explicit tiny-context test verifies refusal before transmission. The archive rotation fixture still fits either exact card, not both. No application budget has been enlarged and no proof validation relaxed.
 
 The dense 3k/10k replay after integrating branch/recovery changes still returned all 12 target rows with original holders within 24k. The prior report's seven failures are historical findings, not current TODO status. Physical Android, real provider/model A/B, the explicit 20k import limit, and old auxiliary Anima hints/Lacuna continuity across named-branch returns are separate remaining evaluation items.
+
+## Independent follow-up on the public preview
+
+The public-preview source tree (`185786c`, identical to main merge `e53dfc5`) received a second offline validation pass:
+
+- [Seeded memory invariants](release-generative-invariants.md): 1,728 oracle comparisons on actual compiled journal state, 72 audited branch transitions, 12 source edit/undo checks; two explicit residual diagnostics remain red in strict mode.
+- [Direct SillyTavern compatibility recheck](release-direct-compatibility.md): the pinned real reference server was run again, not just the mock-protocol matrix.
+- [Full CI and follow-up triage](release-ci-followup.md): full upstream/browser outcomes, independently reproduced red assertions, verified fixture drift, and remaining blockers.
+
+The full regression run remains red. This increment adds tests and corrects validated obsolete test fixtures only; no production logic, memory budget, user data, paid API calls or release tags were changed.

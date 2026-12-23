@@ -15,7 +15,9 @@ test('Chronicle frozen stream, interruption, restart, backup and explicit draft 
  await act({type:'settings',mode:'chronicle',recent:1,budget:16000});
  const m=await act({type:'volume-draft',from:1,to:2,title:'Test volume'});
  const requests=[],mock=async(url,o)=>{const p=JSON.parse(o.body);requests.push(p);assert.equal(p.verbosity,undefined);assert.equal(p.tools,undefined);if(requests.length===1)return new Response('data: '+JSON.stringify({choices:[{delta:{content:'Partial'}}]})+'\n\n',{headers:{'content-type':'text/event-stream'}});return Response.json({model:'new-model',choices:[{message:{content:' continued [m2]\n<<<CHRONICLE_COMPLETE_1_2>>>'},finish_reason:'stop'}]})};
- const body={story:id,revision:v.revision,draftId:m.draft.id,context:10000,maxOutput:1000,prompt:'Frozen instruction',connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:true,verbosity:'high',webSearch:true,media:true,requestReasoning:true}};
+ // Exercise interruption/resume, not token rejection: the fallback estimator
+ // counts bytes conservatively and the fixed source/permission protocol has grown.
+ const body={story:id,revision:v.revision,draftId:m.draft.id,context:32000,maxOutput:1000,prompt:'Frozen instruction',connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:true,verbosity:'high',webSearch:true,media:true,requestReasoning:true}};
  let c=createChronicleService(data,n,null,mock);
  await assert.rejects(c.generate({...body,op:'start'},new AbortController().signal,()=>{}));
  let state=await c.status(id);assert.equal(state.job.text,'Partial');assert.equal(state.job.status,'interrupted');assert.equal((await n.memory(id)).memory.volumes.length,0);
@@ -34,7 +36,7 @@ test('Chronicle rejects changed source before resuming or saving',async t=>{
  v=await n.mutate(id,{revision:v.revision,op:'memory',action:{type:'volume-draft',from:1,to:1}});
  const d=(await n.memory(id)).memory.draft;let calls=0;
  const c=createChronicleService(root,n,null,async()=>{calls++;return Response.json({choices:[{message:{content:'Draft [m1]\n<<<CHRONICLE_COMPLETE_1_1>>>'},finish_reason:'stop'}]})});
- const body={story:id,revision:v.revision,draftId:d.id,context:10000,maxOutput:1000,connection:{endpoint:'https://example.test/v1',key:'fixture',model:'fixture',stream:false}};
+ const body={story:id,revision:v.revision,draftId:d.id,context:32000,maxOutput:1000,connection:{endpoint:'https://example.test/v1',key:'fixture',model:'fixture',stream:false}};
  await c.generate({...body,op:'start'},new AbortController().signal,()=>{});const j=(await c.status(id)).job;
  v=await n.mutate(id,{revision:v.revision,op:'edit',message:(await n.snapshot(id)).rowIds[0],text:'Changed'});
  await assert.rejects(c.generate({...body,revision:v.revision,op:'resume',jobId:j.id},new AbortController().signal,()=>{}),e=>e.status===409);assert.equal(calls,1);

@@ -36,7 +36,7 @@ test('compact audit retains exact quote and timeline without uploading irrelevan
  // The fixture counts characters as tokens, including the expanded privacy
  // instructions. Keep a realistic margin for that fixed instruction while
  // still enforcing the independent 2,000-character evidence packet limit.
- const p=await buildAuditInput(n,{story:'s',context:14000,maxOutput:1000},counter,record);
+ const p=await buildAuditInput(n,{story:'s',context:32000,maxOutput:1000},counter,record);
  const data=JSON.parse(p.messages[1].content);
  assert.equal(p.candidates.length,1);assert.equal(data.evidence[0].excerpts[0].text.includes(c.quote),true);
  assert(data.records.some(r=>r.text==='The lantern was given away.'));

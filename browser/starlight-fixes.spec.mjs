@@ -136,18 +136,21 @@ test('slow home widgets never reopen the full-screen loader after startup, updat
    for(const record of records)if(record.target.id==='starlight-loading')window.loaderChanges++;
   }).observe(document,{attributes:true,attributeFilter:['open'],subtree:true});
  });
- let pending;
- await page.route(/\/api\/stories\/page\?limit=3$/,async route=>{await pending;await route.continue()});
+ let pending,requested=0;
+ await page.route(/\/api\/stories\/recent$/,async route=>{requested++;await pending;await route.continue()});
  for(const step of ['initial','update','reload']){
   if(step==='update')await page.evaluate(()=>sessionStorage.setItem('starlight-updater-handoff-v1',document.querySelector('meta[name="starlight-instance"]').content));
-  let release;pending=new Promise(resolve=>{release=resolve});
+  let release;const before=requested;pending=new Promise(resolve=>{release=resolve});
+  const finished=page.waitForResponse(r=>r.url().endsWith('/api/stories/recent')&&r.ok());
   try{
    if(step==='initial')await page.goto('/');else await page.reload();
-   await expect(page.locator('#canvas .demo.home-pending .grimoire-home')).toBeVisible();
+   await expect.poll(()=>requested).toBeGreaterThan(before);
+   await expect(page.locator('#canvas .demo .grimoire-home')).toBeVisible();
    await page.waitForTimeout(450); // Exceed the shared dialog's 350ms threshold while the request is held.
    await expect(page.locator('#starlight-loading')).toBeHidden();
   }finally{release()}
-  await expect(page.locator('#canvas .demo:not(.home-pending)')).toBeVisible();
+  await finished;
+  await expect(page.locator('#canvas .demo .grimoire-home')).toBeVisible();
   expect(await page.evaluate(()=>window.loaderChanges)).toBe(0);
  }
 });

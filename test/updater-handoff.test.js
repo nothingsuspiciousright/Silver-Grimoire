@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 // it does while a mobile browser waits for the next document response.
 test('successful updater keeps cover until document navigation; one-shot startup handoff; stalled reload cannot reapply',async t=>{
  const old={document:globalThis.document,window:globalThis.window,sessionStorage:globalThis.sessionStorage,confirm:globalThis.confirm,fetch:globalThis.fetch,setTimeout:globalThis.setTimeout};
- const nodes=new Map(),storage=new Map();function element(tag){return {tagName:tag,children:[],textContent:'',open:false,disabled:false,append(...xs){this.children.push(...xs)},setAttribute(){},addEventListener(){},querySelector(id){return nodes.get(id)}}}
+ const nodes=new Map(),storage=new Map();function element(tag){return {tagName:tag,dataset:{},children:[],textContent:'',open:false,disabled:false,append(...xs){this.children.push(...xs)},setAttribute(){},addEventListener(){},querySelector(id){return nodes.get(id)}}}
  for(const name of ['#loading-title','#loading-detail','#loading-progress'])nodes.set(name,element('element'));
  const cover=element('dialog');let closed=0,reloads=0,applies=0,applied=false,fallback;cover.showModal=()=>{cover.open=true};cover.close=()=>{cover.open=false;closed++};
  globalThis.document={getElementById:id=>id==='starlight-loading'?cover:null,createElement:element};globalThis.window={location:{reload(){reloads++}}};globalThis.confirm=()=>true;

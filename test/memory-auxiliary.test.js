@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buildAuxiliaryInput,createMemoryAuxiliary} from '../lib/memory-auxiliary.js';
 const ref={id:'a',hash:'h'};
 const draft={id:'d',source:[ref]};
-const narrative={snapshot:async()=>({id:'s',revision:4,messages:2,rowIds:['a','b']}),memory:async()=>({memory:{recent:1,draft,summaryDraft:draft}}),async *contextRows(){yield {mes:'<ru>LONG BODY</ru><en>SHORT RECAP</en>',_memoryRef:ref};yield {mes:'PROTECTED SECRET',_memoryRef:{id:'b',hash:'j'}}}};
+const narrative={snapshot:async()=>({id:'s',revision:4,messages:2,rowIds:['a','b']}),memory:async()=>({memory:{volumes:[],questions:[],recent:1,draft,summaryDraft:draft}}),async *contextRows(){yield {mes:'<ru>LONG BODY</ru><en>SHORT RECAP</en>',_memoryRef:ref};yield {mes:'PROTECTED SECRET',_memoryRef:{id:'b',hash:'j'}}}};
 const body={story:'s',revision:4,kind:'summary',draftId:'d',context:10000,maxOutput:1000,connection:{endpoint:'https://example.test/v1',model:'gpt-5',key:'test-key',verbosity:'high',webSearch:true,media:true,requestReasoning:true}};
 test('auxiliary uses exact selected source, excludes protected tail, and rejects invalid budgets',async()=>{
  const x=await buildAuxiliaryInput(narrative,body);assert.match(x.messages[1].content,/SHORT RECAP/);assert.doesNotMatch(x.messages[1].content,/LONG BODY|PROTECTED SECRET/);

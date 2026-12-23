@@ -13,7 +13,9 @@ const parse=r=>readPsycheAnnotations(r,recapEnvelope(r.mes));
 test('Story and Chronicle share one parseable Psyche grammar',()=>{
  for(const prompt of [PSYCHE_GENERATION_RULES,PSYCHE_RECAP_RULES]){
   const examples=prompt.split('\n').filter(s=>/^(?:HIDDEN|INTERIOR) \[/.test(s));
-  assert.deepEqual(parse(row(examples.join('\n'))).records.map(r=>[r.kind,r.readerVisibility]),[['private','revealed'],['belief','withheld']]);
+  const expected=[['private','revealed'],['belief','withheld']];
+  if(prompt===PSYCHE_GENERATION_RULES)expected.push(['belief','revealed'],['residue','revealed']);
+  assert.deepEqual(parse(row(examples.join('\n'))).records.map(r=>[r.kind,r.readerVisibility]),expected);
  }
 });
 test('Recovered observations keep the literal span and owner without absorbing nearby prose',()=>{
@@ -72,7 +74,7 @@ test('Earlier schemas replay unchanged beside newly recognised prose',()=>{
 test('One volume request carries the same restricted fields in both source modes without the protected tail',async()=>{
  for(const originalVolumes of [true,false]){
   const r=row(old),draft={id:'d',source:[r._memoryRef]};
-  const story={snapshot:async()=>({id:'s',revision:4,messages:2,rowIds:['a','b']}),memory:async()=>({memory:{recent:1,draft,chronicleAux:{originalVolumes}}}),async *contextRows(){yield r;yield row('Private to Bea: She felt PROTECTED.','b')}};
+  const story={snapshot:async()=>({id:'s',revision:4,messages:2,rowIds:['a','b']}),memory:async()=>({memory:{volumes:[],questions:[],recent:1,draft,chronicleAux:{originalVolumes}}}),async *contextRows(){yield r;yield row('Private to Bea: She felt PROTECTED.','b')}};
   const x=await buildAuxiliaryInput(story,{story:'s',revision:4,kind:'chronicle',draftId:'d',includeEvidence:true,context:16000,maxOutput:1000});
   const payload=JSON.parse(x.messages[1].content),[record]=payload.records??payload;
   assert.equal(record.psycheAnnotations.length,1);
@@ -83,7 +85,7 @@ test('One volume request carries the same restricted fields in both source modes
 });
 test('Tight auxiliary budgets can drop redundant derived hints while retaining literal sources and explicit annotations',async()=>{
  const r=row(old+'\nHIDDEN [BELIEF | owner: Bea | known: Bea]: Bea suspected a forgery.'),draft={id:'d',source:[r._memoryRef]};
- const story={snapshot:async()=>({id:'s',revision:4,messages:2,rowIds:['a','b']}),memory:async()=>({memory:{recent:1,draft,chronicleAux:{originalVolumes:true}}}),async *contextRows(){yield r}};
+ const story={snapshot:async()=>({id:'s',revision:4,messages:2,rowIds:['a','b']}),memory:async()=>({memory:{volumes:[],questions:[],recent:1,draft,chronicleAux:{originalVolumes:true}}}),async *contextRows(){yield r}};
  const counter={local:true,method:'fixture',measure:async msgs=>msgs[1].content.includes('"recovered":true')?9000:500};
  const x=await buildAuxiliaryInput(story,{story:'s',revision:4,kind:'chronicle',draftId:'d',context:4096,maxOutput:1024},counter);
  assert.match(x.messages[1].content,/She put the letter down/);
