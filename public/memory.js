@@ -674,24 +674,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     button(auditorPanel,'✦ '+(recoveryPending.length?'Продолжить Astral Recovery · '+recoveryPending.length:'Astral Recovery · проверить весь карантин · '+recoverable.length),recover);
     if(dashboardActions){quickAuditRecovery=recoveryPending.length?'resume':'start';quickAuditPending=recoveryPending.length||recoverable.length;quickAuditBlocked=!!jobState?.error;quickAuditButton=button(dashboardActions,'',recover);quickAuditButton.className='chronicle-audit-shortcut';quickAuditButton.dataset.memoryCheckpoint='true';quickAuditButton.title='Сверка по указанным оригиналам · следующие пакеты только при успешном прогрессе';syncAuditShortcut();}
    }
-   if(quarantined.length){
-    const q=details(auditorPanel,'✧ Карантин · '+quarantined.length,'quarantine');const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
-    if(ready){
-     quarantineReview=q;
-     if(reviewing&&dashboardActions)dashboardActions.after(q);
-    }
-    note(q,'Сначала свежие события · по номеру исходного сообщения.');
-    note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');note(q,'Сначала свежие события · от последних сообщений к первым.');
-    if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
-    const technical=quarantined.filter(c=>c.audit?.status==='quarantine'&&c.origin==='model'&&['genesis','anima'].includes(c.kind)&&/^(?:Public knowledge classification required;|State or permission proof was not supplied in original prose;|Secret requires an explicit restricted verdict:)/.test(c.audit.reason??''));
-    if(ready&&technical.length)button(q,'✦ Astral Verdict Repair · '+technical.length,run(async()=>{
-     if(!confirm('Подготовить технически неполные вердикты к повторной проверке? Это бесплатно. Ничего не будет утверждено без обычного аудита. Следующий платный запрос запускается отдельно.'))return;
-     if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
-     story=await saveMemory(story,{type:'evidence-requeue-verdict-repair'});if(!same())return;
-     const fresh=await load();const results=fresh?.memory?.evidenceReport?.results??[];
-     status.textContent='✧ Verdict Repair · подготовлено '+results.filter(x=>x.status==='queued').length+' · оставлено '+results.filter(x=>x.status==='retained').length+' · запусти аудит вручную';
-    }));
-    const decisions=(d,c)=>{
+   const decisions=(d,c,quarantine=true)=>{
+     const reportKind=quarantine?'quarantine-review':'review',actionType=quarantine?'evidence-quarantine-review':'evidence-review',retained=quarantine?'Запись осталась в карантине. ':'Кандидат не подтверждён. ';
      const feedback=el('p','panel-note quarantine-feedback'),sources=el('div','quarantine-originals');
      feedback.setAttribute('role','status');
      const proofs=[];
@@ -718,10 +702,10 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      });
      original.hidden=true;
      function showError(reason,needsOriginal=false){
-      feedback.textContent='Запись осталась в карантине. '+reason;
+      feedback.textContent=retained+reason;
       original.hidden=!needsOriginal||proofs.length>0;
      }
-     const last=s.evidenceReport?.kind==='quarantine-review'&&s.evidenceReport.results?.find(x=>x.id===c.id);
+     const last=s.evidenceReport?.kind===reportKind&&s.evidenceReport.results?.find(x=>x.id===c.id);
      if(last?.status==='error')showError(last.reason,last.needsOriginal);
      const decide=decision=>async()=>{
       if(busy||remoteStatus?.busy||!same()||!d.isConnected)return;
@@ -737,23 +721,41 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
       if(!confirm(approve?'Подтвердить запись, её источники и права осведомлённости?':'Отклонить эту запись? История и журнал аудита сохранятся.'))return;
       feedback.textContent='Проверяю источники и сохраняю решение…';outcome=null;
       await run(async()=>{
-       story=await saveMemory(story,{type:'evidence-quarantine-review',items:[item]});if(!same())return;
+       story=await saveMemory(story,{type:actionType,items:[item]});if(!same())return;
        const fresh=await load(false,true);if(!fresh)return;
        const result=fresh.memory.evidenceReport?.results?.find(x=>x.id===c.id);
-       if(result?.status==='error'){decisionStatus('Запись осталась в карантине. '+result.reason);return}
+       if(result?.status==='error'){decisionStatus(retained+result.reason);return}
        const destination=c.kind==='entity'?'Имена':c.kind==='anima'?'Anima':'Genesis';
-       decisionStatus(result?.status===decision&&!fresh.memory.evidenceQuarantine.some(x=>x.id===c.id)
+       const pending=(quarantine?fresh.memory.evidenceQuarantine:fresh.memory.candidates).some(x=>x.id===c.id);
+       decisionStatus(result?.status==='consolidated'&&!pending?'✓ Уже сохранено · '+destination:result?.status===decision&&!pending
         ?approve?'✓ Подтверждено · '+destination:'✓ Отклонено вручную'
         :'Проверь сохранённое решение в отчёте');
-       if(!fresh.memory.evidenceQuarantine.length)reviewing=false;
+       if(quarantine&&!fresh.memory.evidenceQuarantine.length)reviewing=false;
       },{localRecaps:true,singleAudit:true,reportError:reason=>{feedback.textContent='Не удалось подтвердить сохранение. '+reason}})();
      };
      d.append(feedback,original,sources);
      if(c.kind==='unclassified')note(d,'Для уточнения типа запусти восстановление кандидатов.');
-     else if(c.audit?.status==='quarantine')button(d,'Подтвердить',decide('approve')).dataset.memoryManual='true';
+     else if(!quarantine||c.audit?.status==='quarantine')button(d,quarantine?'Подтвердить':'Подтвердить сохранённое',decide('approve')).dataset.memoryManual='true';
      button(d,'Отклонить',decide('reject')).dataset.memoryManual='true';
-     if(c.kind!=='unclassified')button(d,'Вернуть для редактирования',action({type:'evidence-quarantine-restore',id:c.id})).dataset.memoryManual='true';
+     if(quarantine&&c.kind!=='unclassified')button(d,'Вернуть для редактирования',action({type:'evidence-quarantine-restore',id:c.id})).dataset.memoryManual='true';
     };
+   if(quarantined.length){
+    const q=details(auditorPanel,'✧ Карантин · '+quarantined.length,'quarantine');const ready=!pendingAudit.length&&!remoteStatus?.busy&&!jobState?.error;
+    if(ready){
+     quarantineReview=q;
+     if(reviewing&&dashboardActions)dashboardActions.after(q);
+    }
+    note(q,'Сначала свежие события · по номеру исходного сообщения.');
+    note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');note(q,'Сначала свежие события · от последних сообщений к первым.');
+    if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
+    const technical=quarantined.filter(c=>c.audit?.status==='quarantine'&&c.origin==='model'&&['genesis','anima'].includes(c.kind)&&/^(?:Public knowledge classification required;|State or permission proof was not supplied in original prose;|Secret requires an explicit restricted verdict:)/.test(c.audit.reason??''));
+    if(ready&&technical.length)button(q,'✦ Astral Verdict Repair · '+technical.length,run(async()=>{
+     if(!confirm('Подготовить технически неполные вердикты к повторной проверке? Это бесплатно. Ничего не будет утверждено без обычного аудита. Следующий платный запрос запускается отдельно.'))return;
+     if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
+     story=await saveMemory(story,{type:'evidence-requeue-verdict-repair'});if(!same())return;
+     const fresh=await load();const results=fresh?.memory?.evidenceReport?.results??[];
+     status.textContent='✧ Verdict Repair · подготовлено '+results.filter(x=>x.status==='queued').length+' · оставлено '+results.filter(x=>x.status==='retained').length+' · запусти аудит вручную';
+    }));
     mountMemoryPages(q,quarantined,(c,page)=>{const d=details(page,(c.audit?.status==='reject'?'Отклонено аудитором':'На ручной проверке')+' · '+c.text.slice(0,80),'record:'+c.id);note(d,c.text);note(d,'Вердикт: '+(c.audit?.reason??'—'));note(d,'Источник: #'+(c.message??'—')+' · '+c.quote);note(d,'Модуль: '+c.kind+' · '+c.scope+(c.slot?' · '+c.slot:''));if(c.hidden)note(d,'HIDDEN · '+(c.knows?.join(', ')||'NONE CONFIRMED'));for(const x of c.support??[])note(d,'Доп. источник #'+x.message+' · '+x.quote);
      if(c.nominaProof)note(d,'Имя в оригинале · '+c.nominaProof.ruQuote);
      if(ready)decisions(d,c);
@@ -772,10 +774,9 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const decision=select(d,'Пакетное решение',[['','Не выбрано'],['approve','Подтвердить'],['reject','Отклонить']],'');selected.push({id:c.id,decision});
     const editor=details(d,'Редактировать текст, цитату, срок и осведомлённость'),collect=candidateEditor(editor,c);
     button(editor,'Сохранить правки кандидата',()=>{try{action({type:'evidence-edit',id:c.id,...collect()})()}catch(e){status.textContent=e.message}});
-    button(d,'Подтвердить сохранённое',()=>{if(confirm('Подтвердить именно сохранённую запись и её интерпретацию?'))action({type:'evidence-review',items:[{id:c.id,decision:'approve'}]})()});
-    button(d,'Отклонить',action({type:'evidence-review',items:[{id:c.id,decision:'reject'}]}));
+    decisions(d,c,false);
    });
-   button(list,'Применить выбранные решения',()=>{const items=selected.filter(x=>x.decision.value).map(x=>({id:x.id,decision:x.decision.value}));if(items.length>200){status.textContent='За один пакет можно применить до 200 решений. Сними лишние отметки; выбранные решения сохранены в панели.';return}if(items.length&&confirm('Применить '+items.length+' решений независимо? Ошибка одной записи не отменяет остальные.'))action({type:'evidence-review',items})()}).disabled=!s.candidates.length;
+   button(list,'Применить выбранные решения',()=>{const items=selected.filter(x=>x.decision.value).map(x=>({id:x.id,decision:x.decision.value}));if(items.length>200){status.textContent='За один пакет можно применить до 200 решений. Сними лишние отметки; выбранные решения сохранены в панели.';return}if(items.length&&confirm('Применить '+items.length+' решений независимо? Ошибка одной записи не отменяет остальные.'))run(async()=>{story=await saveMemory(story,{type:'evidence-review',items});if(!same())return;const fresh=await load(false,true);if(!fresh)return;const results=fresh.memory.evidenceReport?.kind==='review'?fresh.memory.evidenceReport.results:[],errors=results.filter(x=>x.status==='error');decisionStatus('✧ Решений сохранено: '+results.filter(x=>['approve','reject','consolidated'].includes(x.status)).length+' / '+items.length+(errors.length?' · Не подтверждено: '+errors.length+' · '+errors[0].reason:''));},{localRecaps:true,singleAudit:true})()}).disabled=!s.candidates.length;
    if(s.evidenceReport){const report=details(evidence,'Последний отчёт · '+s.evidenceReport.kind);for(const r of s.evidenceReport.results)note(report,(r.index!==undefined?'#'+(r.index+1):r.id?.slice(0,8)??'ASK')+' · '+r.status+(r.reason?' · '+r.reason:''))}
    const asks=details(evidence,'Неизвестные сведения · '+s.questions.length,'questions');mountMemoryPages(asks,s.questions,(q,page)=>{const d=details(page,'#'+q.message+' · '+q.text.slice(0,70),'record:'+q.id);note(d,q.text);button(d,'Закрыть вопрос',action({type:'evidence-ask-dismiss',id:q.id}))})
    const checks=details(evidence,'Checkpoints · '+s.evidenceChecks.length,'checks');mountMemoryPages(checks,s.evidenceChecks,(c,page)=>{const d=details(page,'#'+c.from+'–'+c.to+' · '+(c.reviewed?'просмотрен':'не проверен'),'record:'+c.id);note(d,'Источник: '+c.signature.slice(0,12)+' · '+c.candidateIds.length+' кандидатов. Проверка не гарантирует полноту извлечения.');if(c.incomplete)note(d,'В пакете были ошибки предложений. Необходимость повтора определяет актуальный план извлечения, а не число отказов.');if(Array.isArray(c.extractionResults)){const counts={};for(const r of c.extractionResults){const k=r.kind??'unknown';counts[k]??={};counts[k][r.status]=(counts[k][r.status]??0)+1;}for(const [k,v] of Object.entries(counts))note(d,k+' · '+Object.entries(v).map(([status,n])=>status+' '+n).join(' · '));for(const r of c.extractionResults.filter(x=>x.status==='rejected'||x.status==='ask-rejected'))note(d,(r.kind??'unknown')+' · '+(r.message?'#'+r.message+' · ':'')+r.reason);}if(!c.reviewed)button(d,'Отметить проверенным',()=>{if(confirm('Все кандидаты этого диапазона рассмотрены?'))action({type:'evidence-check-review',id:c.id})()})})

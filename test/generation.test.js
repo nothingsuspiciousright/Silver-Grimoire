@@ -958,3 +958,51 @@ test('private inside joke can be recovered from an old player turn without a new
  assert.match(wire,/For any relationship, briefly retain the concrete premise and occasion of a distinctive joke/);
  assert.match(wire,/HIDDEN · KNOWS: Ada, Bea[^\n]*ECHO[^\n]*EXACT WORDS: "The kettle has declared independence\."/);
 });
+
+test('manual Anima review repairs recap citations with exact same-source original proof, independently per candidate',async t=>{
+ const {n}=await setup(t);
+ const originalA='Ада подозревала, что ключ украли.',recapA='Ada suspected the key was stolen.';
+ const originalB='Беа больше не доверяла проводнику.',recapB='Bea doubted the guide.';
+ const row=(a,b,owner)=>'<ru>'+a+'</ru>\n<!--SC_MEMORY\nINTERIOR [BELIEF | owner: '+owner+' | known: '+owner+']: '+b+'\n-->\n<en><details closed><summary>recap</summary>The afternoon passed.</details></en>';
+ const {mirrorIssue}=await import('../lib/psyche-mirror.js');
+ assert.match(mirrorIssue({quote:recapA},{mes:row(originalA,recapA,'Ada')}),/psychological recap annotation is attribution/);
+ let story=await n.create({title:'Source repair fixture',text:row(originalA,recapA,'Ada')});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text:row(originalB,recapB,'Bea')});
+ const proposal=(message,quote,owner,slot)=>({kind:'anima',category:'condition',scope:'current',message,quote,text:quote,slot:'condition:psyche:'+slot,hidden:true,knows:[owner]});
+ const items=[proposal(1,recapA,'Ada','ada:key'),proposal(2,recapB,'Bea','bea:guide')];
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',from:1,to:2,kind:'anima',origin:'model',items}});
+ let m=(await n.memory(story.id,story.revision)).memory;
+ assert.equal(m.candidates.length,2);
+ const [a,b]=m.candidates;
+ const review=async items=>{story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-review',items}});return (await n.memory(story.id,story.revision)).memory};
+ m=await review([a,b].map(c=>({id:c.id,decision:'approve'})));
+ assert.equal(m.candidates.length,2);assert.equal(m.facts.length,0);
+ assert.ok(m.evidenceReport.results.every(r=>r.status==='error'&&r.needsOriginal===true));
+ let sources=await n.originalCitations(story.id,story.revision,a.id);
+ assert.equal(sources.missing.length,1);assert.equal(sources.missing[0].message,1);assert.equal(sources.missing[0].text,originalA);
+ m=await review([{id:a.id,decision:'approve',citationProofs:[{message:2,quote:originalB}]},{id:b.id,decision:'approve',citationProofs:[{message:2,quote:originalB}]}]);
+ assert.equal(m.candidates.length,1);assert.equal(m.candidates[0].id,a.id);
+ assert.equal(m.facts.length,1);assert.deepEqual(m.facts[0].knows,['Bea']);assert.equal(m.facts[0].quote,originalB);
+ assert.equal(m.evidenceReport.results[0].status,'error');assert.equal(m.evidenceReport.results[1].status,'approve');
+ m=await review([{id:a.id,decision:'approve',citationProofs:[{message:1,quote:recapA}]}]);
+ assert.equal(m.candidates.length,1);
+ m=await review([{id:a.id,decision:'approve',citationProofs:[{message:1,quote:originalA}]}]);
+ assert.equal(m.candidates.length,0);assert.equal(m.facts.length,2);
+ assert.equal(m.facts[1].quote,originalA);assert.deepEqual(m.facts[1].knows,['Ada']);assert.equal(m.facts[1].hidden,true);
+ assert.equal(m.facts[1].auditRevision.previousCitations[0].quote,recapA);
+});
+
+test('manual review consolidates only an identical already verified Anima assertion',async()=>{
+ const {evidenceAction}=await import('../lib/evidence-core.js');
+ const {emptyMemory}=await import('../lib/memory-core.js');
+ const quote='Ada distrusted the messenger.',source={id:'row',hash:'hash'},refs=[source],read=async()=>({mes:'<ru>'+quote+'</ru><en><details closed><summary>recap</summary>Ada distrusted the messenger.</details></en>'});
+ const record={kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:messenger',hidden:true,knows:['Ada'],message:1,source,quote,text:quote,due:''};
+ const state=emptyMemory();state.mode='chronicle';
+ const old={...record,id:'saved',approvedAt:'2026-01-01'};
+ state.facts=[old];state.candidates=[{...record,id:'duplicate'},{...record,id:'different',uncertainty:'later state unknown'}];
+ await evidenceAction(state,{type:'evidence-review',items:[{id:'duplicate',decision:'approve'},{id:'different',decision:'approve'}]},refs,read);
+ assert.deepEqual(state.facts,[old]);assert.deepEqual(state.candidates.map(c=>c.id),['different']);
+ assert.equal(state.evidenceReport.results[0].status,'consolidated');assert.equal(state.evidenceReport.results[0].duplicateOf,'saved');
+ assert.equal(state.evidenceReport.results[1].status,'error');
+ assert.equal(state.evidenceAuditLog[0].duplicateOf,'saved');
+});
