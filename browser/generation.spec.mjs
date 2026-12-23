@@ -473,3 +473,37 @@ test('expanded message actions hide the ellipsis and distinguish full and clean 
  await expect(clean).toBeVisible();
  await row.locator('.body').click();await expect(more).toBeVisible();
 });
+
+test('Memory Constellation has one visible entry point, with a fallback when the portrait is hidden',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('One constellation '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]'),more=row.locator('button[aria-label="Действия сообщения"]'),fallback=row.locator('.memory-delivery-fallback'),constellation=row.locator('.memory-delivery-trigger');
+ await expect(row.locator('.body')).toHaveText('Opening');
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:{mode:'chronicle',generationMode:'send',wireObserved:true,entries:[{source:'memory:verified',text:'Fixture memory',tokens:3,confirmed:true}]}}}));
+ // Start with no portrait: the action menu remains the only route.
+ await more.click();await expect(fallback).toBeVisible();await expect(constellation).toHaveCount(0);
+ await row.locator('.body').click();
+ // A portrait may be added or removed without reloading the reader.
+ const portrait='a'.repeat(64);
+ await page.route('**/api/identity/asset/'+portrait,route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="50" height="75"><rect width="50" height="75" fill="#444"/></svg>'}));
+ async function setPortrait(value){
+  await page.evaluate(async value=>{const {currentStory}=await import('/narrative.js');const {refreshIdentityPortrait}=await import('/reader.js');refreshIdentityPortrait(currentStory().id,'assistant',value)},value);
+ }
+ await page.evaluate(()=>{document.body.dataset.avatars='on';document.body.dataset.ornaments='on'});
+ await setPortrait(portrait);await expect(constellation).toBeVisible();
+ await more.click();await expect(fallback).toBeHidden();
+ await constellation.click();await expect(page.locator('#memory-delivery')).toBeVisible();
+ await expect(page.locator('#memory-delivery')).toContainText('Fixture memory');
+ await page.locator('#memory-delivery').evaluate(d=>d.close());
+ // Reduced visual settings must not remove access to memories.
+ for(const setting of ['avatars','ornaments']){
+  await page.evaluate(setting=>document.body.dataset[setting]='off',setting);
+  await more.click();await expect(constellation).toBeHidden();await expect(fallback).toBeVisible();
+  await fallback.click();await expect(page.locator('#memory-delivery')).toBeVisible();
+  await page.locator('#memory-delivery').evaluate(d=>d.close());
+  await page.evaluate(setting=>document.body.dataset[setting]='on',setting);
+  await expect(constellation).toBeVisible();
+ }
+ await setPortrait(null);await expect(constellation).toHaveCount(0);
+ await more.click();await expect(fallback).toBeVisible();
+});

@@ -1844,6 +1844,8 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
  
  /* Existing constellation geometry, opacity, animation and image unchanged. */
  .tarot-constellation.memory-delivery-trigger{pointer-events:auto;cursor:pointer}
+ /* Keep one entry point: the constellation when visible, the menu only as a fallback. */
+ body:not([data-avatars="off"]):not([data-ornaments="off"]) .message:has(> .tarot-rail .memory-delivery-trigger) .post-menu .memory-delivery-fallback{display:none!important}
  #memory-delivery[open]{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 20px));max-width:calc(100vw - 20px);max-height:90dvh;display:flex;flex-direction:column;overflow:hidden;border:1px solid #ffffff42;border-radius:12px;background:var(--glass-tint);backdrop-filter:blur(var(--panel-blur));color:var(--ink);box-shadow:0 8px 26px #0005;padding:0}
  #memory-delivery::backdrop{background:#0009}
  #memory-delivery .panel-top{flex:none;padding:8px 12px}
