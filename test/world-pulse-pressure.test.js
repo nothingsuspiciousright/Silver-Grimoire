@@ -141,3 +141,19 @@ test('mixed 185-record journal matching the observed layer distribution still le
  assert(estimate(full.base)-estimate(projected.base)>3500);
  if(process.env.STARLIGHT_PULSE_REPORT)console.log(JSON.stringify({mixedActive:projected.diagnostics.active,full:estimate(full.base),selected:estimate(projected.base),cold:projected.diagnostics.coldHand}));
 });
+
+test('rare bilingual primary cue wins over a long generic background during World Pulse pressure',()=>{
+ const {rows,memory,covered}=fixture(420);
+ const mes=envelope('Ada learned the sapphire compass location.',[{op:'ADD',id:'compass_anchor',kind:'knowledge',text:'The sapphire compass points toward the silent island.',scope:'HIDDEN',known:['Ada']}]);
+ rows.push({mes,_memoryRef:{id:'covered_compass',hash:createHash('sha256').update(mes).digest('hex')}});
+ covered.add('covered_compass');
+ // Put many unrelated cues after the actual user question. These match the
+ // larger distractor cluster much more frequently than the rare anchor.
+ const query=('Warehouse inventory inspector recorded equipment and station entries. ').repeat(250);
+ const projected=projectWorldPulse(rows,memory,{measure:estimate,projectionBudget:24000,coveredSources:covered,query,primary:'Где компас?'});
+ assert(projected.diagnostics.coldHand);
+ const clue=decode(projected.base).active.find(r=>r.id==='compass_anchor');
+ assert(clue,'rare bilingual cue must appear as an operational current row');
+ assert.deepEqual(clue.known,['Ada']);
+ assert(estimate(projected.base)<=13200);
+});
