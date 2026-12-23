@@ -44,3 +44,17 @@ This laboratory tests application invariants and actual compiled/wire payloads,
 not whether arbitrary language models correctly interpret every literary scene.
 Expand fixtures when a new story pattern is identified; always assert both
 non-disclosure and legitimate availability.
+
+### Personae: portrait continuity
+
+`test/memory-lab-personae.test.js` exercises a 180-turn separation and reunion,
+three generations of one appearance facet, distinct relationship counterparts,
+two player perspectives, 96 combinations of source/observer/privacy validity,
+and the ordinary compiler's system messages. The pending-profile hand must
+never reintroduce an older unreviewed value after a newer reviewed one,
+show contradictory alternatives as current, or freeze a trait that later
+returns to a previously observed value. Retrieval works before a canonical
+Nomina pair exists using bounded, collision-aware search spellings; these are
+not identity merges or permission grants. No model API is used. The synthetic
+auditor verdicts represent the intended decisions, not a benchmark of actual
+model reasoning.
