@@ -854,6 +854,10 @@ test('close-relationship continuity reaches the real Chronicle generation reques
  assert.match(instruction,/never prescribe a repeated scene, imply present consent/);
  assert.match(instruction,/NPC INITIATIVE: Let NPCs initiate conversations, proposals and shared activities/);
  assert.match(instruction,/without automatic escalation or forced novelty/);
+ assert.match(instruction,/Distinguish wish or fantasy, proposal, experience and confirmed preference/);
+ assert.match(instruction,/partner-specific or situational qualifiers, and meaningful shared rituals, nicknames or jokes/);
+ assert.match(instruction,/Unfulfilled wishes and proposals may be remembered when relevant, never treated as completed events, obligations or consent/);
+ assert.match(instruction,/Let each character use only what they actually know about the other/);
  assert.match(instruction,/free to accept, decline or redirect; remember only what actually happens/);
  assert.match(instruction,/never assume a lasting liking from one scene or compliance/);
  assert.match(instruction,/Name established adult sexual preferences or fetishes using precise neutral terminology without euphemisms/);
@@ -879,12 +883,20 @@ test('relationship preferences remain restricted, and later evidence updates rat
   assert.match(prompt,/foot fetish/);
   assert.match(prompt,/A neutral name alone is not an explicit description/);
   assert.match(prompt,/Record what made this occasion different from earlier ones/);
+  assert.match(prompt,/a privately expressed wish or fantasy, a proposal, an attempted or experienced event, and an explicitly confirmed lasting preference/);
+  assert.match(prompt,/Retain expressed decisions to repeat, reconsider or decline/);
+  assert.match(prompt,/partner-specific versus general preferences and temporary context/);
+  assert.match(prompt,/Preserve distinctive shared nicknames, private jokes, rituals/);
   assert.match(prompt,/Keep each private episode and any distinct preference disclosures restricted/);
  }
  assert.match(ANIMA_CONTINUITY_RULES,/specific to owner, counterpart \(if relevant\) and aspect/);
  assert.match(AUDIT_INSTRUCTION,/do not promote a single encounter, compliance, silence or retelling to a stable liking/);
  assert.match(AUDIT_INSTRUCTION,/A factual name alone is not an explicit sexual description/);
  assert.match(AUDIT_INSTRUCTION,/retain supported distinguishing non-graphic details and consequences rather than reducing the whole event to generic intimacy/);
+ assert.match(AUDIT_INSTRUCTION,/do not infer a reaction, promise or stable preference from the event alone/);
+ const {CHRONOS_RULES,AWARENESS_PROJECTION_RULES}=await import('../lib/chronos.js');
+ assert.match(CHRONOS_RULES,/relationship, shared experience or narrator access alone does not establish knowledge/);
+ assert.match(AWARENESS_PROJECTION_RULES,/private disclosures remain limited to their evidenced audience/);
  const row=(prose,ops)=>({mes:'<ru>'+prose+'</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n<en><details closed><summary>recap</summary>'+prose+'</details></en>'});
  const id='alec_prefers_quiet_affection',first='Alec told Robin he prefers quiet affection.',later='Alec told Robin he now prefers more spontaneous affection.';
  const old=row(first,[{op:'ADD',id,kind:'preference',text:first,scope:'HIDDEN',known:['Alec','Robin']}]);
