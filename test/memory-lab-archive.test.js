@@ -164,3 +164,88 @@ test('Lab: same-hash selected-swipe mismatch cannot admit stale archived volume 
  assert(q.blocks.some(b=>b.content.includes('UNRELATED_ARCHIVE_COMPRESSED')));
  assert.equal(q.archiveIssues.find(x=>x.volume==='Letter').reason,'changed-source');
 });
+
+test('Lab: original-only public nickname marker + private attributed nickname survive existing reviewed volume extraction; stale variant disappears',async t=>{
+ const canonical='Фрэнк Бауэрс вошёл.';
+ const publicQuote='Фрэнк Бауэрс публично сказал всем: «Зовите меня Ворон».';
+ const privateQuote='Мелл прошептала Фрэнку: «Мой тихий кот».';
+ const marker=(o)=>'NOMINA '+JSON.stringify(o);
+ const pub=marker({source:'self',kind:'nickname',canonical:'Фрэнк Бауэрс',variant:'Ворон',giver:'Фрэнк Бауэрс',giverRole:'speaker',quote:publicQuote,lang:'ru',hidden:false,knows:[]});
+ const priv=marker({source:'self',kind:'nickname',canonical:'Фрэнк Бауэрс',variant:'тихий кот',giver:'Мелл',giverRole:'speaker',quote:privateQuote,lang:'ru',hidden:true,knows:['Мелл','Фрэнк Бауэрс']});
+ const x=await lab(t,[envelope(canonical,'Frank Bowers entered.'),envelope(publicQuote,'He addressed the town.','<!--SC_MEMORY\n'+pub+'\n-->'),envelope(privateQuote,'Mell spoke softly.','<!--SC_MEMORY\n'+priv+'\n-->'),'Tail']);
+ await x.volume(1,1,'# Narrative Chronicle\n\n- [m1] Frank Bowers entered.',[],[{message:1,en:'Frank Bowers',ru:'Фрэнк Бауэрс',quote:'Frank Bowers',ruQuote:'Фрэнк Бауэрс'}]);
+ let m=await x.audit(()=>({}));assert.equal(m.entities.length,1);
+ m=await x.volume(2,3,'# Narrative Chronicle\n\n- [m2] He addressed the town.\n\n- [m3] Mell spoke softly.');
+ assert.equal(m.candidates.length,3,JSON.stringify(m.evidenceReport));
+ assert(m.candidates.some(c=>c.nominaProof?.variantOnly));assert(m.candidates.some(c=>c.hidden&&c.text.includes('Мелл')&&c.text.includes('тихий кот')));
+ m=await x.audit(()=>({}));
+ assert.equal(m.entities.length,1);assert.deepEqual(m.entities[0].aliasProofs.map(v=>[v.name,v.giver,v.giverRole]),[['Ворон','Фрэнк Бауэрс','speaker']]);
+ assert(m.facts.some(f=>f.hidden&&f.text.includes('тихий кот')&&f.text.includes('Мелл')));
+ let p=await x.preview();const nomina=wire(p).match(/\[NOMINA[\s\S]*?\[\/NOMINA\]/)?.[0];
+ assert.match(nomina,/Ворон/);assert.doesNotMatch(nomina,/тихий кот/);
+ assert.match(wire(p),/HIDDEN · KNOWS: Мелл, Фрэнк Бауэрс/);
+ const snap=await x.n.snapshot(x.id);await x.mutate({op:'alternate',message:snap.rowIds[1],text:envelope('Фрэнк молчал.','Frank stayed silent.')});
+ p=await x.preview();assert.doesNotMatch(wire(p).match(/\[NOMINA[\s\S]*?\[\/NOMINA\]/)?.[0]??'',/Ворон/);
+ await x.mutate({op:'undo'});p=await x.preview();assert.match(wire(p).match(/\[NOMINA[\s\S]*?\[\/NOMINA\]/)?.[0]??'',/Ворон/);
+});
+test('Lab: search-only bounded bilingual spelling forms and ambiguity do not rewrite identity',async()=>{
+ const {nominaSearchNames,matchedSearchNames}=await import('../lib/nomina-search.js');
+ const {nominaProjection}=await import('../lib/nomina.js');
+ const frank={id:'f',en:'Frank Bowers',ru:'Фрэнк Бауэрс',aliases_en:[],aliases_ru:[]};
+ const index=nominaSearchNames([frank]);
+ for(const q of ['Frank','Фрэнк','Френк','Френком','Frenk'])assert.deepEqual([...matchedSearchNames(q,index)],['f'],q);
+ assert.doesNotMatch(nominaProjection([frank]),/Френк/);
+ const twin={id:'g',en:'Frank Stone',ru:'Френк Стоун',aliases_en:[],aliases_ru:[]};
+ const both=nominaSearchNames([frank,twin]);
+ assert.equal(matchedSearchNames('Френк',both).size,0);assert.equal(matchedSearchNames('Frank',both).size,0);
+ assert.deepEqual([...matchedSearchNames('Frank Bowers',both)],['f']);
+ assert.deepEqual([...matchedSearchNames('Frank Stone',both)],['g']);
+});
+
+test('Lab: original-only nickname usage hint is included in real recap-mode auxiliary packet and previous_user markers bind exact original',async t=>{
+ const {buildAuxiliaryInput}=await import('../lib/memory-auxiliary.js');
+ const {readNominaMarkers}=await import('../lib/nomina.js');
+ const quote='Фрэнк Бауэрс публично сказал всем: «Зовите меня Ворон».';
+ const x=await lab(t,[envelope(quote,'Frank Bowers addressed the town.'),'Tail']);
+ const m=await x.act({type:'volume-draft',from:1,to:1,title:'Recap-only input'});
+ const snap=await x.n.snapshot(x.id);
+ const packet=await buildAuxiliaryInput(x.n,{story:x.id,revision:snap.revision,kind:'chronicle',draftId:m.draft.id,context:100000,maxOutput:8000,includeEvidence:true});
+ const records=JSON.parse(packet.messages[1].content);assert.equal(records[0].sourceKind,'recap');assert.doesNotMatch(records[0].text,/Ворон/);assert(records[0].nameHints.publicUsage.includes(quote));
+ const previous={message:8,row:{mes:'Мелл прошептала Фрэнку: «Кот».',is_user:true}};
+ const note='NOMINA '+JSON.stringify({source:'previous_user',canonical:'Фрэнк',variant:'Кот',giver:'Мелл',giverRole:'speaker',quote:previous.row.mes,hidden:true,knows:['Мелл','Фрэнк']});
+ const current={message:9,row:{mes:envelope('Он улыбнулся.','He smiled.','<!--SC_MEMORY\n'+note+'\n-->')}};
+ assert.deepEqual(readNominaMarkers(current,previous).map(n=>[n.message,n.quote,n.giver,n.hidden]),[[8,previous.row.mes,'Мелл',true]]);
+ assert.equal(readNominaMarkers({...current,message:10},previous).length,0);
+ assert.equal(readNominaMarkers(current,{...previous,row:{...previous.row,mes:'different'}}).length,0);
+});
+test('Lab: explicit author spelling correction keeps historic public aliases and never merges entities',async()=>{
+ const {importNomina,validatedNominaAliases,addNominaVariants,publicVariantProof}=await import('../lib/nomina.js');
+ const canonical={id:'f',en:'Frank Bowers',ru:'Фрэнк Бауэрс',aliases_en:['Frankie'],aliases_ru:['Фрэнки'],source:{id:'c',hash:'c'}};
+ const q='Фрэнк Бауэрс публично сказал всем: «Зовите меня Ворон».';
+ const row={mes:envelope(q,'He spoke.')},source={id:'v',hash:'v'};
+ const proof=publicVariantProof(row,canonical,{lang:'ru',name:'Ворон',quote:q,giver:'Фрэнк Бауэрс'});
+ assert(proof);addNominaVariants(canonical,{variants:[proof]},source);
+ const state={entities:[canonical]};
+ importNomina(state,'Frank Bowers — Френк Бауэрс');
+ const e=state.entities[0];assert.equal(e.id,'f');assert.deepEqual(e.aliases_en,['Frankie']);assert.deepEqual(e.aliases_ru,['Фрэнки']);
+ assert(validatedNominaAliases(e,new Map([['v',{hash:'v',row}]] )).aliases_ru.includes('Ворон'));
+ assert(!validatedNominaAliases(e,new Map()).aliases_ru.includes('Ворон'));
+});
+test('Lab: restricted real-name disclosure is not a nickname or registry alias; named recipient remains proposed for audit',async()=>{
+ const {nominaMarkerCandidates}=await import('../lib/nomina.js');
+ const quote='Лира наедине сказала Орину: «Моё настоящее имя Элиана».';
+ const marker={source:'self',kind:'real-name',canonical:'Лира',variant:'Элиана',giver:'Лира',giverRole:'speaker',quote,hidden:true,knows:['Лира','Орин'],scope:'current',lang:'ru'};
+ const entry={message:1,row:{mes:envelope(quote,'They talked.','<!--SC_MEMORY\nNOMINA '+JSON.stringify(marker)+'\n-->')}};
+ const candidates=nominaMarkerCandidates([entry],[{id:'l',en:'Lyra',ru:'Лира'}]);
+ assert.equal(candidates.length,1);assert.equal(candidates[0].category,'secret');assert.deepEqual(candidates[0].knows,['Лира','Орин']);assert.equal(candidates[0].hidden,true);assert.match(candidates[0].text,/Лира disclosed the real name of Лира as "Элиана"/);assert.doesNotMatch(candidates[0].text,/nickname/);
+});
+
+test('Lab: alternate/dream name usage keeps scope, unsupported scope is omitted; no global variant',async()=>{
+ const {nominaMarkerCandidates}=await import('../lib/nomina.js');
+ const q='Лира публично сказала всем: «Зовите меня Луна».';
+ const base={source:'self',kind:'nickname',canonical:'Лира',variant:'Луна',giver:'Лира',giverRole:'speaker',quote:q,hidden:false,knows:[],lang:'ru'};
+ const entries=scope=>[{message:1,row:{mes:envelope(q,'They talked.','<!--SC_MEMORY\nNOMINA '+JSON.stringify({...base,scope})+'\n-->')}}];
+ const entities=[{id:'l',en:'Lyra',ru:'Лира'}];
+ for(const scope of ['dream','alternate','flashback']){const c=nominaMarkerCandidates(entries(scope),entities);assert.equal(c.length,1);assert.equal(c[0].scope,scope);assert.equal(c[0].kind,'genesis');}
+ assert.equal(nominaMarkerCandidates(entries('unknown'),entities).length,0);
+});

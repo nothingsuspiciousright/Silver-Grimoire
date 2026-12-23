@@ -7,12 +7,12 @@ export function stripMemoryNotes(text){
 
 // Only standalone technical lines inside a recap. Never remove matching words
 // from the story, quoted dialogue or ordinary sentences in the summary.
-const marker=/^(?:ECHO\s*:?\s*\{|(?:HIDDEN|INTERIOR)\s*[\[(]|(?:RESIDUE|UNRESOLVED|UPDATE)\s*\[|UPDATE\s*:)/iu;
+const marker=/^(?:(?:ECHO|NOMINA)\s*:?\s*\{|(?:HIDDEN|INTERIOR)\s*[\[(]|(?:RESIDUE|UNRESOLVED|UPDATE)\s*\[|UPDATE\s*:)/iu;
 export function isRecapNote(line){
  return marker.test(line.replace(/\u2800/g,' ').trimStart());
 }
 export function literaryRecap(text){
- if(!/(?:ECHO|HIDDEN|INTERIOR|RESIDUE|UNRESOLVED|UPDATE)/iu.test(text))return text;
+ if(!/(?:ECHO|NOMINA|HIDDEN|INTERIOR|RESIDUE|UNRESOLVED|UPDATE)/iu.test(text))return text;
  // The first line may begin directly after </summary> and the last one
  // can share a line with </details>. Preserve styled folds in rich views.
  const open=/^\s*<details\b[^>]*>\s*(?:<summary\b[^>]*>[\s\S]*?<\/summary\s*>)?/iu.exec(text)?.[0]??'';
