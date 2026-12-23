@@ -315,7 +315,7 @@ function makeRow(row){
  const meta=textEl('div','post-meta','');
  const date=row.date?new Date(row.date):null;const dateLabel=date&&!Number.isNaN(date.getTime())?date.toLocaleString():row.date;
  if(dateLabel)meta.append(textEl('span','post-date','✧ '+dateLabel));
- const tokens=textEl('span','post-tokens',row.tokenLabel??'');tokens.title='Оценка по длине текста, не токенизатор модели';meta.append(tokens);
+ const tokens=textEl('span','post-tokens',row.tokenLabel||'≈ t');tokens.title='Оценка по длине текста, не токенизатор модели';meta.append(tokens);
  if(row.model)meta.append(textEl('span','post-model',row.model));else if(row.role==='assistant')meta.append(textEl('span','post-model','Модель неизвестна'));
  if(working&&row.role==='assistant'&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
   const star=textEl('button','post-itemization','✧');star.type='button';star.title='Состав запроса · сообщение #'+(row.id+1);star.setAttribute('aria-label','Статистика запроса');star.onclick=()=>working?.action('itemization',row);meta.querySelector('.post-model').append('\u00a0',star);
@@ -349,7 +349,7 @@ function makeRow(row){
    const viewMode=mode.value,projected=viewMode==='raw'||next.role==='user'||working?.assistant?next.text:streamProjection(next.text);
    if(projected!==renderedText||viewMode!==renderedMode){const nextContent=textEl('div','live-content','');renderManuscript(nextContent,{...next,assistant:working?.assistant,text:projected},viewMode,live?.folds??new Set(),display.features());reconcileStream(content,nextContent);renderedText=projected;renderedMode=viewMode}
    if(poetry)poetry.hidden=!showPoeticWait(next);
-   const failure=next.failure??'',busy=String(next.role==='assistant'&&!failure),label=next.text?'≈'+Math.ceil(next.text.length/3.5)+'t':'';
+   const failure=next.failure??'',busy=String(next.role==='assistant'&&!failure),label=next.text?'≈'+Math.ceil(next.text.length/3.5)+'t':'≈ t';
    recovery.hidden=!failure||!next.text;editPartial.hidden=resume.hidden=!next.recoverable;
    if(state.hidden!==!failure)state.hidden=!failure;if(message.textContent!==failure)message.textContent=failure;el.classList.toggle('live-failed',!!failure);if(el.getAttribute('aria-busy')!==busy)el.setAttribute('aria-busy',busy);if(tokens.textContent!==label)tokens.textContent=label;
    const modelLabel=meta.querySelector('.post-model');if(modelLabel&&next.model&&modelLabel.textContent!==next.model)modelLabel.textContent=next.model;
