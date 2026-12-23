@@ -83,8 +83,19 @@ export async function refreshOrbitContext(){
   observePreview(v);
  }catch{if(n===epoch&&ticket===orbitRequest){local=null;orbitState=last?'Последний запрос · расчёт недоступен':'Расчёт недоступен';paintCounter()}}
 }
-function budgetCard(host,b,s,title,{savingsOnly=false,collapsed=false,preset=null}={}){
- const card=el(collapsed?'details':'section','panel-card');card.append(el(collapsed?'summary':'h3','',title));
+// Export only the already rendered local report, never the compiler payload,
+// draft, prompt, raw tokenizer blocks, or connection configuration.
+function localContextReport(card,title,blocked){
+ const lines=[title,blocked?'Запрос заблокирован · требуется проверка':'Локальный расчёт · без запроса к модели'];
+ for(const row of card.children){
+  if(row.classList.contains('obs-line'))lines.push(row.firstElementChild.textContent+': '+row.lastElementChild.textContent);
+  else if(row.classList.contains('panel-note'))lines.push(row.textContent);
+ }
+ return lines.join('\n');
+}
+function budgetCard(host,b,s,title,{savingsOnly=false,collapsed=false,preset=null,copyAll=false,blocked=false}={}){
+ const card=el(collapsed?'details':'section','panel-card'),tag=collapsed?'summary':'h3';
+ card.append(copyAll&&b?diagnosticHeading(tag,title,()=>localContextReport(card,title,blocked),{label:'Копировать весь локальный контекст',plain:true}):el(tag,'',title));
  if(!b){card.append(el('p','panel-note','Нет снимка запроса.'));host.append(card);return}
  if(preset)line(card,'Пресет',preset.name??'Не записано');
  if(!savingsOnly){line(card,'Контекст (оценка)','≈ '+fmt(b.estimated)+' / '+fmt(b.context));line(card,'Резерв ответа',fmt(b.output));if(b.safety)line(card,'Запас токенизации',fmt(b.safety));line(card,'Метод подсчёта',b.method??'—');line(card,'Доступно для входа',fmt(b.available));line(card,'История · вошло / исключено',fmt(b.kept)+' / '+fmt(b.dropped));
@@ -118,10 +129,10 @@ function completionDiagnostic(row){
  return {requestId:row.id??null,model:row.model,preset:row.preset??null,transport:row.transport??null,promptPostProcessing:row.promptPostProcessing??null,httpStatus:row.httpStatus??null,durationMs:row.durationMs??null,payloadBytes:row.payloadBytes??null,usage:row.usage??{},requestShape:row.shape??null,integrity:row.integrity??null,cacheUsageAudit:row.cacheUsageAudit??null,proxyCache:row.proxyCache??null,structure:{gateway:row.integrity?.provider?.structure??null,stored:row.integrity?.stored?.structure??null,fragment:row.integrity?.fragment??null},protocol:row.protocol,mode:row.mode,startedAt:row.startedAt,status:row.status,finish:row.finish??null,explicitFinish:row.integrity?.transport?.explicitFinish??null,endSignal:row.integrity?.transport?.endSignal??null,stopFields:row.shape?.stopFields??null,legacyStopCount:p.stopSequenceCount??null,outputLimits:limits,reasoningEffort:p.reasoning_effort??p.thinkingLevel??null,promptTokens:row.usage?.prompt_tokens??null,completionTokens:row.usage?.completion_tokens??null,reasoningTokens:row.usage?.reasoning_tokens??null,providerOutcome:row.providerOutcome??null,providerDiagnostic:row.providerDiagnostic??null};
 }
 // Share the stored, content-free diagnostic, not the request or reply text.
-function diagnosticHeading(tag,title,value){
+function diagnosticHeading(tag,title,value,{label='Копировать диагностику',plain=false}={}){
  const heading=el(tag,'obs-copy-heading'),caption=el('span','',title),feedback=el('span','obs-copy-feedback');
  feedback.setAttribute('role','status');
- const copy=memoryCopyIcon('Копировать диагностику',()=>JSON.stringify(value(),null,2),feedback);
+ const copy=memoryCopyIcon(label,()=>plain?value():JSON.stringify(value(),null,2),feedback);
  copy.classList.add('obs-copy-icon');
  heading.append(caption,copy,feedback);
  return heading;
@@ -256,7 +267,7 @@ export function mountObservatory(parent,story){
   if(!contextHost?.isConnected||all||!story)return;
   const finish=panelPaint(contextHost);contextHost.replaceChildren();
   const matching=current?.id===story.id&&current?.revision===story.revision&&local;
-  if(matching){budgetCard(contextHost,local.budget,local.savings,'Текущий локальный контекст',{preset:local.preset??{name:null}});if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));let mounted=false;t.ontoggle=()=>{if(t.open&&!mounted){mounted=true;tokenizerAudit(t,matching.tokenization,null)}};contextHost.append(t)}}
+  if(matching){budgetCard(contextHost,local.budget,local.savings,'Текущий локальный контекст',{preset:local.preset??{name:null},copyAll:true,blocked:local.blocked});if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));let mounted=false;t.ontoggle=()=>{if(t.open&&!mounted){mounted=true;tokenizerAudit(t,matching.tokenization,null)}};contextHost.append(t)}}
   else {const card=el('section','panel-card');card.append(el('h3','','Текущий локальный контекст'),el('p','panel-note',contextBusy?'Локальный расчёт…':'Нет снимка запроса. Нажми «Рассчитать контекст».'));contextHost.append(card)}
   finish();
  }

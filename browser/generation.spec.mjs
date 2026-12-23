@@ -715,3 +715,33 @@ test('small silver memory star allows ordinary scrolling through long annotation
  await expect(row.locator('.manuscript-stat')).toBeInViewport();
  await expect(ending).toHaveAttribute('open','');
 });
+
+test('Observatory copies the complete visible local context without a new preview or raw payload',async({page})=>{
+ await page.goto('/');
+ const story={id:'a'.repeat(32),revision:42,messages:279};
+ const preview={versions:{story:story.id,revision:story.revision},blocked:true,generationPreset:{name:'Sola fixture'},budget:{estimated:84153,context:100000,output:15000,method:'Gemma fixture',available:85000,kept:33,dropped:30,layers:{archive:59,verified:1892,summary:0,worldPulse:22093,recall:0,history:38966,fallback:0,draft:7,other:21136},memoryBudget:{configured:24000,effective:24000,delivered:24044,expansion:0},memoryPressure:{target:24000,configured:24000,overflow:44}},savings:{archive:{covered:279,estimated:null,tokens:24044,skipped:0,notes:['Living Composer: protected memory alone exceeds target by 44 tokens; no protected record removed.']},whole:{recap:129429,regex:0},allocated:{recap:60006,regex:0},missingRecaps:0},rawPayload:'PRIVATE_PAYLOAD_SENTINEL',draft:'PRIVATE_DRAFT_SENTINEL',key:'PRIVATE_KEY_SENTINEL'};
+ let calls=0;
+ await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:0,rows:[],totals:{}}}));
+ await page.route('**/api/spectrum/preview',route=>{calls++;return route.fulfill({json:preview})});
+ await page.evaluate(async ({story,preview})=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__contextCopied=text}}});
+  const {observeStory,observePreview,mountObservatory}=await import('/observatory.js');
+  await observeStory(story);observePreview(preview);
+  const host=document.createElement('div');host.id='local-context-test';document.body.append(host);await mountObservatory(host,story);
+ },{story,preview});
+ const card=page.locator('#local-context-test .obs-local-context');
+ const icon=card.getByRole('button',{name:'Копировать весь локальный контекст',exact:true});
+ await expect(icon).toBeVisible();
+ await icon.click();
+ const report=await page.evaluate(()=>window.__contextCopied);
+ expect(report).toContain('Текущий локальный контекст');
+ expect(report).toContain('Запрос заблокирован');
+ expect(report).toContain('World Pulse · состояние мира: ≈ '+(22093).toLocaleString('ru-RU'));
+ expect(report).toContain('Память · эффективный бюджет: '+(24000).toLocaleString('ru-RU')+' t');
+ expect(report).toContain('Living Composer: protected memory alone exceeds target by 44 tokens');
+ // Every visible diagnostic row is included, not only a hand-picked subset.
+ for(const row of await card.locator('.obs-line').evaluateAll(rows=>rows.map(r=>r.firstElementChild.textContent+': '+r.lastElementChild.textContent)))expect(report).toContain(row);
+ expect(report).not.toContain('PRIVATE_');
+ expect(calls).toBe(0);
+ await expect(card.locator('.obs-copy-feedback')).toContainText('Скопировано');
+});

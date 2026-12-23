@@ -75,3 +75,21 @@ billing guarantee. A deliberate archive compression, budget/horizon change,
 dynamic early lore or preset macro, provider post-processing, or switching
 model/endpoint can change earlier units; do not freeze these semantics just
 to manufacture a larger cache hit.
+
+### World Pulse: bounded contextual hand
+
+`test/world-pulse-pressure.test.js` exercises a 24k shared memory budget,
+hundreds of old knowledge records, actual archive/compiler selection and a
+mixed 186-record distribution. Once World Pulse alone exceeds a 55% planning
+share, independent older knowledge and obsolete private versions with
+source-validated archive coverage may rotate out of the projection. This
+share is a planning target, not a new hard cap: genuine current states,
+open duties, unarchived or ambiguous records remain mandatory even if they
+exceed it. Direct contextual cues, bilingual retrieval and recency determine
+which archived records return. A superseded version cannot replace its
+latest active row, and another branch stays historical, not current
+knowledge. Current journal replay, selected swipe, all source records and
+audience anchors remain unchanged. Later disclosure, restriction,
+correction, and branch return are tested against exact original records.
+No extra model requests are made. The synthetic measurements verify the
+compiler and evidence boundaries, not a provider's narrative interpretation.
