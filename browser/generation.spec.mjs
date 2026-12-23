@@ -474,7 +474,7 @@ test('expanded message actions hide the ellipsis and distinguish full and clean 
  await row.locator('.body').click();await expect(more).toBeVisible();
 });
 
-test('Memory Constellation has one visible entry point, with a fallback when the portrait is hidden',async({page})=>{
+test('Memory Constellation has one visible entry point, with a fallback when the portrait is hidden',async({page},testInfo)=>{
  await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill('One constellation '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
  const row=page.locator('.message[data-id="0"]'),more=row.locator('button[aria-label="Действия сообщения"]'),fallback=row.locator('.memory-delivery-fallback'),constellation=row.locator('.memory-delivery-trigger');
@@ -491,9 +491,13 @@ test('Memory Constellation has one visible entry point, with a fallback when the
  }
  await page.evaluate(()=>{document.body.dataset.avatars='on';document.body.dataset.ornaments='on'});
  await setPortrait(portrait);await expect(constellation).toBeVisible();
+ await expect(constellation).toHaveCSS('-webkit-tap-highlight-color','rgba(0, 0, 0, 0)');
  await more.click();await expect(fallback).toBeHidden();
- await constellation.click();await expect(page.locator('#memory-delivery')).toBeVisible();
+ if(testInfo.project.use.hasTouch)await constellation.tap();else await constellation.click();
+ await expect(page.locator('#memory-delivery')).toBeVisible();
  await expect(page.locator('#memory-delivery')).toContainText('Fixture memory');
+ await page.locator('#memory-delivery').evaluate(d=>d.close());
+ await constellation.focus();await constellation.press('Enter');await expect(page.locator('#memory-delivery')).toBeVisible();
  await page.locator('#memory-delivery').evaluate(d=>d.close());
  // Reduced visual settings must not remove access to memories.
  for(const setting of ['avatars','ornaments']){
