@@ -857,6 +857,8 @@ test('close-relationship continuity reaches the real Chronicle generation reques
  assert.match(instruction,/free to accept, decline or redirect; remember only what actually happens/);
  assert.match(instruction,/never assume a lasting liking from one scene or compliance/);
  assert.match(instruction,/Name established adult sexual preferences or fetishes using precise neutral terminology without euphemisms/);
+ assert.match(instruction,/For consequential adult intimate encounters, preserve the specific non-graphic episode/);
+ assert.match(instruction,/not merely that intimacy occurred/);
  assert.match(instruction,/retain the precise neutral name of an established adult sexual preference or fetish rather than generalizing it to affection/);
  const p=await s.preview({story:story.id,revision:story.revision,draft:'A new day',generationMode:'send'});
  const wire=p.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
@@ -876,10 +878,13 @@ test('relationship preferences remain restricted, and later evidence updates rat
   assert.match(prompt,/No explicit sexual descriptions or sexual details involving minors/);
   assert.match(prompt,/foot fetish/);
   assert.match(prompt,/A neutral name alone is not an explicit description/);
+  assert.match(prompt,/Record what made this occasion different from earlier ones/);
+  assert.match(prompt,/Keep each private episode and any distinct preference disclosures restricted/);
  }
  assert.match(ANIMA_CONTINUITY_RULES,/specific to owner, counterpart \(if relevant\) and aspect/);
  assert.match(AUDIT_INSTRUCTION,/do not promote a single encounter, compliance, silence or retelling to a stable liking/);
  assert.match(AUDIT_INSTRUCTION,/A factual name alone is not an explicit sexual description/);
+ assert.match(AUDIT_INSTRUCTION,/retain supported distinguishing non-graphic details and consequences rather than reducing the whole event to generic intimacy/);
  const row=(prose,ops)=>({mes:'<ru>'+prose+'</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n<en><details closed><summary>recap</summary>'+prose+'</details></en>'});
  const id='alec_prefers_quiet_affection',first='Alec told Robin he prefers quiet affection.',later='Alec told Robin he now prefers more spontaneous affection.';
  const old=row(first,[{op:'ADD',id,kind:'preference',text:first,scope:'HIDDEN',known:['Alec','Robin']}]);
@@ -895,4 +900,27 @@ test('relationship preferences remain restricted, and later evidence updates rat
  assert.deepEqual(replay.active[0].known,['Alec','Robin']);
  assert.equal(replay.protectedHistory[0].text,first);
  assert.match(animaPrompt(replay),/Historical \/ other-branch HIDDEN evidence \(not current\)/);
+});
+
+test('Chronicle input preserves distinct sourced relationship episodes for compression',async t=>{
+ const {id,n}=await setup(t);
+ const card=await id.save({kind:'character',payload:{name:'Alec',description:'An adult character.'}});
+ const first='On Monday Alec proposed a quiet evening with Robin; Robin accepted. They discussed a boundary and afterward shared tea by the window.';
+ const second='On Friday Robin suggested another evening; Alec agreed and explained his changed preference for spontaneous affection.';
+ const envelope=prose=>'<ru>'+prose+'</ru><en><details closed><summary>recap</summary>'+prose+'</details></en>';
+ let story=await n.create({title:'Distinct episode fixture',text:envelope(first),binding:{character:card.id}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'Later that week.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text:envelope(second)});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'The next morning.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'volume-draft',from:1,to:3}});
+ const {memory}=await n.memory(story.id,story.revision);
+ const {buildAuxiliaryInput}=await import('../lib/memory-auxiliary.js');
+ const input=await buildAuxiliaryInput(n,{story:story.id,revision:story.revision,kind:'chronicle',draftId:memory.draft.id,context:100000,maxOutput:8000});
+ assert.match(input.messages[0].content,/Record what made this occasion different from earlier ones/);
+ assert.match(input.messages[0].content,/Keep each private episode and any distinct preference disclosures restricted/);
+ const data=JSON.parse(input.messages[1].content);
+ const records=Array.isArray(data)?data:data.records;
+ assert.ok(records.some(r=>r.message===1&&r.text.includes(first)));
+ assert.ok(records.some(r=>r.message===3&&r.text.includes(second)));
 });
