@@ -1,0 +1,46 @@
+# Memory laboratory
+
+Run the deterministic laboratory without any provider or credentials:
+
+```sh
+node --test test/memory-lab*.test.js
+```
+
+It is also included in the regular test glob. Cases are synthetic, never copied
+from private user histories. The narrative devices are general inspirations:
+[dramatic irony and plot twists](https://en.wikipedia.org/wiki/Plot_twist),
+[mistaken identity](https://en.wikipedia.org/wiki/Mistaken_identity_(plot_device)),
+[unreliable narration](https://en.wikipedia.org/wiki/Unreliable_narrator),
+[time loops](https://en.wikipedia.org/wiki/Time_loop).
+
+## Invariants
+
+- A narrator's access, a guessed cause, object possession, and an NPC's
+  demonstrated awareness are different claims. An unrelated witness must not
+  gain permissions from a shared source, and a legitimate witness must not
+  lose access merely because the owner of another object is unclear.
+- A revision, fork, selected variant, explicit branch, dream, or flashback
+  cannot silently replay an incompatible source, relationship link, or answer.
+- An exact original quotation is necessary evidence, not a semantic guarantee.
+  Multiple people sharing a name do not become one entity.
+- An unresolved question is not a plot instruction. A later sourced answer
+  resolves it only in the appropriate timeline.
+- Beliefs, evolving motives, object associations, and exact writing retain
+  attribution and temporal scope, not universal truth or consent.
+- Compaction, retrieval, budgets, optional graph recall, and cache reuse must
+  keep authority and audience boundaries. Invalid old links remain inspectable
+  in storage but are not rendered as reviewed connections.
+
+The awareness matrix enumerates 540 combinations of cast, physical item,
+projection mode, source order, selective disclosures, invalid operations,
+timelines, and proof mutations. Other lab modules exercise disk-backed
+Chronicle approval, Genesis/Anima, Mirror, Nomina, Psyche, Metamorphosis,
+Palimpsest, Lacuna, Echoes, Relicarium, Divergence, graph and archive retrieval,
+Elastic and a local Awakening mock. An in-process completion stub captures
+actual outgoing HTTP request bodies and checks normal generation and
+regeneration. No external service is contacted.
+
+This laboratory tests application invariants and actual compiled/wire payloads,
+not whether arbitrary language models correctly interpret every literary scene.
+Expand fixtures when a new story pattern is identified; always assert both
+non-disclosure and legitimate availability.
