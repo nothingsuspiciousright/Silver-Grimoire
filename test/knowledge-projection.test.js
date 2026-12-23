@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {audienceProjection} from '../lib/knowledge-projection.js';
+import {emptyMemory,projectMemory} from '../lib/memory-core.js';
+import {compile,defaultPreset} from '../lib/spectrum-core.js';
+const text='Evan privately told Rowan about the blue van.';
+const original='Evan closed the door and told Rowan: "I drive a blue van."';
+const outside='Ivy knocked on the door.';
+const row=(i,mes)=>({mes,_memoryRef:{id:'r'+i,hash:createHash('sha256').update(mes).digest('hex')}});
+const rows=[row(0,'<ru>'+original+' '+outside+'</ru>'),row(1,'Ivy wonders who he is.')];
+const fact=(id,over={})=>({id,kind:'genesis',category:'event',scope:'current',source:rows[0]._memoryRef,quote:original,text,hidden:false,knows:[],...over});
+test('same-source private assertion defeats conflicting public copy; no recipients inferred or stored facts edited',()=>{
+ const proven=fact('p',{hidden:true,knows:['Evan','Rowan']});
+ const bad=fact('bad',{text:'Rowan learned which vehicle Evan drives.'});
+ const unrelated=fact('door',{quote:outside,text:'Ivy knocked.'});
+ const duplicate=fact('duplicate');
+ const f=[proven,bad,unrelated,duplicate],snapshot=structuredClone(f);
+ const res=audienceProjection(f,rows);
+ assert.deepEqual([...res.restricted],['bad','duplicate']);
+ for(const id of res.restricted){
+  const x=res.facts.find(x=>x.id===id);assert.equal(x.hidden,true);assert.deepEqual(x.knows,[]);
+ }
+ assert.equal(res.facts[2],unrelated);
+ assert.deepEqual(f,snapshot);
+ const memory={...emptyMemory(),mode:'chronicle',budget:24000,recent:1,facts:f};
+ const p=projectMemory(memory,rows,'','Ivy Rowan Evan blue van');
+ assert.equal(p.blocked,false);assert.equal(p.evidence.audienceProjection.restricted,2);
+ const verified=p.blocks.find(x=>x.source==='memory:verified').content;
+ assert.match(verified,/HIDDEN · KNOWS: Evan, Rowan/);
+ assert.match(verified,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
+ assert.doesNotMatch(verified,/KNOWS: Ivy/);
+ assert.match(verified,/GENESIS · event · Ivy knocked/);
+ assert.deepEqual(memory.facts,snapshot);
+});
+test('source-specific World Pulse anchor restricts only the identical claim, not other details or another source',()=>{
+ const f=fact('unqualified');
+ const other=fact('other',{source:rows[1]._memoryRef,quote:rows[1].mes});
+ const anchor={source:0,scope:'KNOWN',known:['Evan','Rowan'],text};
+ assert.deepEqual([...audienceProjection([f,other],rows,[anchor]).restricted],['unqualified']);
+ assert.equal(audienceProjection([f,other],rows,[{...anchor,scope:'UNSPECIFIED',known:[]}]).restricted.size,0);
+ assert.equal(audienceProjection([f,other],rows,[{...anchor,scope:'UNSPECIFIED',known:[],audienceDeferred:true}]).restricted.size,1);
+ assert.equal(audienceProjection([f],rows,[{...anchor,ref:{id:'r0',hash:'stale'}}]).restricted.size,0);
+ assert.equal(audienceProjection([f],[{...rows[0],worldPulseSwipeMismatch:true}],[anchor]).restricted.size,0);
+});
+test('normal RP compile carries claim-specific knowledge gate even outside Living projection',()=>{
+ const p=compile({rows,preset:defaultPreset(),memory:{...emptyMemory(),mode:'chronicle',budget:24000,recent:1},settings:{context:64000,output:1000},draft:'Ivy asks about him.'});
+ assert.equal(p.blocked,false);
+ const gate=p.messages.find(x=>typeof x.content==='string'&&x.content.includes('Character knowledge is claim-specific'));
+ assert.ok(gate);
+ assert.match(gate.content,/question presuppose an inaccessible fact/);
+});
+test('legacy valid hash but presence-only recipient is narrowed on delivery, not invalidated or persisted',()=>{
+ const source=rows[0]._memoryRef;
+ const p=fact('legacy',{hidden:true,knows:['Rowan','Ivy'],permissionProof:[{name:'Rowan',source,quote:original},{name:'Ivy',source,quote:'Ivy'}]});
+ const copy=structuredClone(p);
+ const m={...emptyMemory(),mode:'chronicle',budget:24000,recent:1,facts:[p]};
+ const projected=projectMemory(m,rows,'','Evan blue van');
+ assert.equal(projected.blocked,false);
+ assert.equal(projected.evidence.audienceProjection.narrowed,1);
+ assert.match(projected.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: Rowan · AUDIENCE PROOF UNCONFIRMED/);
+ assert.deepEqual(m.facts,[copy]);
+});
+test('World Pulse same-source restriction reaches real Genesis projection, and a mixed ownership row grants no audience',()=>{
+ const claim='Ivy photographed Bea wearing Evan’s scarf.';
+ const source=row(0,'<ru>Ivy photographed Bea wearing a scarf.</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify([{op:'ADD',id:'photo',kind:'state',text:claim,scope:'KNOWN',known:['Ivy','Bea']}])+'-->\n<en><details closed><summary>recap</summary>Ivy took a photograph.</details></en>');
+ const tail=row(1,'Ivy asks a shopkeeper whose scarf it is.');
+ const record=fact('legacy',{source:source._memoryRef,quote:'Ivy photographed Bea wearing a scarf.',text:claim});
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,facts:[record]};
+ const p=projectMemory(memory,[source,tail],'','Ivy scarf');
+ assert.equal(p.blocked,false);assert.equal(p.evidence.audienceProjection.restricted,1);
+ assert.equal(p.worldPulse.audienceDeferred,1);
+ assert.match(p.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
+ assert.match(p.blocks.find(x=>x.source==='memory:world-pulse').content,/Mixed observation and ownership/);
+ assert.equal(memory.facts[0].hidden,false);
+});
