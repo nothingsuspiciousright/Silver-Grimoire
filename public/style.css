@@ -2073,10 +2073,10 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
    never imported markup, and remain outside the narrative selection surface. */
 .manuscript-memory-ending{display:block;clear:both;min-width:0;margin:2px 0 0;color:var(--muted)}
 .manuscript-memory-ending>.memory-ending-star{
- display:grid;place-items:center;list-style:none;width:44px;height:36px;margin:0 auto;
+ display:grid;place-items:center;list-style:none;width:44px;height:30px;margin:0 auto;
  padding:0;border:0;background:none;box-shadow:none;cursor:pointer;
  color:color-mix(in srgb,var(--ink) 77%,transparent);
- font:400 23px/1 Georgia,serif;text-shadow:0 0 9px #e6ecf440;
+ font:400 14px/1 Georgia,serif;text-shadow:0 0 6px #e6ecf440;
  -webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;
 }
 .memory-ending-star::-webkit-details-marker{display:none}
@@ -2086,5 +2086,5 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 .memory-ending-panel{margin:2px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--surface) 55%,transparent);min-width:0}
 .memory-ending-section+.memory-ending-section{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .memory-ending-label{font:10px/1.5 var(--ui-font);letter-spacing:.12em;color:var(--muted);margin-bottom:5px}
-.memory-ending-source{margin:0;max-height:45vh;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:11px/1.6 monospace;color:var(--ink);user-select:text}
+.memory-ending-source{margin:0;max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:11px/1.6 monospace;color:var(--ink);user-select:text}
 body[data-theme=light] .memory-ending-star,body[data-theme=light] .manuscript-memory-ending[open]>.memory-ending-star{text-shadow:none}

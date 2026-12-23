@@ -682,3 +682,36 @@ test('silver memory ending reveals only the selected saved swipe, before poses',
  await expect(row.locator('.body')).toHaveText('Nothing new.');
  await expect(ending).toHaveCount(0);
 });
+
+test('small silver memory star allows ordinary scrolling through long annotations to the poses',async({page},testInfo)=>{
+ const longBlock='<!--SC_MEMORY\n'+Array.from({length:45},(_,i)=>'UNRESOLVED [subject: letter | thread: thread-'+i+']: Who sent the document?').join('\n')+'\n-->';
+ const raw='<ru>Ada inspected the archive.</ru>\n[CURRENT POSES AND PHYSICAL CONTACT]At the desk.[/CURRENT POSES AND PHYSICAL CONTACT]\n'+longBlock+'\n<en>She searched.</en>';
+ await page.goto('/');
+ await page.locator('#file').setInputFiles({name:'long-memory.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({name:'Narrator',is_user:false,mes:raw}))});
+ const row=page.locator('.message[data-id="0"]'),ending=row.locator('.manuscript-memory-ending'),star=ending.locator('summary'),source=ending.locator('pre'),viewport=page.locator('#viewport');
+ await expect(star).toHaveCSS('font-size','14px');
+ await expect(star).toHaveCSS('width','44px');
+ await star.tap({force:true}).catch(()=>star.click());
+ await expect(source).toBeVisible();
+ await expect(source).toHaveCSS('overflow-y','visible');
+ await expect(source).toHaveCSS('max-height','none');
+ // Begin the actual gesture over annotation text, not the margins or the
+ // main scrollbar. The outer reader must move even while the fold is open.
+ await source.evaluate(el=>{const v=document.querySelector('#viewport');v.scrollTop+=el.getBoundingClientRect().top-v.getBoundingClientRect().top-75});
+ await page.waitForTimeout(150);
+ const b=await viewport.boundingBox(),s=await source.boundingBox();
+ const x=Math.round(s.x+s.width/2),y=Math.round(b.y+Math.min(b.height*.63,240));
+ expect(y).toBeGreaterThan(s.y);expect(y).toBeLessThan(s.y+s.height);
+ const before=await viewport.evaluate(el=>el.scrollTop);
+ if(testInfo.project.use.hasTouch){
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+  for(let i=1;i<=5;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-i*28,id:1}]});await page.waitForTimeout(25)}
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ }else{await page.mouse.move(x,y);await page.mouse.wheel(0,220)}
+ await expect.poll(()=>viewport.evaluate(el=>el.scrollTop)).toBeGreaterThan(before+50);
+ expect(await source.evaluate(el=>el.scrollTop)).toBe(0);
+ await row.locator('.manuscript-stat').scrollIntoViewIfNeeded();
+ await expect(row.locator('.manuscript-stat')).toBeInViewport();
+ await expect(ending).toHaveAttribute('open','');
+});
