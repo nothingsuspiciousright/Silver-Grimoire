@@ -1059,3 +1059,82 @@ test('ordinary and explicit Manual-mode Anima audits repair old Psyche annotatio
   assert.equal((await n.chronicleSettings.get()).settings.auditorMode,manual?'manual':'intelligent');
  }
 });
+
+test('Lacuna closes only evidenced later questions in the normal Chronicle volume request',async t=>{
+ const {n}=await setup(t);
+ const {createChronicleService}=await import('../lib/chronicle-service.js');
+ const {EVIDENCE_START,EVIDENCE_END}=await import('../lib/chronicle-evidence.js');
+ const root=await mkdtemp(join(tmpdir(),'lacuna-volume-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const answer='Ada won the Lantern Contest.',cancel='Cara learned that the Spring Concert was permanently cancelled.';
+ const qWin='Will Ada win the Lantern Contest?',qCancel='Will Cara attend the Spring Concert?',qOpen='Will Bea discover the missing parcel?',qFalse='Will Dan visit the library?';
+ const row=text=>'<ru>'+text+'</ru><en><details closed><summary>recap</summary>'+text+'</details></en>';
+ let story=await n.create({title:'Lacuna fixture',text:row('Ada entered the Lantern Contest. Cara planned to attend the Spring Concert.')});
+ const append=async text=>{story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text:row(text)})};
+ const memory=async action=>{story=await n.mutate(story.id,{revision:story.revision,op:'memory',action});return (await n.memory(story.id,story.revision)).memory};
+ await append('Bea looked for the missing parcel. Dan considered visiting the library.');
+ await append(answer);
+ await append(cancel);
+ await append('Bea asked about the parcel but received no answer.');
+ await append('They rested.');
+ await memory({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ let m=await memory({type:'evidence-batch',origin:'model',from:1,to:2,kind:'both',items:[],questions:[{message:1,text:qWin},{message:1,text:qCancel},{message:2,text:qOpen},{message:2,text:qFalse}]});
+ const qid=Object.fromEntries(m.questions.map(q=>[q.text,q.id]));
+ m=await memory({type:'volume-draft',from:1,to:3});
+ m=await memory({type:'volume-apply',id:m.draft.id});
+ m=await memory({type:'volume-draft',from:4,to:5});
+ let calls=0;
+ const service=createChronicleService(root,n,null,async(url,o)=>{
+  calls++;
+  const wire=JSON.parse(o.body),packet=JSON.parse(wire.messages.at(-1).content);
+  assert.equal(packet.openQuestions.length,4);
+  assert.ok(packet.questionHistory.some(r=>r.message===3&&r.text.includes(answer)));
+  assert.ok(packet.records.some(r=>r.message===4&&r.text.includes(cancel)));
+  assert.match(wire.messages[0].content,/Lacuna review/);
+  const questionUpdates=[{id:qid[qWin],status:'resolved',answer:'Ada won.',message:3,quote:answer},{id:qid[qCancel],status:'obsolete',answer:'The concert was cancelled.',message:4,quote:cancel},{id:qid[qOpen],status:'resolved',answer:'Bea found it.',message:5,quote:'Invented answer.'},{id:qid[qFalse],status:'resolved',answer:'Dan visited.',message:2,quote:'Dan considered visiting the library.'}];
+  const text='- The concert was cancelled. [m4]\n\n- Bea still had no answer. [m5]\n<<<CHRONICLE_COMPLETE_4_5>>>\n'+EVIDENCE_START+'\n'+JSON.stringify({items:[],questions:[{message:4,text:qWin}],names:[],questionUpdates})+'\n'+EVIDENCE_END;
+  return streamResponse([event({choices:[{delta:{content:text},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const generated=await service.generate({story:story.id,revision:story.revision,op:'start',kind:'chronicle',draftId:m.draft.id,includeEvidence:true,connection:config,context:100000,maxOutput:8192},signal(),()=>{});
+ assert.equal(calls,1);assert.ok(generated.id);
+ const saved=await service.mutate({story:story.id,revision:story.revision,op:'commit',jobId:generated.id,autoApply:true});
+ m=(await n.memory(story.id,saved.revision)).memory;
+ assert.equal(calls,1);assert.equal(m.volumes.length,2);assert.equal(m.questions.length,4);assert.equal(m.facts.length,0);
+ const byText=Object.fromEntries(m.questions.map(q=>[q.text,q]));
+ assert.equal(byText[qWin].status,'resolved');assert.equal(byText[qWin].resolution.message,3);assert.equal(byText[qWin].resolution.quote,answer);
+ assert.equal(byText[qCancel].status,'obsolete');assert.equal(byText[qCancel].resolution.message,4);
+ assert.equal(byText[qOpen].status,'open');assert.equal(byText[qFalse].status,'open');
+ assert.ok(!m.volumes.at(-1).text.includes('questionUpdates'));
+ // Explicit removal of the review volume reopens older questions; originals remain untouched.
+ const removed=await n.mutate(story.id,{revision:saved.revision,op:'memory',action:{type:'volume-remove',id:m.volumes.at(-1).id}});
+ m=(await n.memory(story.id,removed.revision)).memory;
+ assert.equal(m.questions.filter(q=>q.status==='open').length,4);
+});
+
+test('Lacuna links keyed narrative annotations to the same question, and reopens a stale answer',async()=>{
+ const {collectLacunaQuestions,projectLacunaQuestions,applyQuestionUpdates,linkLacuna}=await import('../lib/lacuna.js');
+ const source={id:'origin',hash:'old'},later={id:'later',hash:'current'},refs=[source,later];
+ const text='Will Ada find the key?',answer='Ada found the key.';
+ const annotation={id:'psyche:fixture',kind:'unresolved',threadKey:'key',text,subject:'Ada',source,message:1,status:'attributed'};
+ const s={questions:[{id:'legacy',text,source,message:1}]};
+ collectLacunaQuestions(s,[annotation],refs,'volume-one');
+ assert.equal(s.questions.length,1);assert.equal(s.questions[0].threadKey,'key');
+ await applyQuestionUpdates(s,[{id:'legacy',status:'resolved',answer,quote:answer,message:2,source:later,sourceKind:'original'}],refs,async()=>({mes:'<ru>'+answer+'</ru>'}),'volume-two');
+ const questions=projectLacunaQuestions(s.questions,refs);
+ assert.equal(questions[0].status,'resolved');
+ const linked=linkLacuna({episodes:[annotation]},questions);
+ assert.equal(linked.episodes[0].lacuna.status,'resolved');
+ assert.equal(linked.lacuna.reviewedClosures,1);
+ assert.equal(projectLacunaQuestions(s.questions,[source,{...later,hash:'changed'}])[0].status,'open');
+});
+
+test('a branch inherits only Lacuna questions and closures from its retained source prefix',async()=>{
+ const {emptyMemory}=await import('../lib/memory-core.js');
+ const {inheritStableMemory}=await import('../lib/stable-memory.js');
+ const source={id:'m1',hash:'one'},later={id:'m2',hash:'two'};
+ const s=emptyMemory();s.mode='chronicle';s.questions=[{id:'q',text:'Will Ada find the key?',source,message:1,status:'resolved',resolution:{source:later,message:2,answer:'Ada found it.'}},{id:'future',text:'Will Bea open the lock?',source:later,message:2,status:'open'}];
+ const clone=inheritStableMemory(s,[source,later],{clone:true});
+ assert.deepEqual(clone.questions,s.questions);
+ const branch=inheritStableMemory(s,[source]);
+ assert.equal(branch.questions.length,1);assert.equal(branch.questions[0].status,'open');assert.equal(branch.questions[0].resolution,undefined);
+ assert.equal(s.questions[0].status,'resolved');
+});

@@ -588,3 +588,37 @@ test('automatic Anima proof repair button sends one explicit audit instead of op
  const saved=(await (await read()).json()).memory;
  expect(saved.facts).toHaveLength(1);expect(saved.facts[0].quote).toBe(original);expect(saved.facts[0].knows).toEqual(['Ada']);expect(calls).toBe(1);
 });
+
+test('Lacuna shows only open questions and keeps a sourced closure in its archive',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Lacuna '+randomUUID(),answer='Ada won the Lantern Contest.',question='Will Ada win the Lantern Contest?',open='Will Bea retrieve the parcel?';
+ const row=text=>'<ru>'+text+'</ru><en><details closed><summary>recap</summary>'+text+'</details></en>';
+ const create=await page.request.post(origin+'/api/stories',{headers,data:{title,text:row('Ada entered the Lantern Contest.')}});expect(create.ok()).toBeTruthy();let story=await create.json();
+ const mutate=async body=>{const r=await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,...body}});expect(r.ok()).toBeTruthy();story=await r.json()};
+ const memory=action=>mutate({op:'memory',action}),read=async()=>((await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json()).memory);
+ await mutate({op:'append',role:'assistant',text:row(answer+' Bea considered retrieving the parcel.')});
+ await mutate({op:'append',role:'user',text:'They rested.'});
+ await memory({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await memory({type:'evidence-batch',origin:'model',kind:'both',from:1,to:2,items:[],questions:[{message:1,text:question},{message:2,text:open}]});
+ let m=await read();const q=m.questions.find(x=>x.text===question),source=m.questions.find(x=>x.text===open).source;
+ await memory({type:'volume-draft',from:2,to:2});
+ m=await read();
+ await memory({type:'volume-generated-apply',id:m.draft.id,text:'Ada won. [m2]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],questionUpdates:[{id:q.id,status:'resolved',answer,quote:answer,message:2,source,sourceKind:'recap'}]}});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const panel=page.locator('#panel-content .memory-view');
+ await panel.getByText('Расширенные настройки',{exact:true}).click();
+ await panel.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true}).click();
+ const lacuna=panel.locator('details[data-memory-view-key="questions"]');
+ await expect(lacuna.locator(':scope > summary')).toHaveText('✧ Lacuna · открытые вопросы · 1');
+ await lacuna.locator(':scope > summary').click();
+ await expect(lacuna.getByText('#2 · '+open,{exact:true})).toBeVisible();
+ const archive=lacuna.locator('details[data-memory-view-key="closed-questions"]');
+ await archive.locator(':scope > summary').click();
+ await archive.getByText('Разрешён · #1 · '+question,{exact:true}).click();
+ await expect(archive.getByText(answer,{exact:true})).toBeVisible();
+ await expect(archive.getByText('Источник #2 · рекап · '+answer,{exact:true})).toBeVisible();
+});
