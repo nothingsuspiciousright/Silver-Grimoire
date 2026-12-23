@@ -764,6 +764,26 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const auditLog=details(auditorPanel,'Audit history · '+auditCount,'audit-history'),renderAudit=(x,page)=>note(page,x.status+' · '+x.reason);
    if(data.pagedCollections)mountRemoteMemoryPages(auditLog,{story:data.story,revision:data.revision,collection:'evidenceAuditLog',count:auditCount},async offset=>{const r=await fetch('/api/stories/'+data.story+'/memory-page?revision='+data.revision+'&collection=evidenceAuditLog&offset='+offset+'&limit=40',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()},renderAudit,{current:()=>same()&&auditLog.isConnected&&currentStory()?.revision===data.revision});else mountMemoryPages(auditLog,s.evidenceAuditLog??[],renderAudit);
    const list=details(evidence,'Кандидаты · '+s.candidates.length,'candidates'),selected=[];note(list,'Сначала свежие события · от последних сообщений к первым.');
+   const psychePending=pendingAudit.filter(c=>c.kind==='anima'&&c.slot?.startsWith('condition:psyche:'));
+   if(shared&&psychePending.length&&s.mode==='chronicle'&&!s.memoryPaused&&s.evidenceConfig?.anima!==false){
+    const repair=button(list,'✦ Автоматически найти доказательства Anima · '+psychePending.length,run(async()=>{
+     const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Выбери профиль API для Хроники.');
+     if(!confirm('Проверить психологические Anima ('+psychePending.length+') по оригиналам одним запросом аудита? Запрос расходует квоту; повтор только вручную. Если источник не подтверждает запись, она не попадёт в проверенную память.'))return;
+     if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту от повторного платного запроса.');
+     const controller=new AbortController();setStream(controller);status.textContent='✧ Anima · поиск оригинальных доказательств…';
+     try{
+      const expected={...story};
+      const v=await evidenceRequest({story:expected.id,revision:expected.revision,auditOnly:true,psycheRepairOnly:true,context:Number(shared.context.value),maxOutput:Number(shared.maxOutput.value),memoryReasoning:shared.memoryReasoning(),connection});
+      if(!same()||currentStory()?.revision!==expected.revision)return;
+      story=await adoptMemoryRevision(expected,v.revision);
+      const fresh=await load(false,true);if(!fresh)return;
+      if(v.auditStatus==='completed'&&!fresh.memory.candidates.some(c=>c.origin==='model'&&!c.auditRestored)){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;}
+      const ids=new Set(psychePending.map(c=>c.id)),results=(fresh.memory.evidenceReport?.results??[]).filter(x=>ids.has(x.id));
+      decisionStatus('✧ Anima · подтверждено '+results.filter(x=>x.status==='approve'||x.status==='consolidated').length+' · не подтверждено '+results.filter(x=>['quarantine','reject','error'].includes(x.status)).length+' · в очереди '+fresh.memory.candidates.filter(c=>ids.has(c.id)).length+(v.auditError?' · '+v.auditError:''));
+     }finally{setStream(null)}
+    },{singleAudit:true}));
+    repair.dataset.memoryManual='true';
+   }
    mountMemoryPages(list,s.candidates,(c,page)=>{
     const d=details(page,(c.kind==='unclassified'?'Уточнение типа при аудите':c.kind)+' · '+c.text.slice(0,70),'record:'+c.id);note(d,'Evidence: '+c.quote);if(c.hidden)note(d,'HIDDEN · '+(c.knows.join(', ')||'NONE CONFIRMED'));if(c.resonance)note(d,'✧ Search hints · '+Object.keys(c.resonance).join(', '));for(const warning of c.resonanceWarnings??[])note(d,'Search hint omitted: '+warning);
     if(c.kind==='unclassified'){

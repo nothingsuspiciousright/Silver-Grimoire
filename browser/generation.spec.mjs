@@ -547,3 +547,44 @@ test('manual Anima candidate explains missing original and repairs it from its o
  const m=(await read.json()).memory;
  expect(m.facts).toHaveLength(1);expect(m.facts[0].quote).toBe(original);expect(m.facts[0].knows).toEqual(['Ada']);expect(m.facts[0].hidden).toBe(true);expect(paid).toBe(0);
 });
+
+test('automatic Anima proof repair button sends one explicit audit instead of opening manual source picker',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Automatic Anima '+randomUUID(),original='Ада подозревала, что ключ украли.',recap='Ada suspected the key was stolen.';
+ const opening='<ru>'+original+'</ru>\n<!--SC_MEMORY\nINTERIOR [BELIEF | owner: Ada | known: Ada]: '+recap+'\n-->\n<en><details closed><summary>recap</summary>They walked home.</details></en>';
+ const create=await page.request.post(origin+'/api/stories',{headers,data:{title,text:opening}});expect(create.ok()).toBeTruthy();let story=await create.json();
+ const read=()=>page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers});
+ const mutate=async action=>{const r=await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,op:'memory',action}});expect(r.ok()).toBeTruthy();story=await r.json()};
+ await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await mutate({type:'evidence-batch',origin:'model',kind:'anima',from:1,to:1,items:[{kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:key',hidden:true,knows:['Ada'],message:1,quote:recap,text:recap}]});
+ const initial=await (await read()).json(),c=initial.memory.candidates[0];
+ await page.evaluate(({id})=>{
+  localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}));
+  localStorage.setItem('starlight-memory-aux:'+id+':chronicle',JSON.stringify({profile:'fixture',context:100000,maxOutput:8192}));
+ },{id:story.id});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const memory=page.locator('#panel-content .memory-view');
+ await memory.getByText('Расширенные настройки',{exact:true}).click();
+ // The one-shot operation honours a selected manual audit mode.
+ await memory.getByText('✧ Genesis · Anima settings',{exact:true}).click();
+ await memory.getByLabel('✧ Astral Auditor',{exact:true}).selectOption('manual');
+ await memory.getByLabel('Auxiliary API profile',{exact:true}).selectOption('fixture');
+ await memory.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true}).click();
+ const list=memory.locator('details[data-memory-view-key="candidates"]');await list.locator(':scope > summary').click();
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ let calls=0;await page.route('**/api/evidence/extract',async route=>{
+  calls++;const body=route.request().postDataJSON();expect(body.auditOnly).toBe(true);expect(body.psycheRepairOnly).toBe(true);expect(body.automaticVolumeAudit).toBeUndefined();
+  await mutate({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Original establishes the belief',privacy:'restricted',confirmedKnows:['Ada'],permissionProof:[{name:'Ada',message:1,quote:original}],citationProofs:[{message:1,quote:original}]}]});
+  await route.fulfill({json:{revision:story.revision,auditStatus:'completed',auditPending:0}});
+ });
+ page.on('dialog',dialog=>dialog.accept());
+ await list.getByRole('button',{name:/Автоматически найти доказательства Anima/}).click();
+ await expect(memory.locator('.library-status')).toContainText('подтверждено 1');
+ await expect(list.locator(':scope > summary')).toContainText('Кандидаты · 0');
+ const saved=(await (await read()).json()).memory;
+ expect(saved.facts).toHaveLength(1);expect(saved.facts[0].quote).toBe(original);expect(saved.facts[0].knows).toEqual(['Ada']);expect(calls).toBe(1);
+});

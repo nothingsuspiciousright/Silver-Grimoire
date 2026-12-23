@@ -1006,3 +1006,56 @@ test('manual review consolidates only an identical already verified Anima assert
  assert.equal(state.evidenceReport.results[1].status,'error');
  assert.equal(state.evidenceAuditLog[0].duplicateOf,'saved');
 });
+
+test('ordinary and explicit Manual-mode Anima audits repair old Psyche annotations in one provider request',async t=>{
+ const {n}=await setup(t);
+ const {createEvidenceService,buildAuditInput}=await import('../lib/evidence-service.js');
+ const original='Ада подозревала,⠀что ключ украли.',recap='Ada suspected the key was stolen.';
+ const absent='Bea believed the guide was lying.';
+ const storyRow=(prose,annotation,owner)=>'<ru>'+prose+'</ru>\n<!--SC_MEMORY\nINTERIOR [BELIEF | owner: '+owner+' | known: '+owner+']: '+annotation+'\n-->\n<en><details closed><summary>recap</summary>They walked home.</details></en>';
+ for(const manual of [false,true]){
+  const shared=await n.chronicleSettings.get();
+  await n.chronicleSettings.save({revision:shared.revision,settings:{auditorMode:manual?'manual':'intelligent',recent:1,budget:20000,recapsPerVolume:20,volumesPerEpoch:5,reservePercent:10,context:100000,maxOutput:8192}});
+  let story=await n.create({title:'Audit repair fixture '+manual,text:storyRow(original,recap,'Ada')});
+  story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text:storyRow('Беа открыла дверь.',absent,'Bea')});
+  story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+  const candidate=(message,quote,owner,slot)=>({kind:'anima',category:'condition',scope:'current',message,quote,text:quote,slot:'condition:psyche:'+slot,hidden:true,knows:[owner]});
+  const items=[candidate(1,recap,'Ada','ada:key'),candidate(2,absent,'Bea','bea:guide')];
+  if(manual)story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'anima',from:1,to:2,items}});
+  else{
+   // Exercise the automatic post-volume entry point with an actual applied
+   // Chronicle volume carrying the bundled extraction proposals.
+   story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'They rested.'});
+   story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'volume-draft',from:1,to:2}});
+   const draft=(await n.memory(story.id,story.revision)).memory.draft;
+   story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'volume-generated-edit',id:draft.id,text:'Two historical scenes.',jobId:'fixture-job',finish:'stop',bundledEvidence:{kind:'anima',items,questions:[]}}});
+   story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'volume-apply',id:draft.id}});
+  }
+  const record=await n.memory(story.id,story.revision);
+  assert.equal(record.memory.candidates.length,2);assert.ok(record.memory.candidates.every(c=>!c.citationRepair));
+  const input=await buildAuditInput(n,{story:story.id,context:100000,maxOutput:8192},{method:'fixture',measure:async m=>JSON.stringify(m).length},record);
+  const packet=JSON.parse(input.messages[1].content);
+  assert.ok(packet.candidates.every(c=>c.psycheCitation&&c.citationRepair?.[0]===c.message));
+  assert.match(input.messages[0].content,/restricted psychological Anima with citationRepair/);
+  assert.ok(packet.evidence.some(e=>e.message===1&&e.original?.complete&&e.original.text.includes('Ада подозревала,')));
+  let calls=0;
+  const extract=createEvidenceService(n,null,async(url,o)=>{
+   calls++;
+   const sent=JSON.parse(o.body),p=JSON.parse(sent.messages.at(-1).content);
+   assert.equal(p.candidates.length,2);
+   const a=p.candidates.find(c=>c.message===1),b=p.candidates.find(c=>c.message===2);
+   const normalized=original.replaceAll('⠀',' ');
+   const decisions=[{id:a.id,decision:'approve',reason:'Same state visible in original',privacy:'restricted',confirmedKnows:['Ada'],permissionProof:[{name:'Ada',message:1,quote:normalized}],citationProofs:[{message:1,quote:normalized}]},{id:b.id,decision:'quarantine',reason:'Only the annotation supports this belief'}];
+   return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+  });
+  const body={story:story.id,revision:story.revision,auditOnly:true,connection:config,context:100000,maxOutput:8192};
+  if(manual){const no=await extract(body,signal());assert.equal(no.auditStatus,'manual');assert.equal(calls,0);}
+  const result=await extract({...body,...(manual?{psycheRepairOnly:true}:{automaticVolumeAudit:true})},signal());
+  assert.equal(calls,1);assert.equal(result.auditStatus,'completed');
+  const m=(await n.memory(story.id,result.revision)).memory;
+  assert.equal(m.candidates.length,0);assert.equal(m.facts.length,1);assert.equal(m.evidenceQuarantine.length,1);
+  assert.equal(m.facts[0].quote,original);assert.deepEqual(m.facts[0].knows,['Ada']);assert.equal(m.facts[0].hidden,true);
+  assert.equal(m.facts[0].permissionProof[0].quote,original);assert.equal(m.facts[0].auditRevision.previousCitations[0].quote,recap);
+  assert.equal((await n.chronicleSettings.get()).settings.auditorMode,manual?'manual':'intelligent');
+ }
+});
