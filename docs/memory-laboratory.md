@@ -58,3 +58,20 @@ Nomina pair exists using bounded, collision-aware search spellings; these are
 not identity merges or permission grants. No model API is used. The synthetic
 auditor verdicts represent the intended decisions, not a benchmark of actual
 model reasoning.
+
+### Cache-boundary laboratory
+
+`test/memory-lab-cache.test.js` checks the compiler and actual native/OpenAI
+wire adapters against a long (~84k estimated input tokens) synthetic story,
+including live Personae, exact ECHO document recall, retrieved reference
+documents, depth-4 author note, a new user turn, and regeneration. It
+also exercises the real generation entry point with an in-process provider
+stub. Chronicle's unanchored dynamic projections stay after retained history;
+recap and prompt-regex depth account for the pending user turn consistently.
+With unchanged preset, static archive, settings and retained-history horizon,
+the new turn in the depth-4 fixture preserves 139 of 143 old history positions.
+Provider prefix bytes are a reproducible local measure, not a cache-hit or
+billing guarantee. A deliberate archive compression, budget/horizon change,
+dynamic early lore or preset macro, provider post-processing, or switching
+model/endpoint can change earlier units; do not freeze these semantics just
+to manufacture a larger cache hit.
