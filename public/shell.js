@@ -30,7 +30,7 @@ import {mountRegexStudio} from './regex-studio.js';
 const $=id=>document.getElementById(id);
 const groups=[
  ['Пространство',[['search','⌕','Scene Finder'],['character','♙','Персонажи'],['persona','✧','Персоны'],['gallery','▧','Celestial Gallery'],['lore','◇','Лорбуки']]],
- ['Повествование',[['memory','◈','Chronicle · Anima'],['summary','▱','Summary · Palimpest'],['arcana','♧','Arcana & Origin']]],
+ ['Повествование',[['memory','◈','Chronicle · Anima'],['summary','▱','Summary'],['arcana','♧','Arcana & Origin']]],
  ['Система',[['prompt','≋','Prompt Engine'],['regex','⌁','Regex & Macros'],['providers','⇄','Подключения'],['observatory','◉','Observatory'],['recovery','↻','Recovery Vault'],['appearance','☼','Appearance Studio'],['atmosphere','☾','Атмосфера'],['luminance','✦','Luminance'],['backup','▣','Backup Manager'],['starbridge','⇄','Starbridge · Переехать'],['migration','⇥','Migration Studio'],['settings','☷','Настройки']]]];
 // One visual identity per navigation destination, across desktop, Atlas and Orbit.
 const sectionGlyphs=new Map(groups.flatMap(([,items])=>items.map(([key,glyph])=>[key,glyph])));
@@ -62,8 +62,8 @@ const catalog={
  lore:"Silver Lorebooks",
  chatLore:"Лорбуки только для этого чата",
  memory:"Chronicle · Anima · Genesis",
- summary:"Summary · Palimpest",
- palimpest:"Palimpest",
+ summary:"Summary",
+ palimpest:"Ручная книга памяти",
  arcana:"Arcana & Diverse Origin",
  prompt:"Prompt Engine",
  regex:"Regex & Macros",

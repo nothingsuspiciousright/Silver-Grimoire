@@ -622,3 +622,31 @@ test('Lacuna shows only open questions and keeps a sourced closure in its archiv
  await expect(archive.getByText(answer,{exact:true})).toBeVisible();
  await expect(archive.getByText('Источник #2 · рекап · '+answer,{exact:true})).toBeVisible();
 });
+
+test('memory catalog exposes attributed Psyche evidence and separates Summary from emotional associations',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Psyche catalog '+randomUUID(),annotation='INTERIOR [BELIEF | owner: Ada | known: Ada]: Ada suspected the messenger.';
+ const opening='<ru>Ada watched the messenger warily.</ru>\n<!--SC_MEMORY\n'+annotation+'\n-->\n<en><details closed><summary>recap</summary>Ada watched the messenger.</details></en>';
+ const create=await page.request.post(origin+'/api/stories',{headers,data:{title,text:opening}});expect(create.ok()).toBeTruthy();let story=await create.json();
+ const mutate=async body=>{const r=await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,...body}});expect(r.ok()).toBeTruthy();story=await r.json()};
+ await mutate({op:'append',role:'user',text:'Later.'});
+ await mutate({op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ await mutate({op:'memory',action:{type:'volume-draft',from:1,to:1}});
+ const m=await(await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json();
+ await mutate({op:'memory',action:{type:'volume-apply',id:m.memory.draft.id}});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const panel=page.locator('#panel-content .memory-view');
+ await panel.getByText('Расширенные настройки',{exact:true}).click();
+ await panel.getByText('✧ Каталог памяти · Psyche / Echoes / Relicarium',{exact:true}).click();
+ await panel.getByRole('button',{name:'Обновить каталог и статистику',exact:true}).click();
+ await panel.getByText('✧ Psyche · наблюдения · 1',{exact:true}).click();
+ const card=panel.getByText('#1 · Субъективное убеждение · Ada · Ada suspected the messenger.',{exact:true});
+ await card.click();
+ await expect(panel.getByText('Источник: '+annotation,{exact:true})).toBeVisible();
+ await expect(panel.getByText(/Независимые права не подтверждены/)).toBeVisible();
+ expect(await page.locator('#orbit-menu [data-panel="summary"]').textContent()).not.toContain('Palimpest');
+});
