@@ -69,3 +69,15 @@ At 20k, cold jump p95 69/56 ms desktop/mobile, warm 20/15 ms, swipes 27/29 ms; 7
 ## Release gate
 
 Branch contamination, comment side effects and avoidable duplicate provider spending are release blockers. Avoid global memory disable or silently raising the budget. Expand this lab when other failures are found. Real-model narrative A/B and physical Android tests remain necessary; synthetic correctness cannot prove that a language model will obey every provided constraint.
+
+## Remediation after the laboratory — 2026-12-24
+
+All seven original TODO regressions have been converted into ordinary tests:
+
+- Selected valid World Pulse transactions route reviewed facts and Personae into their own named timeline before current-state grouping. Returning restores that branch's own state. Mixed transition sources cannot establish current truth; retained narrative archive/Psyche context is explicitly historical and not a disclosure. Original proofs and stored records remain intact.
+- A privately declared ECHO audience is retained only as an independent original-proof audit candidate; contradictory public markers do not borrow World Pulse holders.
+- Same-story recovery restore and generation start acquire mutually exclusive synchronous reservations. A base-scoped exclusive, durable provider-start receipt prevents reuse of the same job ID across process restart, including before the first token. Receipt retention and limitations: see generation-recovery-receipts.md.
+- Original and portable macro comments skip argument evaluation and nested control delimiters; hidden variable writes and inner conditional delimiters no longer escape the comment. Malformed/unterminated scopes fail closed. Original random remains intentionally nondeterministic.
+- The three transport tests now reserve enough fixture context to reach their actual assertions with the conservative tokenizer fallback; a separate explicit tiny-context test verifies refusal before transmission. The archive rotation fixture still fits either exact card, not both. No application budget has been enlarged and no proof validation relaxed.
+
+The dense 3k/10k replay after integrating branch/recovery changes still returned all 12 target rows with original holders within 24k. The prior report's seven failures are historical findings, not current TODO status. Physical Android, real provider/model A/B, the explicit 20k import limit, and old auxiliary Anima hints/Lacuna continuity across named-branch returns are separate remaining evaluation items.

@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {randomUUID} from 'node:crypto';
-import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
+import {randomUUID,createHash} from 'node:crypto';
+import {mkdtemp,rm,writeFile,readFile,readdir,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -25,6 +25,7 @@ async function local(t){
  const provider=createServer(async(req,res)=>{
   assert.equal(req.url,'/v1/chat/completions');for await(const _ of req){}
   calls++;response=res;
+  if(mode==='quiet')return; // provider received request, but no output yet
   if(mode==='success'){res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({model:'mock',choices:[{message:{content:'Committed answer'},finish_reason:'stop'}]}));return}
   res.writeHead(200,{'content-type':'text/event-stream'});
   res.write('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'Recovered fragment Ω'}}]})+'\n\n');
@@ -73,7 +74,7 @@ test('release fault lab: crash with a durable checkpoint restores once, rejects 
  const repeat=await l.req('/api/recovery',{op:'restore',id:entry.id,revision:s.revision});assert([404,409].includes(repeat.status));
  l.setMode('success');
  const duplicate=await l.req('/api/generate',request);const frames=await duplicate.text();
- assert.match(frames,/changed|revision/i);assert.equal(l.calls,1);
+ assert.equal(duplicate.status,409);assert.match(frames,/already used/i);assert.equal(l.calls,1);
  assert.equal((await l.json('/api/stories/'+s.id)).revision,saved.revision);
 });
 test('release fault lab: provider EOF never commits partial; changing story makes recovery copy-only',{timeout:45000},async t=>{
@@ -110,42 +111,79 @@ test('release fault lab: verified backup restoration is isolated; corrupt backup
  assert.equal((await l.json('/api/migration/libraries')).active,'original');
 });
 
-// Known release gap tracked as an expected-failing test until the HTTP recovery
-// mutation shares the same active-story guard as ordinary story mutations.
-test('release fault lab: an interrupted fragment cannot be restored while a new provider request is running',{timeout:45000,todo:'Recovery restore should return 409 while generation owns this story'},async t=>{
- const l=await local(t),s=await l.story();l.setMode('eof');
+test('release fault lab: an interrupted fragment cannot be restored while a new provider request is running',{timeout:45000},async t=>{
+ const l=await local(t),s=await l.story(),other=await l.story();l.setMode('eof');
  await (await l.req('/api/generate',l.gen(s,'First request'))).text();
- const entry=(await l.vault(s))[0];assert.equal(entry.canRestore,true);
+ await (await l.req('/api/generate',l.gen(other,'Other request'))).text();
+ const entry=(await l.vault(s))[0],otherEntry=(await l.vault(other))[0];
+ assert.equal(entry.canRestore,true);
  l.setMode('hold');const next=l.gen(s,'Second request');
  const running=await l.req('/api/generate',next),pending=running.text().catch(()=>null);
- await eventually(()=>l.calls===2,'second provider start');
+ await eventually(()=>l.calls===3,'third provider start');
  try{
-  const response=await l.req('/api/recovery',{op:'restore',id:entry.id,revision:s.revision});
-  const value=await response.json();
-  // If the bug is present, show both consequences without exposing text/key.
-  if(response.status===200){
-   l.finish();await pending;
-   const terminal=await l.receipt(s,next.jobId);
-   t.diagnostic('Observed: restore returned 200 while provider still running; active revision '+value.revision+', second job '+terminal.state+', upstream calls '+l.calls+', second error '+JSON.stringify(terminal.message));
-   assert.equal(terminal.state,'error');
-   const retained=(await l.vault(s)).find(x=>x.id!==entry.id);assert(retained);assert.equal(retained.canRestore,false);assert.equal((await l.json('/api/recovery?id='+retained.id)).text,'Recovered fragment Ω complete');
-   assert.equal((await l.json('/api/stories/'+s.id)).revision,s.revision+1);
-  }
-  assert.equal(response.status,409,'Recovery restore was not blocked during provider generation');
+  await l.json('/api/recovery',{op:'restore',id:entry.id,revision:s.revision},409);
+  assert.equal((await l.json('/api/stories/'+s.id)).revision,s.revision);
+  const restored=await l.json('/api/recovery',{op:'restore',id:otherEntry.id,revision:other.revision});
+  assert.equal(restored.revision,other.revision+1);
+  assert.equal((await l.receipt(s,next.jobId)).state,'running');
+  assert.equal(l.calls,3);
  }finally{l.finish();await pending}
+ const terminal=await l.receipt(s,next.jobId);assert.equal(terminal.state,'saved');
+ assert.equal((await l.json('/api/stories/'+s.id)).revision,s.revision+1);
+ const oldEntry=await l.json('/api/recovery?id='+entry.id);
+ assert.equal(oldEntry.canRestore,false);assert.equal(oldEntry.text,'Recovered fragment Ω');
+ assert.equal(l.calls,3);
 });
-
-// A server instance pin protects stale browser tabs, but a client which has
-// refreshed that pin can repeat an old in-flight ID at the unchanged revision.
-// A persisted minimal idempotency receipt would prevent a redundant provider hit.
-test('release fault lab: interrupted job ID cannot be replayed after restart before recovery',{timeout:45000,todo:'Server-owned job IDs are currently process-local'},async t=>{
+test('release fault lab: interrupted job ID cannot be replayed after restart before recovery',{timeout:45000},async t=>{
  const l=await local(t),s=await l.story(),b=l.gen(s);
  const first=await l.req('/api/generate',b),pending=first.text().catch(()=>null);
  await eventually(async()=>{return l.calls===1&&(await l.vault(s)).some(e=>e.chars>0)},'durable partial');
+ const dir=join(l.data,'generation-start-receipts'),filename=createHash('sha256').update(b.jobId).digest('hex')+'.started';
+ assert.deepEqual(await readdir(dir),[filename]);assert.equal((await lstat(join(dir,filename))).size,0);
  await l.stop();await pending;await l.start();
  l.setMode('eof');
- const repeated=await l.req('/api/generate',b);await repeated.text();
- if(l.calls!==1)t.diagnostic('Observed: same job ID and original revision accepted after new instance pin; provider calls '+l.calls+'; recovery fragments '+(await l.vault(s)).length+'; no automatic request was made by opening the new instance.');
+ await l.json('/api/generate',b,409);
  assert.equal((await l.json('/api/stories/'+s.id)).revision,s.revision);
+ assert.equal((await l.vault(s)).length,1);
  assert.equal(l.calls,1,'A reused interrupted generation ID reached provider after restart');
+ // A genuinely new ID can request a fresh reply; an old fragment remains copyable.
+ l.setMode('success');const retry=l.gen(s,'Retry with new ID');
+ assert.match(await (await l.req('/api/generate',retry)).text(),/"type":"saved"/);
+ assert.equal(l.calls,2);assert.equal((await l.vault(s))[0].canRestore,false);
+});
+test('release fault lab: explicit abort persists provider-start receipt; preflight failure does not',{timeout:45000},async t=>{
+ const l=await local(t),s=await l.story();
+ // A revision failure must never start a provider or consume a durable ID.
+ const bad=l.gen({...s,revision:s.revision+1});
+ assert.match(await (await l.req('/api/generate',bad)).text(),/changed|revision/i);
+ assert.equal(l.calls,0);
+ const dir=join(l.data,'generation-start-receipts');
+ assert.deepEqual(await readdir(dir).catch(e=>{if(e.code==='ENOENT')return [];throw e}),[]);
+ const request=l.gen(s);
+ const first=await l.req('/api/generate',request),pending=first.text();
+ await eventually(async()=>{return l.calls===1&&(await l.vault(s)).some(e=>e.chars>0)},'durable partial');
+ await l.json('/api/generation-job/stop',{story:s.id,id:request.jobId});
+ await pending;
+ assert.equal((await l.receipt(s,request.jobId)).state,'stopped');
+ assert.equal((await l.vault(s))[0].canRestore,true);
+ await l.stop();await l.start();
+ await l.json('/api/generate',request,409);assert.equal(l.calls,1);
+ // The previously rejected preflight ID, never sent upstream, is safe to use.
+ l.setMode('success');
+ assert.match(await (await l.req('/api/generate',l.gen(s,'Valid retry',bad.jobId))).text(),/"type":"saved"/);
+ assert.equal(l.calls,2);
+});
+
+test('release fault lab: crash before first provider token still prevents duplicate charge',{timeout:45000},async t=>{
+ const l=await local(t),s=await l.story();l.setMode('quiet');const request=l.gen(s);
+ const stream=await l.req('/api/generate',request),pending=stream.text().catch(()=>null);
+ await eventually(()=>l.calls===1,'quiet provider received request');
+ assert.equal((await l.vault(s)).length,0);
+ await l.stop();await pending;await l.start();
+ await l.json('/api/generate',request,409);
+ assert.equal(l.calls,1);
+ assert.equal((await l.vault(s)).length,0);
+ l.setMode('success');
+ assert.match(await (await l.req('/api/generate',l.gen(s))).text(),/"type":"saved"/);
+ assert.equal(l.calls,2);
 });

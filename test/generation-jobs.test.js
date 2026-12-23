@@ -41,3 +41,15 @@ test('stop racing initial upload prevents a paid start',()=>{
  assert.equal(jobs.hasActiveStory(b.story),false);
  assert.equal(jobs.start(input(b.story)).receipt.state,'running');
 });
+test('restore reserves the story before any asynchronous mutation; other story is independent',()=>{
+ const jobs=createGenerationJobs(),b=input(),other=input();
+ const release=jobs.reserveRestore(b.story);
+ assert.equal(jobs.hasActiveStory(b.story),true);
+ assert.throws(()=>jobs.start(b),/Recovery is restoring/);
+ assert.throws(()=>jobs.reserveRestore(b.story),/восстановление/);
+ const job=jobs.start(other);
+ assert.throws(()=>jobs.reserveRestore(other.story),/Генерация/);
+ release();jobs.finish(job,'saved');
+ assert.equal(jobs.hasActiveStory(b.story),false);
+ const next=jobs.start(b);assert.equal(next.receipt.state,'running');jobs.finish(next,'saved');
+});

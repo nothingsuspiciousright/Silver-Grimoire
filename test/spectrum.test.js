@@ -15,10 +15,18 @@ import {tmpdir} from 'node:os';
 const rows=[{mes:'<ru>Earlier scene</ru><en>Earlier recap</en>'},{is_user:true,mes:'The moon rises'},{mes:'Current answer'}];
 const p=(identifier,content,options={})=>({identifier,name:identifier,role:'system',content,...options});
 test('ST order, roles, depth and markers, facet, lore and stable macros',()=>{
- const preset={prompts:[p('a','{{char}} / {{user}} {{random::A::B}}'),p('personaDescription','',{marker:true}),p('chatHistory','',{marker:true}),p('late','Depth',{role:'user',injection_position:1,injection_depth:1}),p('worldInfoBefore','',{marker:true}),p('off','NEVER')],prompt_order:[{character_id:'undefined',order:[{identifier:'off',enabled:true}]},{character_id:100001,order:['a','personaDescription','worldInfoBefore','chatHistory','late','off'].map(identifier=>({identifier,enabled:identifier!=='off'}))}]};
+ const preset={prompts:[p('a','{{char}} / {{user}} {{pick::A::B}}'),p('personaDescription','',{marker:true}),p('chatHistory','',{marker:true}),p('late','Depth',{role:'user',injection_position:1,injection_depth:1}),p('worldInfoBefore','',{marker:true}),p('off','NEVER')],prompt_order:[{character_id:'undefined',order:[{identifier:'off',enabled:true}]},{character_id:100001,order:['a','personaDescription','worldInfoBefore','chatHistory','late','off'].map(identifier=>({identifier,enabled:identifier!=='off'}))}]};
  const input={preset,rows,seed:'fixed',character:{payload:{data:{name:'Elias'}}},persona:{name:'Mira',description:'Original',facets:[{id:'facet',name:'Adult',description:'Active description'}]},facet:'facet',books:[{id:'book',payload:{entries:{0:{key:['moon'],content:'Moon lore',position:0},1:{key:['unmatched'],content:'Never'}}}}],settings:{note:{enabled:true,text:'Note',depth:0,role:'assistant'}}};
- const a=compile(input);assert.deepEqual(a,compile(input));assert.equal(a.blocked,false);assert.equal(a.messages[1].content,'Active description');assert.match(a.messages[0].content,/Elias \/ Adult/);assert.equal(a.messages[2].content,'Moon lore');
+ const a=compile(input);assert.deepEqual(a,compile(input));assert.equal(a.blocked,false);assert.equal(a.messages[1].content,'Active description');assert.match(a.messages[0].content,/^Elias \/ Adult [AB]$/);assert.equal(a.messages[2].content,'Moon lore');
  assert.deepEqual(a.messages.slice(-3).map(x=>x.content),['Depth','Current answer','Note']);assert.equal(a.messages.at(-3).role,'user');assert.equal(a.lore[1].active,false);assert(!a.messages.some(x=>x.content==='NEVER'));
+});
+test('ST random choice returns a listed value; only portable mode is seeded deterministically',()=>{
+ const input={preset:{prompts:[p('a','{{random::A::B}}'),p('chatHistory','',{marker:true})]},rows,seed:'fixed'};
+ const output=Array.from({length:16},()=>compile(input));
+ assert(output.every(x=>!x.blocked&&x.warnings.length===0&&/^[AB]$/.test(x.messages[0].content)));
+ // The vendored upstream random intentionally rerolls; pick (above) is the
+ // correct stable macro. The portable implementation retains its seeded behavior.
+ if(output[0].macroEngine==='spectrum-portable')assert(output.every(x=>x.messages[0].content===output[0].messages[0].content));
 });
 test('legacy SillyTavern markers without roles compile identically without rewriting the input',()=>{
  const ids=['worldInfoBefore','worldInfoAfter','charPersonality','scenario','dialogueExamples','chatHistory','personaDescription'];
@@ -70,7 +78,7 @@ test('Sola macro dialect: block variables, trim, active persona and summary',()=
 test('inline setvar and nested values are request-local; malformed blocks warn',()=>{
  const preset={prompts:[p('a','{{setvar::x::Hello {{user}}}}'),p('b','{{getvar::x}}'),p('chatHistory','',{marker:true})]};
  const a=compile({preset,rows,persona:{name:'Mira'}});assert.equal(a.blocked,false);assert.equal(a.messages[0].content,'Hello Mira');
- const b=compile({preset:{prompts:[p('a','{{setvar::x}}No closer'),p('chatHistory','',{marker:true})]},rows});assert.equal(b.blocked,true);assert(b.warnings.some(x=>x.includes('Malformed setvar')));
+ const b=compile({preset:{prompts:[p('a','{{setvar::x}}No closer'),p('chatHistory','',{marker:true})]},rows});assert.equal(b.blocked,true);assert(b.warnings.some(x=>x===(b.macroEngine==='silly-original'?'Macro runtime warning: setvar':'Malformed setvar macro')));
 });
 
 test('recap savings are signed and allocated separately from whole history',()=>{const preset=defaultPreset();const rows=[{mes:'<ru>'+('Old narrative '.repeat(1600))+'</ru><en>Old recap '+('memory '.repeat(900))+'</en>'},{is_user:true,mes:'New question'},{mes:'<ru>'+('Recent narrative '.repeat(50))+'</ru><en>Recent recap</en>'},{is_user:true,mes:'Newest'}];const a=compile({preset,rows,settings:{recapOnly:true,recapDepth:0,context:2048,output:512}});assert(a.savings.whole.recap>a.savings.allocated.recap);assert(a.savings.whole.recap>0);assert(a.budget.dropped>0);assert.equal(a.savings.allocated.original-a.savings.allocated.final,a.savings.allocated.recap+a.savings.allocated.regex);});
@@ -116,7 +124,7 @@ test('ST comment and conditional macros preserve selected content and lazy branc
 test('ST condition truthiness and nested branch selection do not evaluate inactive writes',()=>{
  const preset={prompts:[p('a','{{setvar::v::original}}{{if off}}{{setvar::v::changed}}{{else}}{{if 0}}wrong{{else}}right{{/if}}{{/if}}'),p('b','{{getvar::v}}'),p('chatHistory','',{marker:true})]};
  const result=compile({preset,rows});assert.equal(result.blocked,false);assert.deepEqual(result.messages.slice(0,2).map(m=>m.content),['right','original']);
- const bad=compile({preset:{prompts:[p('a','{{if true}}unclosed'),p('chatHistory','',{marker:true})]},rows});assert.equal(bad.blocked,true);assert(bad.warnings.some(w=>w.includes('Malformed conditional')));
+ const bad=compile({preset:{prompts:[p('a','{{if true}}unclosed'),p('chatHistory','',{marker:true})]},rows});assert.equal(bad.blocked,true);assert(bad.warnings.some(w=>bad.macroEngine==='silly-original'?w==='Macro runtime warning: if':w.includes('Malformed conditional')));
 });
 
 test('optional Sola modules may be disabled and dialogue-example macros resolve from the character',()=>{

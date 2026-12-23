@@ -112,8 +112,10 @@ test('24k Living hand stays bounded when protected history alone exceeds target 
  const telescope='Ada knows the location of the silver telescope.';
  const compass='Noah knows the location of the amber compass.';
  const rs=[row(0,telescope),row(1,compass),row(2,'The next scene begins.')];
- const sectionA='Silver telescope observatory. '+('Astronomical observation. '.repeat(650));
- const sectionB='Amber compass workshop. '+('Cartographic observation. '.repeat(650));
+ // The fake char counter must fit either whole card plus current fixed
+ // guidance, while both cards together still exceed the 24k test budget.
+ const sectionA='Silver telescope observatory. '+('Astronomical observation. '.repeat(550));
+ const sectionB='Amber compass workshop. '+('Cartographic observation. '.repeat(550));
  const text=['# Entities',sectionA,'# Narrative Chronicle',sectionB,'# Hidden Knowledge','Ada knows the location of the silver telescope. Noah knows the location of the amber compass.'].join('\n');
  const archive={id:'bounded',title:'Bounded archive',from:1,to:2,source:[ref(0),ref(1)],text};
  const facts=[{id:'telescope',kind:'genesis',category:'secret',scope:'current',hidden:true,knows:['Ada'],quote:telescope,text:telescope,source:ref(0)},{id:'compass',kind:'genesis',category:'secret',scope:'current',hidden:true,knows:['Noah'],quote:compass,text:compass,source:ref(1)}];

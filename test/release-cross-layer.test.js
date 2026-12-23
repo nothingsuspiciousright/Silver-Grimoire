@@ -76,9 +76,6 @@ const psyche=p=>blocks(p).filter(x=>x.includes('SUBJECTIVE BELIEF')).join('\n');
 const names=p=>blocks(p).join('\n').match(/\[NOMINA[^\]]*\][\s\S]*?\[\/NOMINA\]/)?.[0]??'';
 const line=(p,needle)=>verified(p).split('\n').filter(l=>l.includes(needle));
 const collected=(s,rows,id)=>replayAnima(rows).active.find(r=>r.id===id);
-// Known release-blocking gaps are observable todos by default. CI can opt
-// into strict failing assertions once the underlying contract is repaired.
-const strictGap=reason=>process.env.STARLIGHT_STRICT_RELEASE==='1'?{}:{todo:reason};
 
 test('release cross-layer: one audited source history compiles the independent cells without widening knowledge',async()=>{
  const {s,rows,question}=await build();
@@ -121,13 +118,14 @@ test('release cross-layer: editing one selected disclosure does not expand audie
  assert.ok(s.facts.some(f=>f.category==='quote'&&f.quote===exactWords));
 });
 
-test('release cross-layer: a different World Pulse timeline must not label old reviewed state as current',strictGap('Reviewed Anima lacks named World Pulse branch isolation'),async()=>{
+test('release cross-layer: a different World Pulse timeline must not label old reviewed state as current',async()=>{
  const {s,rows}=await build();
  const rs=[...rows,row(10,env('The alternative timeline begins.',[],[{op:'BRANCH',id:'other'}])),row(11,env('Ronan Vale never met Iris in this timeline.'))];
  const p=compileScene(s,rs),p0=compileScene(s,rows);
  assert.equal(p.blocked,false,p.warnings.join('; '));
  assert.ok(line(p0,laterCustody).some(l=>l.includes('STATE KEY')));
  assert.equal(replayAnima(rs).active.length,0);
+ assert.match(blocks(p).join('\n'),/NAMED TIMELINE · current branch: other · explicitly routed source ranges: m12/);
  // Personae already guards temporal segments, and World Pulse resets.
  assert.ok(!line(p,laterHair).some(l=>l.includes('PERSONAE · PLAYER VIEW')));
  // Old reviewed Genesis/ECHO/Nomina may be narrator-accessible historical
@@ -137,7 +135,7 @@ test('release cross-layer: a different World Pulse timeline must not label old r
   'Old custody still asserted as current after timeline switch: '+old.join('\n'));
 });
 
-test('release cross-layer: returning to an existing named timeline restores profile and its own state',strictGap('Personae only recognizes uninterrupted temporal segments'),async()=>{
+test('release cross-layer: returning to an existing named timeline restores profile and its own state',async()=>{
  const {s,rows}=await build();
  const rs=[...rows,row(10,env('An alternative timeline starts.',[],[{op:'BRANCH',id:'other'}])),row(11,env('The alternative was abandoned.')),row(12,env('The original timeline resumes.',[],[{op:'BRANCH',id:'main'}])),row(13,env('Ronan Vale returns to the harbor.'))];
  const p=compileScene(s,rs);
@@ -148,13 +146,13 @@ test('release cross-layer: returning to an existing named timeline restores prof
   'World Pulse restored main but the existing verified Personae entry did not return.');
 });
 
-test('release cross-layer: explicit private dialogue with separate World Pulse evidence retains its exact proved recipients',strictGap('Whole-row private World Pulse guard strips ECHO holder candidates even with independently usable original dialogue'),async()=>{
+test('release cross-layer: explicit private dialogue with separate World Pulse evidence retains its exact proved recipients',async()=>{
  const {s,rows}=await build(),p=compileScene(s,rows);
  assert.ok(line(p,exactWords).some(l=>l.includes('HIDDEN · KNOWS: Ronan Vale, Iris')),
   'The exact spoken quote is present but its original, explicit readers are lost: '+line(p,exactWords).join('\n'));
 });
 
-test('release cross-layer: audited state from an alternate timeline cannot overwrite the resumed original',strictGap('Reviewed Anima latest-state key does not distinguish named branches'),async()=>{
+test('release cross-layer: audited state from an alternate timeline cannot overwrite the resumed original',async()=>{
  const {s,rows}=await build();
  const altCustody='Ronan Vale privately entrusted Celia with the brass astrolabe.';
  const branchRows=[...rows,row(10,env('The independent timeline begins.',[],[{op:'BRANCH',id:'other'}])),row(11,env(altCustody,[],[wp('astrolabe','item',altCustody,['Ronan Vale','Celia'])])),row(12,env('Celia wrapped the astrolabe in cloth.')),row(13,env('The dock remained empty.'))];
@@ -171,7 +169,43 @@ test('release cross-layer: audited state from an alternate timeline cannot overw
  const p=compileScene(s,back);
  assert.equal(p.blocked,false,p.warnings.join('; '));
  assert.equal(collected(s,back,'astrolabe').text,laterCustody);
+ assert.match(blocks(p).join('\n'),/NAMED TIMELINE · current branch: main/);
  const notHistorical=l=>!/HISTORICAL|other.branch|NARRATIVE SCOPE: alternate/i.test(l);
  assert.ok(!line(p,altCustody).some(l=>l.includes('STATE KEY')&&notHistorical(l)),
  'The alternate state appears current in the original timeline: '+line(p,altCustody).join('\n'));
+});
+
+test('release cross-layer: a rejected atomic branch operation and a contradictory selected swipe cannot route current evidence',async()=>{
+ const {s,rows}=await build();
+ const broken=row(10,env('The clock and route remained unsettled.',[],[{op:'BRANCH',id:'other'},{op:'CLOCK',time:'invalid'}]));
+ const valid=row(10,env('An alternate route begins.',[],[{op:'BRANCH',id:'other'}]));
+ const mismatch={...valid,swipes:[valid.mes,broken.mes],swipe_id:1};
+ for(const tentative of [broken,mismatch,{...valid,is_hidden:true}]){
+  const rs=[...rows,tentative,row(11,env('Iris met Ronan Vale at the harbor.'))];
+  const p=compileScene(s,rs);
+  assert.equal(replayAnima(rs.filter(r=>!r.is_hidden)).branch,'main');
+  assert.ok(line(p,laterCustody).some(l=>l.includes('STATE KEY')));
+ }
+});
+
+test('release cross-layer: returning to a branch cannot treat an ambiguous transition row as its new reviewed state',async()=>{
+ const {s,rows}=await build(),transition='Ronan Vale entrusted Ada with the brass astrolabe. The two timelines crossed.';
+ const rs=[...rows,row(10,env(transition,[],[{op:'BRANCH',id:'other'}])),row(11,env('Ada waited by the harbor.')),row(12,env('The original timeline resumes.',[],[{op:'BRANCH',id:'main'}])),row(13,env('Iris meets Ronan Vale again.'))];
+ const refsNow=refs(rs),read=reader(rs);
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:11,to:11,items:[candidate(11,transition,transition,{kind:'anima',category:'object',slot:'object:brass-astrolabe:custody',hidden:false,knows:[]})]},refsNow,read);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'public',reason:'The exact authored transition prose supports the quote.'}))},refsNow,read);
+ assert.ok(s.facts.some(f=>f.text===transition));
+ const p=compileScene(s,rs);
+ assert.ok(!line(p,transition).some(l=>l.includes('STATE KEY')));
+ assert.ok(line(p,laterCustody).some(l=>l.includes('STATE KEY')));
+});
+
+test('release cross-layer: a public ECHO marker on a restricted turn cannot acquire World Pulse holders',async()=>{
+ const {collectEchoCandidates,projectEchoPrivacy}=await import('../lib/echoes.js');
+ const e=marker('ECHO',{source:'self',quote:exactWords,speaker:'Ronan Vale',addressee:'Iris',context:'conversation',significance:'promise',scope:'current',hidden:false,knows:['Celia']});
+ const r=row(0,env(exactSpeech,[e],[wp('secret','knowledge',exactSpeech,['Ronan Vale','Iris'])]));
+ const [c]=collectEchoCandidates([{row:r,message:1}]);
+ assert.ok(c.hidden);
+ assert.deepEqual(c.knows,[]);
+ assert.match(projectEchoPrivacy(r,r.mes),/"hidden":true,"knows":\[\]/);
 });

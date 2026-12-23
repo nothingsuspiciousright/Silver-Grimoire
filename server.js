@@ -23,6 +23,7 @@ import {modelHealth} from './lib/model-health.js';
 import {createObservatory} from './lib/observatory.js';
 import {createGeneration} from './lib/generation.js';
 import {createGenerationJobs} from './lib/generation-jobs.js';
+import {createGenerationReceipts} from './lib/generation-receipts.js';
 import {createCorrespondence} from './lib/v-correspondence.js';
 import {createRecoveryVault,recoverableInterruption} from './lib/recovery-vault.js';
 import {createMemoryAuxiliary} from './lib/memory-auxiliary.js';
@@ -82,9 +83,9 @@ const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variab
 const promptTokenizer=createIsolatedTokenizer();let promptCounting=false;
 const linguisticInstaller=createLinguisticInstaller({onInstalled:()=>spectrum.resetLinguistics()});
 const observatory=createObservatory(root);
-const recoveryVault=createRecoveryVault(root,narrative,{onWarning:()=>console.error('[Starlight · Recovery Vault] Checkpoint write failed')});
+const generationJobs=createGenerationJobs(),generationReceipts=createGenerationReceipts(selection.base);
+const recoveryVault=createRecoveryVault(root,narrative,{reserveRestore:generationJobs.reserveRestore,onWarning:()=>console.error('[Starlight · Recovery Vault] Checkpoint write failed')});
 const generate=createGeneration(narrative,spectrum,identity,waitForProvider,observatory,console.log,recoveryVault);
-const generationJobs=createGenerationJobs();
 const replyToLetter=createCorrespondence(waitForProvider);
 const generateMemory=createMemoryAuxiliary(narrative,observatory);
 const summaries=createSummaryService(root,narrative,identity,observatory);
@@ -507,6 +508,8 @@ const server=createServer(async(req,res)=>{
       }
       job=generationJobs.start(body);
       const controller=job.controller;
+      await generationReceipts.assertUnused(job.receipt.id);
+      controller.signal.throwIfAborted();
       // A closed tab only removes the observer. The server finishes the paid
       // request and commits its revision; only the explicit Stop endpoint aborts.
       res.setTimeout(0);
@@ -521,7 +524,7 @@ const server=createServer(async(req,res)=>{
       };
       const connection=await credentials.resolve(body.connection);
       controller.signal.throwIfAborted();
-      const saved=await generate({...body,connection},controller.signal,emit);
+      const saved=await generate({...body,connection},controller.signal,emit,{beforeProvider:()=>generationReceipts.markStarted(job.receipt.id)});
       generationJobs.finish(job,'saved',{savedRevision:saved.revision});if(!res.destroyed&&!res.writableEnded)res.end();
      }catch(e){
       const signal=job?.controller.signal,message=e instanceof LibraryError?e.message:signal?.aborted?'Generation stopped':'Generation failed',recoverable=e?.vaultRecoverable===true||recoverableInterruption(e,signal);

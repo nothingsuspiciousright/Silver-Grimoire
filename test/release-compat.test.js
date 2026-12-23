@@ -6,7 +6,14 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {compile} from '../lib/spectrum-core.js';
 import {emptyMemory} from '../lib/memory-core.js';
-import {connection,requestCompletion} from '../lib/generation.js';
+import {connection,requestCompletion,createGeneration} from '../lib/generation.js';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createLibrary} from '../lib/library-store.js';
+import {createNarrative} from '../lib/narrative-store.js';
+import {createIdentity} from '../lib/identity-store.js';
+import {createSpectrum} from '../lib/spectrum-store.js';
 import {providerBody} from '../lib/gateway/index.js';
 
 const p=(identifier,content,options={})=>({identifier,name:identifier,role:'system',content,...options});
@@ -75,7 +82,7 @@ test('chronicle send/swipe keeps old content in the same wire prefix and late re
  }
 });
 
-function compileComments(mode){
+function compileComments(mode,extra=[]){
  const source=`
  import {compile} from './lib/spectrum-core.js';
  const p=(identifier,content,options={})=>({identifier,name:identifier,role:'system',content,...options});
@@ -86,7 +93,8 @@ function compileComments(mode){
  '{{// text {{incglobalvar::fixture}}}}Visible',
  '{{ // }}{{incglobalvar::fixture}}{{ /// }}Visible',
  '{{// ignored {{unknown}}}}Visible',
- '{{ // }}{{unknown}}{{ /// }}Visible'
+ '{{ // }}{{unknown}}{{ /// }}Visible',
+ ...${JSON.stringify(extra)}
  ];
  const out=cases.map(src=>{const r=compile({preset:{prompts:[p('a',src),p('chatHistory','',{marker:true})]},rows,globalVariables});return {mode:r.macroEngine,blocked:r.blocked,warnings:r.warnings,content:r.messages[0]?.content,changes:r.globalVariableChanges}});
  console.log(JSON.stringify(out));
@@ -99,8 +107,68 @@ test('portable comments are inert and cannot change variables',()=>{
  assert.deepEqual(output.map(o=>o.content),['yes','yes','Visible','Visible','Visible','Visible']);
  assert(output.every(o=>!o.blocked&&!o.warnings.length&&o.changes===null));
 });
-test('normal original macro engine must make nested inline/scoped comments inert',{todo:'Observed release blocker: hidden writes/unknown macros inside comments are evaluated by original runtime'},()=>{
+test('normal original macro engine makes nested inline/scoped comments inert',()=>{
  const output=compileComments('original');
  assert.deepEqual(output.map(o=>o.content),['yes','yes','Visible','Visible','Visible','Visible']);
  assert(output.every(o=>!o.blocked&&!o.warnings.length&&o.changes===null));
+});
+
+
+test('both engines hide nested comment scopes, conditional delimiters and escaped braces',()=>{
+ const cases=[
+  '{{//}}{{//}}{{incglobalvar::fixture}}{{///}}{{///}}Visible',
+  '{{//}}{{// text {{incglobalvar::fixture}}}}{{///}}Visible',
+  '{{comment::{{incglobalvar::fixture}}}}Visible',
+  '{{comment}}{{incglobalvar::fixture}}{{/comment}}Visible',
+  '{{// one::two::{{incglobalvar::fixture}}}}Visible',
+  String.raw`{{//}}A \{\{///\}\} {{incglobalvar::fixture}}{{///}}Visible`,
+  String.raw`\{\{// escaped text\}\}Visible`,
+  '{{if::true}}{{//}}{{/if}}{{incglobalvar::fixture}}{{///}}Visible{{/if}}',
+  '{{if::false}}{{//}}{{/if}}{{///}}{{incglobalvar::fixture}}{{/if}}Visible',
+  '{{if::true}}{{//}}{{else}}{{incglobalvar::fixture}}{{///}}Visible{{else}}WRONG{{/if}}',
+  '{{if::false}}{{//}}{{else}}{{incglobalvar::fixture}}{{///}}WRONG{{else}}Visible{{/if}}',
+  '{{setvar::v}}{{//}}{{/setvar}}{{incglobalvar::fixture}}{{///}}Visible{{/setvar}}{{getvar::v}}',
+  '{{comment}}{{//}}{{incglobalvar::fixture}}{{///}}{{/comment}}Visible',
+  '{{//}}{{$fixture = 8}}{{.flag = no}}{{///}}Visible'
+ ];
+ for(const mode of ['portable','original']){
+  const output=compileComments(mode,cases).slice(6);
+  assert.deepEqual(output.map(o=>o.content),cases.map((_,i)=>i===6?'{{// escaped text}}Visible':'Visible'));
+  assert(output.every(o=>!o.blocked&&!o.warnings.length&&o.changes===null));
+ }
+});
+
+test('malformed inline delimiter remains blocked in both engines',()=>{
+ for(const mode of ['portable','original']){
+  const output=compileComments(mode,['{{// unclosed {{incglobalvar::fixture}}Visible','{{//}}{{incglobalvar::fixture}}Visible']).slice(-2);
+  assert(output.every(o=>o.blocked&&o.warnings.length));
+ }
+});
+
+test('successful generation never persists writes inside comments; malformed comments cannot call provider',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'sc-release-macros-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const id=createIdentity(root),lib=createLibrary(root),n=createNarrative(root,lib,id),s=createSpectrum(root,n,id);
+ const story=await n.create({title:'Mock',text:'Opening'});
+ const content='{{setvar::flag::yes}}{{// {{setvar::flag::no}}}}{{//}}{{incglobalvar::counter}}{{///}}FLAG_{{getvar::flag}} {{incglobalvar::counter}}';
+ const preset=await s.save({name:'Comment fixture',preset:{prompts:[p('main',content),p('chatHistory','',{marker:true})]}});
+ await s.saveShared({settings:{preset:preset.id}});
+ await s.variableStore.save({revision:0,values:{counter:'4'}});
+ const preview=await s.preview({story:story.id,revision:story.revision,draft:'Hello'});
+ assert.equal(preview.blocked,false,preview.warnings.join(';'));assert.equal(preview.globalVariableChanges.counter,'5');
+ assert.equal((await s.variableStore.get()).values.counter,'4');
+ let calls=0;
+ const generate=createGeneration(n,s,id,async(_url,options)=>{
+  calls++;const body=JSON.parse(options.body);assert.match(JSON.stringify(body),/FLAG_yes/);assert(!JSON.stringify(body).includes('FLAG_no'));
+  return Response.json(response('openai'));
+ },null,()=>{});
+ const out=await generate({story:story.id,revision:story.revision,connection:{...config,stream:false},draft:'Hello'},new AbortController().signal,()=>{});
+ assert.equal(calls,1);assert.equal((await s.variableStore.get()).values.counter,'5');
+ const bad=await s.save({name:'Malformed comment fixture',preset:{prompts:[p('main','{{// malformed {{incglobalvar::counter}}After'),p('chatHistory','',{marker:true})]}});
+ await s.saveShared({settings:{preset:bad.id}});
+ await assert.rejects(generate({story:out.id,revision:out.revision,connection:{...config,stream:false},draft:'Again'},new AbortController().signal,()=>{}));
+ assert.equal(calls,1);assert.equal((await s.variableStore.get()).values.counter,'5');assert.equal((await n.snapshot(out.id)).revision,out.revision);
+ const badScope=await s.save({name:'Unclosed scope fixture',preset:{prompts:[p('main','{{//}}{{incglobalvar::counter}}After'),p('chatHistory','',{marker:true})]}});
+ await s.saveShared({settings:{preset:badScope.id}});
+ await assert.rejects(generate({story:out.id,revision:out.revision,connection:{...config,stream:false},draft:'Again'},new AbortController().signal,()=>{}));
+ assert.equal(calls,1);assert.equal((await s.variableStore.get()).values.counter,'5');assert.equal((await n.snapshot(out.id)).revision,out.revision);
 });
