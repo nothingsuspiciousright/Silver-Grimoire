@@ -1,7 +1,7 @@
 import {safeReferences} from './provider-options.js';
 import {appendImportedMarkup,hasImportedMarkup} from './imported-markup.js';
 import {nativeSettings} from './regex-core.js';
-import {isSolaDocumentMarkup,splitMessage,markdownBlocks,inlineTokens,displaySpaces,speechParts,recapInlineTokens,headerEffects,headerDisplayField,headerGlitch,legacyInlineTokens} from './manuscript-core.js';
+import {isSolaDocumentMarkup,splitMessage,markdownBlocks,inlineTokens,displaySpaces,speechParts,recapInlineTokens,headerEffects,headerDisplayField,headerGlitch,legacyInlineTokens,hiddenMemoryBlocks} from './manuscript-core.js';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 function markdownInline(host,text,drop,recap=false,depth=0){
  for(const token of (recap?recapInlineTokens(text):inlineTokens(text))){
@@ -61,6 +61,30 @@ function details(kind,text,label,rowId,index,folds,accents=true,rich=false){
  d.adoptFold=next=>{const src=next.foldSource;if(!src||src.key!==key)return false;if(text!==src.text||accents!==src.accents||rich!==src.rich){text=src.text;accents=src.accents;rich=src.rich;d.foldSource={...src};if(d.open){const fresh=el('div','fold-content');renderFold(fresh);reconcileStream(content,fresh);rendered=true}else rendered=false}return true};
  d.open=folds.has(key);if(d.open)fill();d.addEventListener('toggle',()=>{if(d.open){folds.add(key);if(folds.size>2000)folds.delete(folds.values().next().value);fill()}else folds.delete(key)});return d;
 }
+// A reader-only disclosure, deliberately separate from the delivered-memory
+// constellation and from all prose/recap rendering and copy projections.
+function memoryEnding(blocks,row,folds){
+ const d=el('details','manuscript-memory-ending'),key=row.id+':'+row.chosen+':memory-ending';
+ const summary=el('summary','memory-ending-star','✧');
+ summary.title='Скрытые аннотации памяти';summary.setAttribute('aria-label',summary.title);
+ const panel=el('div','memory-ending-panel');
+ d.append(summary,panel);
+ const fill=()=>{
+  if(!d.open){panel.replaceChildren();return}
+  if(panel.childElementCount)return;
+  for(const block of blocks){
+   const section=el('section','memory-ending-section');
+   section.append(el('div','memory-ending-label',block.kind),el('pre','memory-ending-source',block.text));
+   panel.append(section);
+  }
+ };
+ d.open=folds.has(key);fill();
+ d.addEventListener('toggle',()=>{
+  if(d.open){folds.add(key);if(folds.size>2000)folds.delete(folds.values().next().value)}else folds.delete(key);
+  fill();
+ });
+ return d;
+}
 export function renderManuscript(article,row,mode,folds,config){
  const native=nativeSettings(config);
  const body=el('div','body');if(mode==='raw'){body.textContent=String(row.text??'');article.append(body);return}
@@ -68,7 +92,11 @@ export function renderManuscript(article,row,mode,folds,config){
  // Book mode hides metadata, not safely rendered in-story documents.
  const rich=row.richProjection===true;
  const documentMarkup=text=>/<(?:details|section|article|div)\b[^>]*(?:\bdata-sola-document\s*=\s*['"](?:letter|note|diary|display)['"]|\bclass\s*=\s*['"][^'"]*\bsola-doc-card\b)/i.test(text);
+ const memoryBlocks=mode!=='book'&&row.role==='assistant'&&!row.temporary?hiddenMemoryBlocks(row.sourceText??row.text):[];
+ let memoryAdded=false;const appendMemory=()=>{if(!memoryAdded&&memoryBlocks.length){article.append(memoryEnding(memoryBlocks,row,folds));memoryAdded=true}};
  const {parts,large}=splitMessage(row.text,0,row.temporary===true&&!row.failure,rich,row.role==='user'),drop={pending:row.id===0&&row.role!=='system'&&document.body.dataset.drop!=='off'};
+ const lastNarrative=parts.findLastIndex(p=>['prose','transition','paper'].includes(p.kind));
+ const memoryAnchor=parts.findIndex((p,i)=>i>lastNarrative&&(p.kind==='stat'||p.kind==='recap'));
  // Keep .body restricted to narrative for legacy tests/selection. Put metadata beside it,
  // preserving ordering for transitions and in-story paper elements.
  let prose=body,added=false;function attach(){if(!prose.isConnected&&!article.contains(prose)){article.append(prose);added=true}}
@@ -84,6 +112,7 @@ export function renderManuscript(article,row,mode,folds,config){
   if(p.kind==='paper'&&!native.paper){attach();prose.append(el('p','native-plain',p.label));renderPart(prose,p.text,i);continue}
   if(p.kind==='paper'){attach();const isNote=/^NOTE(?: · |$)/i.test(p.label);const paper=el('section','manuscript-paper'+(isNote?' manuscript-note':''));paper.append(el('div','paper-title',isNote?'✧ '+p.label.replace(/^NOTE/i,'ЗАПИСКА')+' ✧':'✧ '+p.label));renderPart(paper,p.text,i);if(isNote){const last=paper.lastElementChild;if(last?.tagName==='P'&&/^[—–]\s*[^\n]{1,80}$/.test(last.textContent.trim()))last.classList.add('note-signature');const ornament=el('div','note-ornament','❦');ornament.setAttribute('aria-hidden','true');paper.append(ornament)}prose.append(paper);continue}
   if(mode==='book')continue;
+  if(i===memoryAnchor)appendMemory();
   const feature=p.kind==='stat'?'stat':p.kind;
   if(native[feature]===false){article.append(el('div','native-plain'+(p.kind==='reasoning'?' manuscript-reasoning':''),p.kind==='header'?p.fields.map(([k,v])=>k+': '+v).join('\n'):(p.label?p.label+'\n':'')+p.text));if(added)prose=el('div','body manuscript-continuation');continue}
   if(p.kind==='header'){
@@ -94,6 +123,7 @@ export function renderManuscript(article,row,mode,folds,config){
   if(added)prose=el('div','body manuscript-continuation');
  }
  if(!added){article.append(body)}
+ appendMemory();
  if(large)article.append(el('div','muted','Очень длинное сообщение · упрощённый рендеринг'));
  if(mode!=='book'&&row.role==='assistant'){const refs=safeReferences(row.references);if(refs.length){const d=el('details','recap celestial-references');d.append(el('summary','','✧ Celestial References · '+refs.length));const list=el('div','fold-content');for(const r of refs){const link=el('a','celestial-reference',r.title||new URL(r.url).hostname);link.href=r.url;link.target='_blank';link.rel='noopener noreferrer';list.append(link)}d.append(list);article.append(d)}}
 }

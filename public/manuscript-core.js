@@ -99,6 +99,15 @@ function importedPaper(lines,start,expected){
 // Original Sola Anima display scrub (anima.mjs blob 7991a32e17799f81782b83becf3412aeafdb4cea).
 const comment=()=>/<!--SC_WORLD_DELTA\s+([\s\S]*?)-->/g;
 export function stripDelta(s){return typeof s==='string'?s.replace(/\r?\n[\t ]*<!--SC_WORLD_DELTA\s+[\s\S]*?-->[\t ]*(?=\r?\n)/g,'').replace(comment(),'').replace(/(?:\r?\n[\t ]*)?<!--SC_WORLD_DELTA\b(?:(?!-->)[\s\S])*$/g,''):s;}
+// Only complete reserved envelopes; preserve the exact selected source bytes.
+export function hiddenMemoryBlocks(source){
+ const blocks=[];
+ for(const match of String(source??'').matchAll(/<!--([\s\S]*?)-->/g)){
+  const marker=/^[\s\u2800]*(SC_MEMORY|SC_WORLD_DELTA)[\s\u2800]+([\s\S]*?)$/i.exec(match[1]);
+  if(marker?.[2].trim())blocks.push({kind:marker[1].toUpperCase(),text:match[0]});
+ }
+ return blocks;
+}
 export function readingText(source){
  const text=stripDelta(stripMemoryNotes(String(source??'')));
  // Also cover older answers with inline annotations, partial streams and

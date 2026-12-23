@@ -650,3 +650,35 @@ test('memory catalog exposes attributed Psyche evidence and separates Summary fr
  await expect(panel.getByText(/Независимые права не подтверждены/)).toBeVisible();
  expect(await page.locator('#orbit-menu [data-panel="summary"]').textContent()).not.toContain('Palimpest');
 });
+
+test('silver memory ending reveals only the selected saved swipe, before poses',async({page},testInfo)=>{
+ const blockA='<!--SC_MEMORY\nINTERIOR [PRIVATE | owner: Ada | known: Ada]: Ada decided to keep the letter.\n-->';
+ const blockB='<!--SC_WORLD_DELTA [{"op":"ADD","id":"letter","text":"<img src=x onerror=alert(1)>"}]-->';
+ const first='<ru>Ada waited.</ru>\n[CURRENT POSES AND PHYSICAL CONTACT]At the desk.[/CURRENT POSES AND PHYSICAL CONTACT]\n'+blockA+'\n'+blockB+'\n<en>She waited.</en>';
+ const second='<ru>Ada left.</ru>\n<!--SC_MEMORY\nUNRESOLVED [subject: letter | thread: letter]: Who sent it?\n-->\n<en>She left.</en>';
+ await page.addInitScript(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([{name:'Fixture',pattern:'Ada waited',replacement:'Ada paused',flags:'g',enabled:true}])));
+ await page.goto('/');
+ await page.locator('#file').setInputFiles({name:'memory-ending.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({name:'Narrator',is_user:false,mes:first,swipes:[first,second,'<ru>Nothing new.</ru>'],swipe_id:0}))});
+ const row=page.locator('.message[data-id="0"]'),ending=row.locator('.manuscript-memory-ending'),star=ending.locator('summary'),source=ending.locator('pre');
+ await expect(row.locator('.body')).toHaveText('Ada paused.');
+ await expect(ending).toHaveCount(1);
+ await expect(row.locator('.body + .manuscript-memory-ending + .manuscript-stat')).toHaveCount(1);
+ await expect(ending).not.toHaveAttribute('open','');
+ await expect(source).toHaveCount(0);
+ await expect(star).toHaveCSS('-webkit-tap-highlight-color','rgba(0, 0, 0, 0)');
+ const tap=async()=>{if(testInfo.project.use.hasTouch)await star.tap();else await star.click()};
+ await tap();await expect(source).toHaveCount(2);
+ expect(await source.allTextContents()).toEqual([blockA,blockB]);
+ await expect(ending.locator('img')).toHaveCount(0);
+ await tap();await expect(source).toHaveCount(0);
+ await star.focus();await star.press('Enter');await expect(source).toHaveCount(2);
+ await row.getByRole('button',{name:'Следующий вариант',exact:true}).click();
+ await expect(row.locator('.body')).toHaveText('Ada left.');
+ await expect(source).toHaveCount(0);
+ await expect(row.locator('.manuscript-memory-ending + .manuscript-recap')).toHaveCount(1);
+ await tap();await expect(source).toHaveText(/Who sent it/);
+ await expect(source).not.toContainText('keep the letter');
+ await row.getByRole('button',{name:'Следующий вариант',exact:true}).click();
+ await expect(row.locator('.body')).toHaveText('Nothing new.');
+ await expect(ending).toHaveCount(0);
+});

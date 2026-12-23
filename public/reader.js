@@ -357,7 +357,7 @@ function makeRow(row){
   el.updateLive(row);return el;
  }
  const editing=editFor(row);if(editing&&mode.value!=='book'){renderInline(el,row,editing);decorateMarks(el,row);return el}
- renderManuscript(el,mode.value==='raw'?row:{...row,text:row.displayText??row.text,richProjection:row.displayText!==undefined&&row.displayText!==row.text},mode.value,folds,display.features());
+ renderManuscript(el,mode.value==='raw'?row:{...row,text:row.displayText??row.text,sourceText:row.text,richProjection:row.displayText!==undefined&&row.displayText!==row.text},mode.value,folds,display.features());
  const terminal=!!working&&!row.assistantWelcome&&!row.error&&row.role==='assistant'&&row.id===count-1;
  if(row.swipeCount>1||terminal){
   const controls=document.createElement('div');controls.className='swipes';
@@ -449,7 +449,7 @@ export function discardLive(restorePosition=true){
 // Track the native touch sequence, not the pointer sequence: Android may
 // cancel pointer events while a finger is still down. Preserve native pan-y.
 let swipeGesture=null,swipeClick=null;
-const swipeExcluded='button,[role=button],a,input,textarea,select,label,summary,[contenteditable],.post-menu,.inline-editor,.margin-anchor';
+const swipeExcluded='button,[role=button],a,input,textarea,select,label,summary,[contenteditable],.post-menu,.inline-editor,.margin-anchor,.memory-ending-panel';
 const hasSelection=()=>{const s=document.getSelection();return !!s&&!s.isCollapsed};
 function clearSwipe(){if(swipeGesture)swipeGesture.node.removeAttribute('data-swipe-intent');swipeGesture=null}
 function swipeNode(g){
