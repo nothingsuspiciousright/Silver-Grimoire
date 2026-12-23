@@ -852,6 +852,9 @@ test('close-relationship continuity reaches the real Chronicle generation reques
  const instruction=sent.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
  assert.match(instruction,/Preserve in the recap explicitly established or changed adult relationship preferences/);
  assert.match(instruction,/never prescribe a repeated scene, imply present consent/);
+ assert.match(instruction,/NPC INITIATIVE: Let NPCs initiate conversations, proposals and shared activities/);
+ assert.match(instruction,/without automatic escalation or forced novelty/);
+ assert.match(instruction,/free to accept, decline or redirect; remember only what actually happens/);
  assert.match(instruction,/never assume a lasting liking from one scene or compliance/);
  assert.match(instruction,/Name established adult sexual preferences or fetishes using precise neutral terminology without euphemisms/);
  assert.match(instruction,/retain the precise neutral name of an established adult sexual preference or fetish rather than generalizing it to affection/);
