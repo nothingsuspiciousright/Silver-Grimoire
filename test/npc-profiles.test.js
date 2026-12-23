@@ -143,3 +143,57 @@ test('profile returns ahead of a source-confirmed same-day meeting without forci
  const w=p.blocks.map(b=>b.content).join('\n');assert.match(w,/PERSONAE · PLAYER VIEW: player/);assert.match(w,/Bea speaks in short, dry sentences/);
  assert.match(w,/last-reviewed commitments/);
 });
+
+test('Personae: a named background NPC first contacted by phone can have a private source-bound profile; unseen office cutaway cannot',async()=>{
+ const {PROFILE_RULES,PROFILE_AUDIT}=await import('../lib/npc-profiles.js');
+ const role='Player heard Daniel West say over the phone: "I am your regional archivist."';
+ const voice='Daniel West addressed Player in a formal, measured voice.';
+ const unseen='Daniel West wore a red vest in his private office.';
+ const thought='Daniel West secretly feared losing his position.';
+ const p=role+' '+voice+'\n[MEANWHILE - distant office]\n'+unseen+' '+thought+'\n[MEANWHILE - END]\nPlayer hung up and returned to the garden.';
+ const priv={hidden:true,knows:['Player','Daniel West']};
+ const notes=[
+  marker('Daniel West','appearance','wardrobe','Daniel West wears a red vest.',unseen,priv),
+  marker('Daniel West','motive','career','Daniel West fears losing his position.',thought,priv),
+  marker('Daniel West','history','regional-role','Daniel West is Player’s regional archivist.',role,{basis:'learned',...priv}),
+  marker('Daniel West','voice','formal-delivery','Daniel West addressed Player in a formal, measured voice.',voice,priv)
+ ];
+ const r=build(0,p,notes[0]);r.mes=wrap(p,notes);r._memoryRef.hash=createHash('sha256').update(r.mes).digest('hex');
+ const found=profileMarkers([{message:1,row:r}]);
+ assert.deepEqual(found.map(f=>f.profileBasis),['learned','observed']);
+ assert.ok(found.every(f=>f.hidden&&f.knows.includes('Player')));
+ const s=mem(),rs=[r,row(1,'Player calls Daniel West again.')];
+ const pview=inspectNpcProfiles(s,rs).records[0];
+ assert.equal(pview.name,'Daniel West');
+ assert.deepEqual(new Set(pview.facets.map(f=>f.facet)),new Set(['history','voice']));
+ assert.ok(pview.facets.every(f=>f.status==='unreviewed'&&f.knows.length===0));
+ // Direct call may be retained immediately as provisional, never promoted into
+ // omniscience. A private recipient is required for a private player-view facet.
+ const m=projectMemory(s,rs,'','Daniel West',null,undefined,null,{playerName:'Player',sceneText:'Daniel West'});
+ const hints=m.blocks.find(b=>b.source==='memory:profile-hints');
+ assert.ok(hints);assert.match(hints.content,/regional archivist/);assert.doesNotMatch(hints.content,/red vest|losing his position/);
+ const c=compile({rows:rs,memory:s,preset:defaultPreset(),settings:{context:64000,output:1000},persona:{name:'Player'},draft:'Call Daniel West.'});
+ assert.equal(c.blocked,false);
+ const instruction=c.trace.findIndex(x=>x.source==='memory:profile-instruction');
+ assert.ok(instruction>=0);assert.match(c.messages[instruction].content,/secondary and background NPCs/);
+ assert.match(PROFILE_RULES,/phone call, letter, radio exchange/);assert.match(PROFILE_AUDIT,/directly heard calls/);
+});
+
+test('Personae: a missed phone-contact marker can be recovered by existing volume and original-proof audit',async()=>{
+ const {candidatePacket}=await import('../lib/candidate-contract.js');
+ const {memoryAction}=await import('../lib/memory-core.js');
+ const q='Daniel West told Player over the telephone: "I am your regional archivist."';
+ const off='Daniel West privately worried about his promotion.';
+ const rec='Player learned that Daniel West is the regional archivist. Daniel West privately worried about his promotion.';
+ const r=row(0,'<ru>'+q+'\n[MEANWHILE - office]\n'+off+'</ru><en><details closed><summary>recap</summary>'+rec+'</details></en>',{extra:{generation_identity:{user:'Player'}}});
+ const rs=[r,row(1,'Player waited.')],refs=rs.map(r=>r._memoryRef),read=async ref=>rs.find(r=>r._memoryRef.id===ref.id);
+ let s={...mem(),recent:1};s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
+ const propose=(facet,aspect,text,quote)=>({kind:'anima',category:'condition',scope:'current',slot:'',due:'',hidden:true,knows:['Daniel West','Player'],message:1,quote,text,profile:{owner:'Daniel West',observer:'Player',basis:'learned',facet,aspect}});
+ const packet=candidatePacket({items:[propose('history','regional-role','Daniel West is Player’s regional archivist.','Player learned that Daniel West is the regional archivist.'),propose('motive','promotion','Daniel West privately worried about his promotion.',off)],questions:[],names:[]},{combined:true});
+ s=await memoryAction(s,{type:'volume-generated-apply',id:s.draft.id,sourceFrom:1,finish:'stop',jobId:'phone-profile',text:rec,bundledEvidence:{kind:'both',...packet}},refs,read);
+ const c=s.candidates.find(x=>x.text.includes('regional archivist'));assert.ok(c);
+ assert.ok(!s.candidates.some(x=>x.text.includes('promotion')));
+ await grant(s,rs,c,{privacy:'restricted',confirmedKnows:['Daniel West','Player'],permissionProof:['Daniel West','Player'].map(name=>({name,message:1,quote:q})),originalProof:{message:1,quote:q}});
+ assert.equal(s.facts.length,1,JSON.stringify(s.evidenceQuarantine));
+ const group=inspectNpcProfiles(s,rs).records[0];assert.equal(group.facets[0].status,'current');assert.deepEqual(group.facets[0].knows,['Daniel West','Player']);assert.equal(group.facets[0].quote,q);
+});
