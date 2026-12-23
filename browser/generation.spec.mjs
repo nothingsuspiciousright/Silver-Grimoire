@@ -443,3 +443,33 @@ test('astrolabe still stops an attached live request and retains its received fr
   expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });
+
+test('expanded message actions hide the ellipsis and distinguish full and clean copy',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ const raw='<ru>Literary text.</ru>\n<en>Technical recap.</en>';
+ await page.locator('#narrative-name').fill('Copy actions '+randomUUID());await page.locator('#narrative-text').fill(raw);await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');
+ await expect(row.locator('.body')).toHaveText('Literary text.');
+ const more=row.locator('button[aria-label="Действия сообщения"]'),menu=row.locator('.post-menu'),rawCopy=row.locator('button.raw-message-copy');
+ const clean=menu.locator('button[aria-label="Копировать чистый текст"]');
+ await expect(more).toBeVisible();await expect(menu).toBeHidden();
+ await more.click();await expect(more).toBeHidden();await expect(menu).toBeVisible();
+ const rawPath=await rawCopy.locator('path').getAttribute('d'),cleanPath=await clean.locator('path').getAttribute('d');
+ expect(rawPath).not.toBe(cleanPath);
+ // Clicking ordinary prose dismisses the expanded strip and restores its opener.
+ await row.locator('.body').click();await expect(menu).toBeHidden();await expect(more).toBeVisible();
+ // Keyboard users can still open, enter, and escape the hidden-opener menu.
+ await more.focus();await more.press('Enter');await expect(menu).toBeVisible();await expect(more).toBeHidden();
+ await expect(menu.getByRole('button',{name:'Промпт / Payload'})).toBeFocused();
+ await page.keyboard.press('Escape');await expect(menu).toBeHidden();await expect(more).toBeFocused();
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedActionText=text}}}));
+ await rawCopy.click();expect(await page.evaluate(()=>window.__copiedActionText)).toBe(raw);
+ await expect(rawCopy.locator('path')).toHaveAttribute('d',rawPath,{timeout:5000});
+ await more.click();await clean.click();
+ expect(await page.evaluate(()=>window.__copiedActionText)).toBe('Literary text.');
+ // The success checkmark must restore the clean-text glyph, not the raw-copy glyph.
+ const cleanSlot=menu.locator('button.luminance-mark').last();
+ await expect(cleanSlot.locator('path')).toHaveAttribute('d',cleanPath,{timeout:5000});
+ await expect(clean).toBeVisible();
+ await row.locator('.body').click();await expect(more).toBeVisible();
+});
