@@ -863,6 +863,8 @@ test('close-relationship continuity reaches the real Chronicle generation reques
  assert.match(instruction,/Name established adult sexual preferences or fetishes using precise neutral terminology without euphemisms/);
  assert.match(instruction,/For consequential adult intimate encounters, preserve the specific non-graphic episode/);
  assert.match(instruction,/not merely that intimacy occurred/);
+ assert.match(instruction,/Distinguish giving from receiving whenever the roles are meaningful and explicitly supported/);
+ assert.match(instruction,/leave unestablished roles unknown/);
  assert.match(instruction,/retain the precise neutral name of an established adult sexual preference or fetish rather than generalizing it to affection/);
  const p=await s.preview({story:story.id,revision:story.revision,draft:'A new day',generationMode:'send'});
  const wire=p.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
@@ -888,8 +890,15 @@ test('relationship preferences remain restricted, and later evidence updates rat
   assert.match(prompt,/partner-specific versus general preferences and temporary context/);
   assert.match(prompt,/Preserve distinctive shared nicknames, private jokes, rituals/);
   assert.match(prompt,/Keep each private episode and any distinct preference disclosures restricted/);
+  assert.match(prompt,/Distinguish giving from receiving whenever the roles are meaningful and explicitly supported/);
+  assert.match(prompt,/mutual only if both directions are established/);
  }
  assert.match(ANIMA_CONTINUITY_RULES,/specific to owner, counterpart \(if relevant\) and aspect/);
+ assert.match(ANIMA_CONTINUITY_RULES,/Keep giving and receiving preferences separate/);
+ assert.match(AUDIT_INSTRUCTION,/Verify the direction against the original source/);
+ const {ANIMA_GUIDANCE}=await import('../lib/world-pulse/anima.mjs');
+ assert.match(ANIMA_GUIDANCE,/Keep distinct directions separate/);
+ assert.match(ANIMA_GUIDANCE,/leave unestablished roles unknown/);
  assert.match(AUDIT_INSTRUCTION,/do not promote a single encounter, compliance, silence or retelling to a stable liking/);
  assert.match(AUDIT_INSTRUCTION,/A factual name alone is not an explicit sexual description/);
  assert.match(AUDIT_INSTRUCTION,/retain supported distinguishing non-graphic details and consequences rather than reducing the whole event to generic intimacy/);
