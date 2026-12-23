@@ -71,6 +71,6 @@ test('World Pulse same-source restriction reaches real Genesis projection, and a
  assert.equal(p.blocked,false);assert.equal(p.evidence.audienceProjection.restricted,1);
  assert.equal(p.worldPulse.audienceDeferred,1);
  assert.match(p.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
- assert.match(p.blocks.find(x=>x.source==='memory:world-pulse').content,/Mixed observation and ownership/);
+ assert.match(p.blocks.find(x=>x.source==='memory:world-pulse').content,/Ownership omitted/);
  assert.equal(memory.facts[0].hidden,false);
 });

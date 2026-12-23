@@ -8,7 +8,7 @@ const memory={mode:'chronicle',recent:1,facts:[],volumes:[]};
 const mixedText='Ivy photographed Bea in Evan’s scarf.';
 const add=(id,text,known,scope='KNOWN',kind='knowledge')=>({op:'ADD',id,text,known,scope,kind});
 const mixed=()=>row('Ivy took a photograph of Bea wearing a scarf.',[add('ivy_photo',mixedText,['Ivy','Bea'])]);
-test('mixed observational ownership is deferred, not permanently lost or rewritten',()=>{
+test('mixed observational ownership is redacted, not permanently lost or rewritten',()=>{
  const source=mixed(),journal=replayAnima([source]);
  assert.deepEqual(journal.active[0].known,['Ivy','Bea']);
  assert.equal(journal.active[0].text,mixedText);
@@ -16,10 +16,10 @@ test('mixed observational ownership is deferred, not permanently lost or rewritt
  const r=p.audienceAnchors[0];
  assert.equal(p.diagnostics.audienceDeferred,1);
  assert.equal(r.text,mixedText);assert.deepEqual(r.known,[]);assert.equal(r.scope,'UNSPECIFIED');assert.equal(r.source,0);assert.equal(r.created,0);assert.equal(r.audienceDeferred,true);
- assert.match(p.base,/"id":"ivy_photo"[^\n]+"scope":"UNSPECIFIED","known":\[\][^\n]*"audienceWarning"/);
- assert.doesNotMatch(p.base,/"known":\["Ivy","Bea"\]/);
+ assert.match(p.base,/"id":"ivy_photo"[^\n]+"scope":"KNOWN","known":\["Ivy","Bea"\][^\n]*"audienceWarning"/);
+ assert.match(p.base,/Ivy photographed Bea in a scarf/);assert.doesNotMatch(p.base,/Evan’s scarf/);
  const compact=animaPrompt(journal,{compactActive:true});
- assert.match(compact,/Mixed observation and ownership/);assert.doesNotMatch(compact,/\["Ivy","Bea"\]/);
+ assert.match(compact,/Ownership omitted/);assert.match(compact,/\["Ivy","Bea"\]/);assert.doesNotMatch(compact,/Evan’s scarf/);
  assert.match(source.mes,/"known":\["Ivy","Bea"\]/);
  assert.match(p.base,/each listed knower must know EVERY qualifier/);
  assert.match(REVIEW_GUIDANCE,/Witnessing or photographing a scarf does not establish knowledge/);
@@ -68,4 +68,32 @@ test('identical reviewed full-claim permission proof permits the existing audien
  assert.equal(project({...fact,permissionProof:[]}).diagnostics.audienceDeferred,1);
  assert.equal(project({...fact,text:'Ivy photographed Bea wearing a scarf.'}).diagnostics.audienceDeferred,1);
  assert.equal(project({...fact,source:{id:'source',hash:'stale'}}).diagnostics.audienceDeferred,1);
+});
+
+test('observation of a person, school premises, and explicitly reported private dialogue retain their original audiences',()=>{
+ const facts=[
+  {text:"Nolan told Rowan privately that Bea was inside Evan's RV during his visit, that he saw her bicycle, and fears she photographed him.",known:['Nolan','Rowan']},
+  {text:"Nolan confirmed the old bicycle belongs to Bea after seeing her lock it at Oakwood's main entrance.",known:['Nolan']},
+  {text:"Ada saw the bruise on Bea's neck; Cy signaled not to ask.",known:['Ada','Cy']},
+  {text:"Nolan walked past Bea's locker, which Ivy noticed.",known:['Nolan','Ivy']},
+  {text:"Studying Ivy's forwarded bathroom photo alongside Bea's print, Rowan decided to see whether Bea signs the form.",known:['Rowan']},
+  {text:"Cy met Bea at Oakwood's bike rack and saw her off.",known:['Cy','Bea']}
+ ];
+ for(const data of facts){
+  const entry={...data,scope:'HIDDEN'};
+  assert.equal(audienceGuard(entry),entry,entry.text);
+ }
+});
+test('compound observation keeps independent details and the declared audience while owner is removed',()=>{
+ const text="Ivy saw a mark on Bea's neck, smelled tobacco on Evan's wool scarf, photographed the mark, and threatened to tell Rowan.";
+ const r={id:'compound',text,known:['Ivy','Bea'],scope:'HIDDEN',status:'active'};
+ const view=audienceGuard(r);
+ assert.equal(view.text,"Ivy saw a mark on Bea's neck, smelled tobacco on a wool scarf, photographed the mark, and threatened to tell Rowan.");
+ assert.deepEqual(view.known,r.known);assert.equal(view.scope,r.scope);
+ assert.equal(r.text,text);assert.ok(view.audienceWarning);
+ // The full older claim still cannot grant ownership through the Genesis anchor.
+ const source=row('Ivy saw a mark and smelled tobacco on a scarf.',[add('compound',text,r.known,'HIDDEN')]);
+ const p=projectWorldPulse([source],memory);
+ assert.match(p.base,/smelled tobacco on a wool scarf/);assert.doesNotMatch(p.base,/Evan's wool scarf/);
+ assert.equal(p.audienceAnchors[0].text,text);assert.deepEqual(p.audienceAnchors[0].known,[]);
 });
