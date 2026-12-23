@@ -1,0 +1,747 @@
+import {openLegacyArchive} from './fixtures.mjs';
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+test('connection profiles and streamed UI, keys not persisted',async({page})=>{
+ const title='Generation '+randomUUID();await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(title);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('Opening');await expect(page.locator('.message .post-tokens')).toHaveText('≈2t');
+ // No remote API access: emulate the local generation transport.
+ await page.evaluate(()=>{localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}))});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Отправить модели',exact:true})).toBeVisible();
+ let release;const gate=new Promise(resolve=>{release=resolve});await page.route('**/api/generate',async route=>{
+  await gate;const body=route.request().postDataJSON();expect(body.connection.model).toBe('mock');expect(body.draft).toBe('Hello');
+  await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'request',model:'mock'})+'\n'+JSON.stringify({type:'delta',text:'Partial output'})+'\n'+JSON.stringify({type:'error',message:'Mock interruption'})+'\n'});
+ });
+ await page.getByLabel('Черновик сообщения').fill('Hello');await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+ await expect(page.locator('#viewport .live-message.assistant')).toBeVisible();await expect(page.locator('#viewport .live-message.assistant .post-tokens')).toHaveText('≈ t');await expect(page.locator('#generation-stop svg')).toBeVisible();await expect(page.locator('#generation-preview')).toHaveCount(0);release();await expect(page.locator('#viewport .live-failed .live-error')).toContainText('Mock interruption');await expect(page.getByRole('button',{name:'Закрыть ошибку',exact:true}).locator('svg')).toHaveCount(1);await expect(page.getByRole('button',{name:'Закрыть ошибку',exact:true})).toHaveCSS('width','32px');await expect(page.locator('#viewport .live-failed .body')).toHaveText('Partial output');await expect(page.locator('#viewport .live-failed .post-tokens')).toHaveText('≈4t');await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Hello');
+ expect(await page.evaluate(()=>localStorage.getItem('starlight-connections-v1'))).not.toContain('"key":');
+});
+
+test('left swipe generates at the end, including first answer; existing swipes stay local',async({page})=>{
+ const title='Swipe '+randomUUID();await page.goto('/');
+ await page.evaluate(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}})));
+ await page.reload();await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(title);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');
+ const next=()=>row.getByRole('button',{name:'Сгенерировать новый вариант',exact:true});
+ await expect(next()).toBeEnabled();await expect(row.locator('.swipes span')).toHaveText('1 / 1');
+ let calls=0;
+ await page.route('**/api/generate',async route=>{
+  calls++;const b=route.request().postDataJSON();expect(b.mode).toBe('regenerate');expect(b.swipe).toBe(true);expect(b.draft).toBe('');
+  const origin=new URL(route.request().url()).origin;
+  const current=await (await page.request.get(origin+'/api/stories/'+b.story)).json();
+  const response=await page.request.post(origin+'/api/stories/'+b.story,{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{revision:b.revision,op:'alternate',message:current.rowIds[0],text:'Generated '+calls}});
+  expect(response.ok()).toBeTruthy();const saved=await response.json();
+  await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'delta',text:'Generated '+calls})+'\n'+JSON.stringify({type:'saved',story:saved.id,revision:saved.revision})+'\n'});
+ });
+ // Use Chromium's native input pipeline rather than dispatching fake PointerEvents.
+ const cdp=await page.context().newCDPSession(page);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+ const gesture=async dx=>{
+  const body=row.locator('.body');await body.scrollIntoViewIfNeeded();const b=await body.boundingBox(),v=page.viewportSize();
+  const x=Math.max(110,Math.min(v.width-110,b.x+b.width/2)),y=Math.round(b.y+b.height/2);
+  const send=(type,points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y])=>({x,y,id:1}))});
+  await send('touchStart',[[x,y]]);await send('touchMove',[[x+dx*.28,y+4]]);await send('touchMove',[[x+dx*.65,y+8]]);await send('touchMove',[[x+dx,y+12]]);await send('touchEnd',[]);
+ };
+ await gesture(-95);await expect(row.locator('.body')).toHaveText('Generated 1');await expect(row.locator('.swipes span')).toHaveText('2 / 2');
+ await gesture(95);await expect(row.locator('.body')).toHaveText('Opening');
+ await gesture(-95);await expect(row.locator('.body')).toHaveText('Generated 1');expect(calls).toBe(1);
+ await gesture(-95);await expect(row.locator('.body')).toHaveText('Generated 2');await expect(row.locator('.swipes span')).toHaveText('3 / 3');expect(calls).toBe(2);
+});
+test('read-only last swipe never generates',async({page})=>{
+ await page.goto('/');let calls=0;await page.route('**/api/generate',r=>{calls++;return r.abort()});
+ await page.locator('#file').setInputFiles({name:'read-only.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes:'B',swipes:['A','B'],swipe_id:1}))});
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('B');await expect(row.getByRole('button',{name:'Следующий вариант',exact:true})).toBeDisabled();await expect(row.getByRole('button',{name:'Сгенерировать новый вариант'})).toHaveCount(0);expect(calls).toBe(0);
+});
+
+test('saved swipe does not reload unchanged reader rows',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Stable '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Opening');
+ await page.getByLabel('Черновик сообщения').fill('Second');await page.getByRole('button',{name:'Добавить сообщение',exact:true}).click();await expect(page.locator('.message[data-id="1"] .body')).toHaveText('Second');
+ const row=page.locator('.message[data-id="1"]');await row.getByRole('button',{name:'Действия сообщения'}).click();await row.getByRole('button',{name:'＋ Вариант',exact:true}).click();await page.locator('#narrative-text').fill('Alternate');await page.locator('#narrative-confirm').click();await expect(row.locator('.body')).toHaveText('Alternate');
+ await page.locator('.message[data-id="0"]').evaluate(e=>e.dataset.stabilityProbe='preserved');
+ await row.getByRole('button',{name:'Предыдущий вариант'}).click();await expect(row.locator('.body')).toHaveText('Second');await expect(page.locator('.message[data-id="0"]')).toHaveAttribute('data-stability-probe','preserved');
+});
+
+ test('Chronicle current settings resolves the universal connection and explicit auxiliary profile',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'global',name:'Global',endpoint:'https://example.invalid/v1',model:'global-model',media:true},{id:'story',name:'Story',endpoint:'https://example.invalid/v1',model:'story-model',media:true}],selected:'global',stories:{fixture:'story',manual:null}})));
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{const {chronicleConnection,CURRENT_AUX_PROFILE}=await import('/connections.js');return [chronicleConnection(CURRENT_AUX_PROFILE,'fixture'),chronicleConnection(CURRENT_AUX_PROFILE,'another'),chronicleConnection(CURRENT_AUX_PROFILE,'manual'),chronicleConnection('story','fixture')]});
+  expect(result[0].model).toBe('global-model');expect(result[0].media).toBe(false);expect(result[0].key).toBe('');expect(result[1].model).toBe('global-model');expect(result[2].model).toBe('global-model');expect(result[3].model).toBe('story-model');
+ });
+
+test('Velvet streaming retains latest lazy recap and transfers saved fold ownership',async({page})=>{
+ await page.goto('/');
+ const result=await page.evaluate(async()=>{
+  const {renderManuscript,reconcileStream}=await import('/manuscript.js');
+  const liveFolds=new Set(),savedFolds=new Set(),host=document.createElement('div');host.className='live-content';document.body.append(host);
+  const make=(text,chosen,folds)=>{const n=document.createElement('div');n.className='live-content';renderManuscript(n,{id:5,role:'assistant',chosen,text},'story',folds);return n};
+  reconcileStream(host,make('<ru>First.</ru><en>Old</en>',0,liveFolds));
+  const first=host.querySelector('details');
+  reconcileStream(host,make('<ru>First. Second.</ru><en>Latest complete recap.</en>',0,liveFolds));
+  const stable=host.querySelector('details')===first;
+  first.open=true;await new Promise(r=>setTimeout(r,60));const latest=first.querySelector('.fold-content').textContent;
+  reconcileStream(host,make('<ru>First. Second.</ru><en>Final saved recap.</en>',1,savedFolds),{final:true});
+  const saved=host.querySelector('details');await new Promise(r=>setTimeout(r,60));
+  const result={stable,latest,final:saved.querySelector('.fold-content').textContent,open:saved.open,replaced:saved!==first,folds:[...savedFolds]};
+  host.remove();return result;
+ });
+ expect(result.stable).toBe(true);expect(result.latest).toBe('Latest complete recap.');expect(result.final).toBe('Final saved recap.');expect(result.open).toBe(true);expect(result.replaced).toBe(true);expect(result.folds.some(x=>x.startsWith('5:1:'))).toBe(true);
+});
+
+for(const interrupted of [false,true])test('confirmed saved response recovers from delta failure · '+(interrupted?'interrupted stream':'normal completion'),async({page})=>{
+ const title='Saved recovery '+randomUUID();await page.goto('/');await page.evaluate(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}})));await page.reload();await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill(title);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');let calls=0;
+ await page.route('**/api/stories/*/delta?*',route=>route.fulfill({status:503,json:{error:'Simulated delta failure'}}));
+ await page.route('**/api/generate',async route=>{calls++;const b=route.request().postDataJSON(),origin=new URL(route.request().url()).origin,current=await(await page.request.get(origin+'/api/stories/'+b.story)).json();const response=await page.request.post(origin+'/api/stories/'+b.story,{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{revision:b.revision,op:'alternate',message:current.rowIds[0],text:'Committed once'}});expect(response.ok()).toBeTruthy();const saved=await response.json();await route.fulfill({contentType:'application/x-ndjson',body:[{type:'delta',text:'Committed once'},{type:'saved',story:saved.id,revision:saved.revision},...(interrupted?[{type:'error',message:'Transport interrupted after commit'}]:[])].map(x=>JSON.stringify(x)).join('\n')+'\n'})});
+ await row.getByRole('button',{name:'Сгенерировать новый вариант'}).click();await expect(row.locator('.body')).toHaveText('Committed once');await expect(row.locator('.swipes span')).toHaveText('2 / 2');await expect(page.locator('.live-failed')).toHaveCount(0);expect(calls).toBe(1);
+});
+
+test('global Gemini safety settings survive reload and apply to all profiles',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'one',name:'One',endpoint:'https://example.invalid/v1',model:'one',keyless:true,geminiSafety:{HARM_CATEGORY_HARASSMENT:'BLOCK_ONLY_HIGH'}},{id:'two',name:'Two',endpoint:'https://example.invalid/v1',model:'two',keyless:true}],selected:'one',stories:{}})));
+ await page.reload();
+ async function mount(){await page.evaluate(async()=>{const {mountConnections}=await import('/connections.js');const host=document.createElement('div');host.id='safety-fixture';document.body.append(host);mountConnections(host,null)});return page.locator('#safety-fixture')}
+ let host=await mount();await host.getByText('Gemini · Safety Settings',{exact:true}).click();
+ await host.getByLabel('HARASSMENT',{exact:true}).selectOption('OFF');
+ await host.getByRole('button',{name:'Сохранить настройки Gemini',exact:true}).click();
+ await expect(host.getByText('Общие настройки Gemini сохранены.')).toBeVisible();
+ await page.reload();host=await mount();await host.getByText('Gemini · Safety Settings',{exact:true}).click();
+ await expect(host.getByLabel('HARASSMENT',{exact:true})).toHaveValue('OFF');
+ const policies=await page.evaluate(async()=>{const c=await import('/connections.js');return [c.selectedConnection(),c.auxiliaryConnection('two'),c.chronicleConnection(c.CURRENT_AUX_PROFILE),c.chronicleConnection('one')].map(p=>p.geminiSafety)});
+ expect(policies.every(p=>p.HARM_CATEGORY_HARASSMENT==='OFF')).toBeTruthy();
+ await host.getByRole('button',{name:'Сбросить пороги Gemini',exact:true}).click();
+ await expect(host.getByLabel('HARASSMENT',{exact:true})).toHaveValue('BLOCK_MEDIUM_AND_ABOVE');
+});
+
+ test('first saved message offers inline edit and exact raw copy',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Raw opening '+randomUUID());const raw='<ru>Opening.</ru>\n<en>Recap.</en>';await page.locator('#narrative-text').fill(raw);await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening.');
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedRaw=text}}}));
+ await row.getByRole('button',{name:'Копировать сообщение целиком',exact:true}).click();expect(await page.evaluate(()=>window.__copiedRaw)).toBe(raw);
+ await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(raw);
+ });
+
+
+test('Lyric of the Stars reserves a stable height for every verse at narrow and wide widths',async({page})=>{
+ await page.goto('/');
+ const result=await page.evaluate(async()=>{
+  const {poems,createVerseSequence,mountPoeticWait}=await import('/poetic-wait.js');
+  const host=document.createElement('div');host.style.cssText='position:fixed;left:0;top:0;visibility:hidden;box-sizing:border-box';document.body.append(host);
+  const box=mountPoeticWait(createVerseSequence(()=>0));host.append(box);box.hidden=false;
+  const verse=box.querySelector('.poetic-wait-verse'),line=box.querySelector('.poetic-wait-line'),credit=box.querySelector('.poetic-wait-credit');
+  const expected=poems.flatMap(p=>p.lines.map(text=>JSON.stringify([text,p.author+' · '+p.title]))).sort(),total=expected.length,results=[];
+  await document.fonts.ready;
+  for(const width of [180,240,320,600]){
+   host.style.width=width+'px';const height=box.getBoundingClientRect().height,seen=[];
+   let stable=true,fits=true;
+   for(let i=0;i<total;i++){
+    seen.push(JSON.stringify([line.textContent,credit.textContent]));
+    stable&&=Math.abs(box.getBoundingClientRect().height-height)<0.1;
+    fits&&=verse.getBoundingClientRect().height<=height&&line.scrollWidth<=line.clientWidth+1&&credit.scrollWidth<=credit.clientWidth+1;
+    verse.dispatchEvent(new Event('animationiteration'));
+   }
+   results.push({width,stable,fits,complete:JSON.stringify(seen.sort())===JSON.stringify(expected)});
+  }
+  box.hidden=true;const hidden=box.getBoundingClientRect().height===0;host.remove();
+  return {results,hidden,total};
+ });
+ expect(result.hidden).toBe(true);
+ for(const row of result.results){expect(row.stable,'width '+row.width).toBe(true);expect(row.fits,'width '+row.width).toBe(true);expect(row.complete,'all attributed lines, including repetitions, at width '+row.width).toBe(true)}
+});
+
+
+test('non-streamed saved answer fades once, with no temporary full-text flash',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:false,keyless:true}],selected:'fixture',stories:{}})));
+ await page.emulateMedia({reducedMotion:'no-preference'});await page.goto('/');await openLegacyArchive(page);
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Fade '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');
+ await page.evaluate(()=>{document.body.dataset.motion='on';window.answerFades=0;document.addEventListener('animationstart',e=>{if(e.animationName==='saved-answer-ink')window.answerFades++})});
+ let release;const gate=new Promise(r=>release=r);
+ await page.route('**/api/generate',async route=>{
+  await gate;const b=route.request().postDataJSON();expect(b.connection.stream).toBe(false);
+  const origin=new URL(route.request().url()).origin,current=await(await page.request.get(origin+'/api/stories/'+b.story)).json();
+  const response=await page.request.post(origin+'/api/stories/'+b.story,{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{revision:b.revision,op:'alternate',message:current.rowIds[0],text:'A completed answer.'}});
+  expect(response.ok()).toBeTruthy();const saved=await response.json();
+  await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'delta',text:'A completed answer.'})+'\n'+JSON.stringify({type:'saved',story:saved.id,revision:saved.revision})+'\n'});
+ });
+ await row.getByRole('button',{name:'Сгенерировать новый вариант',exact:true}).click();
+ await expect(row.locator('.poetic-wait')).toBeVisible();release();
+ await expect(row.locator('.body')).toHaveText('A completed answer.');
+ await expect.poll(()=>page.evaluate(()=>window.answerFades)).toBeGreaterThan(0);
+ await expect(row.locator('.body')).toHaveCSS('opacity','1',{timeout:3000});
+ const fades=await page.evaluate(()=>window.answerFades);
+ await page.locator('#book-toggle').click();await expect(row.locator('.body')).toHaveText('A completed answer.');
+ await expect(row).not.toHaveClass(/saved-answer-reveal/);
+ expect(await page.evaluate(()=>window.answerFades)).toBe(fades);
+});
+
+
+test('Prompt Itemization copies the complete selected branch even from an early message',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Copy story '+randomUUID());await page.locator('#narrative-text').fill('First original');await page.locator('#narrative-confirm').click();
+ const first=page.locator('.message[data-id="0"]');await expect(first.locator('.body')).toHaveText('First original');
+ await first.getByRole('button',{name:'Действия сообщения'}).click();
+ await first.getByRole('button',{name:'＋ Вариант',exact:true}).click();await page.locator('#narrative-text').fill('First selected');await page.locator('#narrative-confirm').click();await expect(first.locator('.body')).toHaveText('First selected');
+ await page.getByLabel('Черновик сообщения').fill('Last message');await page.getByRole('button',{name:'Добавить сообщение',exact:true}).click();await expect(page.locator('.message[data-id="1"] .body')).toHaveText('Last message');
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedStory=text}}}));
+ await first.getByRole('button',{name:'Статистика запроса',exact:true}).click();
+ const dialog=page.locator('#message-itemization');await dialog.getByRole('button',{name:'Копировать всю историю',exact:true}).click();
+ await expect(dialog).toContainText('Вся история скопирована');
+ const copied=await page.evaluate(()=>window.__copiedStory);expect(copied).toContain('First selected');expect(copied).toContain('Last message');expect(copied).not.toContain('First original');expect(copied.indexOf('First selected')).toBeLessThan(copied.indexOf('Last message'));
+});
+
+test('Memory Constellation copies exact historical blocks and the complete snapshot',async({page})=>{
+ await page.goto('/');
+ const entries=[{source:'memory:verified',text:'First line.\nSecond line.\n'.repeat(500),confirmed:true,tokens:500},{source:'memory:archive-hand',text:'Archive text.\nLast line.',confirmed:false}];
+ const delivery={mode:'chronicle',generationMode:'send',wireObserved:true,entries};
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery}}));
+ await page.evaluate(async()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__memoryCopied=text}}});
+  const {openMemoryDelivery}=await import('/observatory.js');
+  openMemoryDelivery({id:'a'.repeat(32),revision:9},{id:7,valid:[0,1],chosen:1,model:'fixture'},'b'.repeat(32));
+ });
+ const dialog=page.locator('#memory-delivery');
+ const archive=dialog.locator('details.memory-delivery-block').nth(1);
+ await expect(archive).toBeVisible();await expect(archive).not.toHaveAttribute('open','');
+ await archive.getByRole('button',{name:'Копировать Chronicle · архивный блок',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.__memoryCopied)).toBe(entries[1].text);
+ await expect(archive).not.toHaveAttribute('open','');
+ await dialog.getByRole('button',{name:'Копировать Genesis / Anima · подтверждённая память',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.__memoryCopied)).toBe(entries[0].text);
+ await dialog.getByRole('button',{name:'Копировать весь снимок памяти',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__memoryCopied).variant)).toBe(1);
+ expect(await page.evaluate(()=>JSON.parse(window.__memoryCopied).delivery)).toEqual(delivery);
+ await expect(dialog.locator('.memory-copy-feedback')).toContainText('Скопировано');
+});
+
+test('Memory Constellation exports the five-swipe comparison without switching variants',async({page})=>{
+ await page.goto('/');
+ const data={format:'Starlight Swipe Memory Comparison v1',revision:9,chosen:1,totalVariants:3,variants:[{variant:0,text:'First',delivery:null},{variant:1,text:'Second',delivery:{entries:[]}},{variant:2,text:'Third',delivery:{entries:[{text:'Own memory'}]}}]};
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:null}}));
+ await page.route('**/api/memory-swipe-comparison?*',route=>{
+  const q=new URL(route.request().url()).searchParams;expect(q.get('revision')).toBe('9');expect(q.get('message')).toBe('b'.repeat(32));return route.fulfill({json:data});
+ });
+ await page.evaluate(async()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__comparisonCopied=text}}});
+  const {openMemoryDelivery}=await import('/observatory.js');
+  openMemoryDelivery({id:'a'.repeat(32),revision:9},{id:7,valid:[0,1,2],chosen:1,model:'fixture'},'b'.repeat(32));
+ });
+ const dialog=page.locator('#memory-delivery');
+ await dialog.getByRole('button',{name:'Копировать последние пять свайпов + их память',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__comparisonCopied??'null'))).toEqual(data);
+ await expect(dialog.getByText('✧ Скопировано · 3 вариантов · без сохранённой памяти: 1',{exact:true})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Скачать JSON',exact:true})).toBeVisible();
+ await expect(dialog).toContainText('вариант 2');
+});
+
+test('Historical diagnostics copy saved technical integrity without including the story or request payload',async({page})=>{
+ await page.goto('/');
+ const id='1700000000000-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+ const record={id,model:'carbon-fixture',status:'saved',protocol:'openai',mode:'send',finish:'stop',promptPostProcessing:'semi',usage:{prompt_tokens:65000,completion_tokens:3000,reasoning_tokens:500},shape:{parameters:{max_tokens:8000},stopFields:{},roles:{user:2,assistant:1,system:1}},integrity:{provider:{chars:4000,structure:{status:'incomplete',missing:['</en>'],malformed:[]}},transport:{endSignal:'done-marker',explicitFinish:true,receivedBytes:7000,events:60},emittedMatchesResult:true},payload:'PRIVATE_PAYLOAD_SENTINEL'};
+ await page.route('**/api/observatory/record?audit=*',route=>route.fulfill({json:record}));
+ await page.evaluate(async id=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__diagnosticCopied=text}}});
+  const {openMessageItemization}=await import('/observatory.js');
+  openMessageItemization({id:12,auditId:id,model:'carbon-fixture',chosen:0,valid:[0],mes:'PRIVATE_STORY_SENTINEL'});
+ },id);
+ const dialog=page.locator('#message-itemization');
+ await dialog.getByRole('button',{name:'Копировать диагностику',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__diagnosticCopied).requestId)).toBe(id);
+ const report=await page.evaluate(()=>JSON.parse(window.__diagnosticCopied));
+ expect(report.integrity).toEqual(record.integrity);
+ expect(report.usage).toEqual(record.usage);
+ expect(report.promptPostProcessing).toBe('semi');
+ expect(JSON.stringify(report)).not.toContain('PRIVATE_PAYLOAD_SENTINEL');
+ expect(JSON.stringify(report)).not.toContain('PRIVATE_STORY_SENTINEL');
+ await expect(dialog.locator('.obs-copy-feedback')).toContainText('Скопировано');
+});
+
+test('Memory Constellation copies complete diagnostics for the selected old swipe in one click',async({page})=>{
+ await page.goto('/');
+ const data={format:'Starlight Swipe Memory Comparison v1',revision:9,chosen:1,totalVariants:12,variants:[{variant:1,text:'Old incomplete response',delivery:{entries:[{text:'Historical memory'}]},diagnostic:{finish:'stop',integrity:{transport:{explicitFinish:true,endSignal:'done-marker'}}}}]};
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:null}}));
+ await page.route('**/api/memory-swipe-comparison?*',route=>{
+  const q=new URL(route.request().url()).searchParams;expect(q.get('revision')).toBe('9');expect(q.get('variants')).toBe('1');return route.fulfill({json:data});
+ });
+ await page.evaluate(async()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__oldSwipeCopied=text}}});
+  const {openMemoryDelivery}=await import('/observatory.js');
+  openMemoryDelivery({id:'a'.repeat(32),revision:9},{id:7,valid:Array.from({length:12},(_,i)=>i),chosen:1,model:'fixture'},'b'.repeat(32));
+ });
+ const dialog=page.locator('#memory-delivery');
+ await dialog.getByRole('button',{name:'Копировать всё для диагностики этого свайпа',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__oldSwipeCopied??'null'))).toEqual(data);
+ await expect(dialog).toContainText('вариант 2');
+ await expect(dialog.getByRole('button',{name:'Скачать JSON',exact:true})).toBeVisible();
+});
+
+test('Composer expands to three complete lines, scrolls longer drafts and keeps the same frost layer',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/');await openLegacyArchive(page);
+ const title='Frost '+randomUUID();await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(title);
+ await page.locator('#narrative-text').fill('<mobile_header location="Garden" outdoor="-10°C" weather="Snow" /><ru>Winter.</ru>');
+ await page.locator('#narrative-confirm').click();
+ const draft=page.locator('#narrative-draft'),frost=page.locator('.composer>.composer-line>.composer-frost-layer');
+ await expect(draft).toBeEnabled();await expect(frost).toHaveAttribute('data-visible','true');
+ await expect(draft).toHaveCSS('height','20px');
+ await draft.fill('First\nSecond');await expect(draft).toHaveCSS('height','40px');
+ await draft.fill('First\nSecond\nThird');await expect(draft).toHaveCSS('height','60px');
+ await draft.fill('First\nSecond\nThird\nFourth\nFifth');await expect(draft).toHaveCSS('height','60px');
+ expect(await draft.evaluate(e=>e.scrollHeight>e.clientHeight)).toBeTruthy();
+ await expect(frost).toHaveCount(1);await expect(frost).toHaveAttribute('data-visible','true');
+ await expect(frost).toHaveCSS('pointer-events','none');
+ await draft.fill('');await expect(draft).toHaveCSS('height','20px');
+});
+
+test('Lyric of the Stars hides received stream deltas until the authoritative saved response',async({page})=>{
+ await page.addInitScript(()=>{
+  localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}));
+  localStorage.setItem('starlight-poetic-streaming-v1','on');
+  const network=window.fetch;
+  window.lyricWire={calls:0,received:[]};
+  window.fetch=(input,options)=>{
+   if(input!=='/api/generate')return network(input,options);
+   const wire=window.lyricWire;wire.calls++;wire.body=JSON.parse(options.body);
+   const encoder=new TextEncoder();
+   return Promise.resolve(new Response(new ReadableStream({start(controller){wire.push=e=>controller.enqueue(encoder.encode('data: '+JSON.stringify(e)+'\n\n'));wire.end=()=>controller.close()}}),{headers:{'Content-Type':'text/event-stream'}}));
+  };
+ });
+ await page.goto('/');await openLegacyArchive(page);
+ await page.evaluate(async()=>{const {eventSource,event_types}=await import('/nexus.js');eventSource.on(event_types.STREAM_TOKEN_RECEIVED,text=>window.lyricWire.received.push(text))});
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Lyric streaming '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');
+ await row.getByRole('button',{name:'Сгенерировать новый вариант',exact:true}).click();
+ await expect(row.locator('.poetic-wait')).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>window.lyricWire.calls)).toBe(1);
+ const b=await page.evaluate(()=>window.lyricWire.body);expect(b.connection.stream).toBe(true);
+ await page.evaluate(()=>window.lyricWire.push({type:'delta',choices:[{delta:{content:'A completed '}}]}));
+ await expect.poll(()=>page.evaluate(()=>window.lyricWire.received.at(-1))).toBe('A completed ');
+ await expect(row.locator('.poetic-wait')).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('A completed');
+ await page.evaluate(()=>window.lyricWire.push({type:'delta',choices:[{delta:{content:'answer.'}}]}));
+ await expect.poll(()=>page.evaluate(()=>window.lyricWire.received.at(-1))).toBe('A completed answer.');
+ await expect(row.locator('.poetic-wait')).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('answer.');
+ const origin=new URL(page.url()).origin,current=await(await page.request.get(origin+'/api/stories/'+b.story)).json();
+ const response=await page.request.post(origin+'/api/stories/'+b.story,{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{revision:b.revision,op:'alternate',message:current.rowIds[0],text:'A completed answer.'}});
+ expect(response.ok()).toBeTruthy();const saved=await response.json();
+ await page.evaluate(saved=>{window.lyricWire.push({type:'saved',story:saved.id,revision:saved.revision});window.lyricWire.end()},saved);
+ await expect(row.locator('.body')).toHaveText('A completed answer.');await expect(row.locator('.poetic-wait')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.lyricWire.calls)).toBe(1);
+});
+
+// Real local provider, not a mocked /api/generate route. Control exactly when
+// the upstream response finishes, while Chromium closes/reopens the document.
+async function backgroundProvider(stream){
+ const {createServer}=await import('node:http');
+ let calls=0,closed=false,response=null;
+ const server=createServer(async(req,res)=>{
+  if(!req.url.endsWith('/chat/completions')){res.writeHead(404);res.end();return}
+  for await(const _ of req){}
+  calls++;response=res;
+  res.on('close',()=>{closed=true});
+  if(stream){
+   res.writeHead(200,{'Content-Type':'text/event-stream'});
+   res.write('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'Background first '},finish_reason:null}]})+'\n\n');
+  }
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ return {endpoint:'http://127.0.0.1:'+server.address().port+'/v1',get calls(){return calls},get closed(){return closed},
+  finish(){if(!response||response.destroyed)return;if(stream)response.end('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'finished'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');else response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({model:'mock',choices:[{message:{content:'Background finished'},finish_reason:'stop'}]}))},
+  close(){server.closeAllConnections();return new Promise(resolve=>server.close(resolve))}
+ };
+}
+async function setupBackgroundStory(page,provider,stream){
+ const title='Background '+randomUUID();await page.goto('/');
+ await page.evaluate(({endpoint,stream})=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Loopback',endpoint,model:'mock',stream,keyless:true}],selected:'fixture',stories:{}})),{endpoint:provider.endpoint,stream});
+ await page.reload();await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(title);await page.locator('#narrative-text').fill('Original opening');await page.locator('#narrative-confirm').click();
+ await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Original opening');
+ const story=await page.evaluate(async()=>(await import('/narrative.js')).currentStory());
+ return {title,story};
+}
+async function reopenBackgroundStory(page,title){
+ await page.goto('/');await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+}
+async function backgroundReceipt(page,story){
+ return (await (await page.request.get('/api/generation-job?story='+story.id,{headers:{'X-Starlight-Import':'1'}})).json()).job;
+}
+test('closing a tab mid-swipe keeps the real provider running and reopens the saved variant',async({page,context})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {title,story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('running');
+  await page.close();
+  const resumed=await context.newPage();await reopenBackgroundStory(resumed,title);
+  await expect(resumed.locator('#generation-stop')).toBeVisible();
+  expect(provider.closed).toBe(false);expect(provider.calls).toBe(1);
+  // A stale/second tab cannot start another paid swipe on the same story.
+  const origin=new URL(resumed.url()).origin;
+  const duplicate=await resumed.request.post('/api/generate',{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{story:story.id,revision:story.revision,mode:'regenerate',jobId:randomUUID().replaceAll('-','')}});
+  expect(duplicate.status()).toBe(409);expect(provider.calls).toBe(1);
+  provider.finish();
+  await expect(resumed.locator('.message[data-id="0"] .body')).toHaveText('Background first finished');
+  await expect(resumed.locator('.message[data-id="0"] .swipes span')).toHaveText('2 / 2');
+  await expect(resumed.locator('#generation-stop')).toBeHidden();
+  expect((await backgroundReceipt(resumed,story)).state).toBe('saved');expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+test('nonstream answer completed with no browser open is saved and clears only the sent draft',async({page,context})=>{
+ const provider=await backgroundProvider(false);
+ try{
+  const {title,story}=await setupBackgroundStory(page,provider,false);
+  await page.getByLabel('Черновик сообщения').fill('My queued reply');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await page.close();expect(provider.closed).toBe(false);
+  provider.finish();
+  const resumed=await context.newPage();
+  await expect.poll(async()=> (await backgroundReceipt(resumed,story))?.state).toBe('saved');
+  await reopenBackgroundStory(resumed,title);
+  await expect(resumed.locator('.message[data-id="2"] .body')).toHaveText('Background finished');
+  await expect(resumed.getByLabel('Черновик сообщения')).toHaveValue('');
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+test('astrolabe explicitly stops the real detached generation after reopening',async({page,context})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {title,story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  await page.close();
+  const resumed=await context.newPage();await reopenBackgroundStory(resumed,title);
+  await expect(resumed.locator('#generation-stop')).toBeVisible();
+  await resumed.locator('#generation-stop').click();
+  await expect.poll(async()=> (await backgroundReceipt(resumed,story))?.state).toBe('stopped');
+  await expect.poll(()=>provider.closed).toBe(true);
+  await expect(resumed.locator('#generation-stop')).toBeHidden();
+  await expect(resumed.locator('.message[data-id="0"] .body')).toHaveText('Original opening');
+  await expect(resumed.locator('#recovery-vault-notice')).toBeVisible();
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
+test('astrolabe still stops an attached live request and retains its received fragment',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  await page.locator('#generation-stop').click();
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
+  await expect.poll(()=>provider.closed).toBe(true);
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  await expect(page.locator('.live-failed .live-error')).toContainText('Остановлено');
+  await expect(page.locator('#recovery-vault-notice')).toBeVisible();
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
+test('expanded message actions hide the ellipsis and distinguish full and clean copy',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ const raw='<ru>Literary text.</ru>\n<en>Technical recap.</en>';
+ await page.locator('#narrative-name').fill('Copy actions '+randomUUID());await page.locator('#narrative-text').fill(raw);await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');
+ await expect(row.locator('.body')).toHaveText('Literary text.');
+ const more=row.locator('button[aria-label="Действия сообщения"]'),menu=row.locator('.post-menu'),rawCopy=row.locator('button.raw-message-copy');
+ const clean=menu.locator('button[aria-label="Копировать чистый текст"]');
+ await expect(more).toBeVisible();await expect(menu).toBeHidden();
+ await more.click();await expect(more).toBeHidden();await expect(menu).toBeVisible();
+ const rawPath=await rawCopy.locator('path').getAttribute('d'),cleanPath=await clean.locator('path').getAttribute('d');
+ expect(rawPath).not.toBe(cleanPath);
+ // Clicking ordinary prose dismisses the expanded strip and restores its opener.
+ await row.locator('.body').click();await expect(menu).toBeHidden();await expect(more).toBeVisible();
+ // Keyboard users can still open, enter, and escape the hidden-opener menu.
+ await more.focus();await more.press('Enter');await expect(menu).toBeVisible();await expect(more).toBeHidden();
+ await expect(menu.getByRole('button',{name:'Промпт / Payload'})).toBeFocused();
+ await page.keyboard.press('Escape');await expect(menu).toBeHidden();await expect(more).toBeFocused();
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedActionText=text}}}));
+ await rawCopy.click();expect(await page.evaluate(()=>window.__copiedActionText)).toBe(raw);
+ await expect(rawCopy.locator('path')).toHaveAttribute('d',rawPath,{timeout:5000});
+ await more.click();await clean.click();
+ expect(await page.evaluate(()=>window.__copiedActionText)).toBe('Literary text.');
+ // The success checkmark must restore the clean-text glyph, not the raw-copy glyph.
+ const cleanSlot=menu.locator('button.luminance-mark').last();
+ await expect(cleanSlot.locator('path')).toHaveAttribute('d',cleanPath,{timeout:5000});
+ await expect(clean).toBeVisible();
+ await row.locator('.body').click();await expect(more).toBeVisible();
+});
+
+test('Memory Constellation has one visible entry point, with a fallback when the portrait is hidden',async({page},testInfo)=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('One constellation '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]'),more=row.locator('button[aria-label="Действия сообщения"]'),fallback=row.locator('.memory-delivery-fallback'),constellation=row.locator('.memory-delivery-trigger');
+ await expect(row.locator('.body')).toHaveText('Opening');
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:{mode:'chronicle',generationMode:'send',wireObserved:true,entries:[{source:'memory:verified',text:'Fixture memory',tokens:3,confirmed:true}]}}}));
+ // Start with no portrait: the action menu remains the only route.
+ await more.click();await expect(fallback).toBeVisible();await expect(constellation).toHaveCount(0);
+ await row.locator('.body').click();
+ // A portrait may be added or removed without reloading the reader.
+ const portrait='a'.repeat(64);
+ await page.route('**/api/identity/asset/'+portrait,route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="50" height="75"><rect width="50" height="75" fill="#444"/></svg>'}));
+ async function setPortrait(value){
+  await page.evaluate(async value=>{const {currentStory}=await import('/narrative.js');const {refreshIdentityPortrait}=await import('/reader.js');refreshIdentityPortrait(currentStory().id,'assistant',value)},value);
+ }
+ await page.evaluate(()=>{document.body.dataset.avatars='on';document.body.dataset.ornaments='on'});
+ await setPortrait(portrait);await expect(constellation).toBeVisible();
+ await expect(constellation).toHaveCSS('-webkit-tap-highlight-color','rgba(0, 0, 0, 0)');
+ await more.click();await expect(fallback).toBeHidden();
+ if(testInfo.project.use.hasTouch)await constellation.tap();else await constellation.click();
+ await expect(page.locator('#memory-delivery')).toBeVisible();
+ await expect(page.locator('#memory-delivery')).toContainText('Fixture memory');
+ await page.locator('#memory-delivery').evaluate(d=>d.close());
+ await constellation.focus();await constellation.press('Enter');await expect(page.locator('#memory-delivery')).toBeVisible();
+ await page.locator('#memory-delivery').evaluate(d=>d.close());
+ // Reduced visual settings must not remove access to memories.
+ for(const setting of ['avatars','ornaments']){
+  await page.evaluate(setting=>document.body.dataset[setting]='off',setting);
+  await more.click();await expect(constellation).toBeHidden();await expect(fallback).toBeVisible();
+  await fallback.click();await expect(page.locator('#memory-delivery')).toBeVisible();
+  await page.locator('#memory-delivery').evaluate(d=>d.close());
+  await page.evaluate(setting=>document.body.dataset[setting]='on',setting);
+  await expect(constellation).toBeVisible();
+ }
+ await setPortrait(null);await expect(constellation).toHaveCount(0);
+ await more.click();await expect(fallback).toBeVisible();
+});
+
+test('manual Anima candidate explains missing original and repairs it from its own source',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Anima citation '+randomUUID(),original='Ада подозревала, что ключ украли.',recap='Ada suspected the key was stolen.';
+ const opening='<ru>'+original+'</ru><en><details closed><summary>recap</summary>'+recap+'</details></en>';
+ const create=await page.request.post(origin+'/api/stories',{headers,data:{title,text:opening}});expect(create.ok()).toBeTruthy();let story=await create.json();
+ const mutate=async action=>{const r=await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,op:'memory',action}});expect(r.ok()).toBeTruthy();story=await r.json()};
+ await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await mutate({type:'evidence-batch',origin:'manual',from:1,to:1,items:[{kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:key',hidden:true,knows:['Ada'],message:1,quote:recap,text:recap}]});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ let paid=0;await page.route('**/api/evidence/extract',r=>{paid++;return r.abort()});
+ const memory=page.locator('#panel-content .memory-view');
+ await memory.getByText('Расширенные настройки',{exact:true}).click();
+ await memory.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true}).click();
+ const list=memory.locator('details[data-memory-view-key="candidates"]');
+ await list.locator(':scope > summary').click();
+ const card=list.locator('details[data-memory-view-key^="record:"]').first();
+ await card.locator(':scope > summary').click();
+ page.on('dialog',dialog=>dialog.accept());
+ await card.getByRole('button',{name:'Подтвердить сохранённое',exact:true}).click();
+ await expect(card.locator('.quarantine-feedback')).toContainText('Кандидат не подтверждён');
+ await expect(card.locator('.quarantine-feedback')).toContainText('точную цитату из оригинала');
+ await card.getByRole('button',{name:'Выбрать цитату из оригинала',exact:true}).click();
+ await expect(card.getByLabel('Оригинал #1',{exact:true})).toHaveValue(original);
+ await card.getByLabel('Цитата #1',{exact:true}).fill(original);
+ await card.getByRole('button',{name:'Подтвердить сохранённое',exact:true}).click();
+ await expect(memory.locator('.library-status')).toContainText('Подтверждено · Anima');
+ await expect(list.locator(':scope > summary')).toContainText('Кандидаты · 0');
+ const read=await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers});
+ const m=(await read.json()).memory;
+ expect(m.facts).toHaveLength(1);expect(m.facts[0].quote).toBe(original);expect(m.facts[0].knows).toEqual(['Ada']);expect(m.facts[0].hidden).toBe(true);expect(paid).toBe(0);
+});
+
+test('automatic Anima proof repair button sends one explicit audit instead of opening manual source picker',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Automatic Anima '+randomUUID(),original='Ада подозревала, что ключ украли.',recap='Ada suspected the key was stolen.';
+ const opening='<ru>'+original+'</ru>\n<!--SC_MEMORY\nINTERIOR [BELIEF | owner: Ada | known: Ada]: '+recap+'\n-->\n<en><details closed><summary>recap</summary>They walked home.</details></en>';
+ const create=await page.request.post(origin+'/api/stories',{headers,data:{title,text:opening}});expect(create.ok()).toBeTruthy();let story=await create.json();
+ const read=()=>page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers});
+ const mutate=async action=>{const r=await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,op:'memory',action}});expect(r.ok()).toBeTruthy();story=await r.json()};
+ await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await mutate({type:'evidence-batch',origin:'model',kind:'anima',from:1,to:1,items:[{kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:key',hidden:true,knows:['Ada'],message:1,quote:recap,text:recap}]});
+ const initial=await (await read()).json(),c=initial.memory.candidates[0];
+ await page.evaluate(({id})=>{
+  localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}));
+  localStorage.setItem('starlight-memory-aux:'+id+':chronicle',JSON.stringify({profile:'fixture',context:100000,maxOutput:8192}));
+ },{id:story.id});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const memory=page.locator('#panel-content .memory-view');
+ await memory.getByText('Расширенные настройки',{exact:true}).click();
+ // The one-shot operation honours a selected manual audit mode.
+ await memory.getByText('✧ Genesis · Anima settings',{exact:true}).click();
+ await memory.getByLabel('✧ Astral Auditor',{exact:true}).selectOption('manual');
+ await memory.getByLabel('Auxiliary API profile',{exact:true}).selectOption('fixture');
+ await memory.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true}).click();
+ const list=memory.locator('details[data-memory-view-key="candidates"]');await list.locator(':scope > summary').click();
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ let calls=0;await page.route('**/api/evidence/extract',async route=>{
+  calls++;const body=route.request().postDataJSON();expect(body.auditOnly).toBe(true);expect(body.psycheRepairOnly).toBe(true);expect(body.automaticVolumeAudit).toBeUndefined();
+  await mutate({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Original establishes the belief',privacy:'restricted',confirmedKnows:['Ada'],permissionProof:[{name:'Ada',message:1,quote:original}],citationProofs:[{message:1,quote:original}]}]});
+  await route.fulfill({json:{revision:story.revision,auditStatus:'completed',auditPending:0}});
+ });
+ page.on('dialog',dialog=>dialog.accept());
+ await list.getByRole('button',{name:/Автоматически найти доказательства Anima/}).click();
+ await expect(memory.locator('.library-status')).toContainText('подтверждено 1');
+ await expect(list.locator(':scope > summary')).toContainText('Кандидаты · 0');
+ const saved=(await (await read()).json()).memory;
+ expect(saved.facts).toHaveLength(1);expect(saved.facts[0].quote).toBe(original);expect(saved.facts[0].knows).toEqual(['Ada']);expect(calls).toBe(1);
+});
+
+test('Lacuna shows only open questions and keeps a sourced closure in its archive',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Lacuna '+randomUUID(),answer='Ada won the Lantern Contest.',question='Will Ada win the Lantern Contest?',open='Will Bea retrieve the parcel?';
+ const row=text=>'<ru>'+text+'</ru><en><details closed><summary>recap</summary>'+text+'</details></en>';
+ const create=await page.request.post(origin+'/api/stories',{headers,data:{title,text:row('Ada entered the Lantern Contest.')}});expect(create.ok()).toBeTruthy();let story=await create.json();
+ const mutate=async body=>{const r=await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,...body}});expect(r.ok()).toBeTruthy();story=await r.json()};
+ const memory=action=>mutate({op:'memory',action}),read=async()=>((await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json()).memory);
+ await mutate({op:'append',role:'assistant',text:row(answer+' Bea considered retrieving the parcel.')});
+ await mutate({op:'append',role:'user',text:'They rested.'});
+ await memory({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await memory({type:'evidence-batch',origin:'model',kind:'both',from:1,to:2,items:[],questions:[{message:1,text:question},{message:2,text:open}]});
+ let m=await read();const q=m.questions.find(x=>x.text===question),source=m.questions.find(x=>x.text===open).source;
+ await memory({type:'volume-draft',from:2,to:2});
+ m=await read();
+ await memory({type:'volume-generated-apply',id:m.draft.id,text:'Ada won. [m2]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],questionUpdates:[{id:q.id,status:'resolved',answer,quote:answer,message:2,source,sourceKind:'recap'}]}});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const panel=page.locator('#panel-content .memory-view');
+ await panel.getByText('Расширенные настройки',{exact:true}).click();
+ await panel.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true}).click();
+ const lacuna=panel.locator('details[data-memory-view-key="questions"]');
+ await expect(lacuna.locator(':scope > summary')).toHaveText('✧ Lacuna · открытые вопросы · 1');
+ await lacuna.locator(':scope > summary').click();
+ await expect(lacuna.getByText('#2 · '+open,{exact:true})).toBeVisible();
+ const archive=lacuna.locator('details[data-memory-view-key="closed-questions"]');
+ await archive.locator(':scope > summary').click();
+ await archive.getByText('Разрешён · #1 · '+question,{exact:true}).click();
+ await expect(archive.getByText(answer,{exact:true})).toBeVisible();
+ await expect(archive.getByText('Источник #2 · рекап · '+answer,{exact:true})).toBeVisible();
+});
+
+test('memory catalog exposes attributed Psyche evidence and separates Summary from emotional associations',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Psyche catalog '+randomUUID(),annotation='INTERIOR [BELIEF | owner: Ada | known: Ada]: Ada suspected the messenger.';
+ const opening='<ru>Ada watched the messenger warily.</ru>\n<!--SC_MEMORY\n'+annotation+'\n-->\n<en><details closed><summary>recap</summary>Ada watched the messenger.</details></en>';
+ const create=await page.request.post(origin+'/api/stories',{headers,data:{title,text:opening}});expect(create.ok()).toBeTruthy();let story=await create.json();
+ const mutate=async body=>{const r=await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,...body}});expect(r.ok()).toBeTruthy();story=await r.json()};
+ await mutate({op:'append',role:'user',text:'Later.'});
+ await mutate({op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ await mutate({op:'memory',action:{type:'volume-draft',from:1,to:1}});
+ const m=await(await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json();
+ await mutate({op:'memory',action:{type:'volume-apply',id:m.memory.draft.id}});
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const panel=page.locator('#panel-content .memory-view');
+ await panel.getByText('Расширенные настройки',{exact:true}).click();
+ await panel.getByText('✧ Каталог памяти · Psyche / Echoes / Relicarium',{exact:true}).click();
+ await panel.getByRole('button',{name:'Обновить каталог и статистику',exact:true}).click();
+ await panel.getByText('✧ Psyche · наблюдения · 1',{exact:true}).click();
+ const card=panel.getByText('#1 · Субъективное убеждение · Ada · Ada suspected the messenger.',{exact:true});
+ await card.click();
+ await expect(panel.getByText('Источник: '+annotation,{exact:true})).toBeVisible();
+ await expect(panel.getByText(/Независимые права не подтверждены/)).toBeVisible();
+ expect(await page.locator('#orbit-menu [data-panel="summary"]').textContent()).not.toContain('Palimpest');
+});
+
+test('silver memory ending reveals only the selected saved swipe, before poses',async({page},testInfo)=>{
+ const blockA='<!--SC_MEMORY\nINTERIOR [PRIVATE | owner: Ada | known: Ada]: Ada decided to keep the letter.\n-->';
+ const blockB='<!--SC_WORLD_DELTA [{"op":"ADD","id":"letter","text":"<img src=x onerror=alert(1)>"}]-->';
+ const first='<ru>Ada waited.</ru>\n[CURRENT POSES AND PHYSICAL CONTACT]At the desk.[/CURRENT POSES AND PHYSICAL CONTACT]\n'+blockA+'\n'+blockB+'\n<en>She waited.</en>';
+ const second='<ru>Ada left.</ru>\n<!--SC_MEMORY\nUNRESOLVED [subject: letter | thread: letter]: Who sent it?\n-->\n<en>She left.</en>';
+ await page.addInitScript(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([{name:'Fixture',pattern:'Ada waited',replacement:'Ada paused',flags:'g',enabled:true}])));
+ await page.goto('/');
+ await page.locator('#file').setInputFiles({name:'memory-ending.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({name:'Narrator',is_user:false,mes:first,swipes:[first,second,'<ru>Nothing new.</ru>'],swipe_id:0}))});
+ const row=page.locator('.message[data-id="0"]'),ending=row.locator('.manuscript-memory-ending'),star=ending.locator('summary'),source=ending.locator('pre');
+ await expect(row.locator('.body')).toHaveText('Ada paused.');
+ await expect(ending).toHaveCount(1);
+ await expect(row.locator('.body + .manuscript-memory-ending + .manuscript-stat')).toHaveCount(1);
+ await expect(ending).not.toHaveAttribute('open','');
+ await expect(source).toHaveCount(0);
+ await expect(star).toHaveCSS('-webkit-tap-highlight-color','rgba(0, 0, 0, 0)');
+ const tap=async()=>{if(testInfo.project.use.hasTouch)await star.tap();else await star.click()};
+ await tap();await expect(source).toHaveCount(2);
+ expect(await source.allTextContents()).toEqual([blockA,blockB]);
+ await expect(ending.locator('img')).toHaveCount(0);
+ await tap();await expect(source).toHaveCount(0);
+ await star.focus();await star.press('Enter');await expect(source).toHaveCount(2);
+ await row.getByRole('button',{name:'Следующий вариант',exact:true}).click();
+ await expect(row.locator('.body')).toHaveText('Ada left.');
+ await expect(source).toHaveCount(0);
+ await expect(row.locator('.manuscript-memory-ending + .manuscript-recap')).toHaveCount(1);
+ await tap();await expect(source).toHaveText(/Who sent it/);
+ await expect(source).not.toContainText('keep the letter');
+ await row.getByRole('button',{name:'Следующий вариант',exact:true}).click();
+ await expect(row.locator('.body')).toHaveText('Nothing new.');
+ await expect(ending).toHaveCount(0);
+});
+
+test('small silver memory star allows ordinary scrolling through long annotations to the poses',async({page},testInfo)=>{
+ const longBlock='<!--SC_MEMORY\n'+Array.from({length:45},(_,i)=>'UNRESOLVED [subject: letter | thread: thread-'+i+']: Who sent the document?').join('\n')+'\n-->';
+ const raw='<ru>Ada inspected the archive.</ru>\n[CURRENT POSES AND PHYSICAL CONTACT]At the desk.[/CURRENT POSES AND PHYSICAL CONTACT]\n'+longBlock+'\n<en>She searched.</en>';
+ await page.goto('/');
+ await page.locator('#file').setInputFiles({name:'long-memory.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({name:'Narrator',is_user:false,mes:raw}))});
+ const row=page.locator('.message[data-id="0"]'),ending=row.locator('.manuscript-memory-ending'),star=ending.locator('summary'),source=ending.locator('pre'),viewport=page.locator('#viewport');
+ await expect(star).toHaveCSS('font-size','14px');
+ await expect(star).toHaveCSS('width','44px');
+ await star.tap({force:true}).catch(()=>star.click());
+ await expect(source).toBeVisible();
+ await expect(source).toHaveCSS('overflow-y','visible');
+ await expect(source).toHaveCSS('max-height','none');
+ // Begin the actual gesture over annotation text, not the margins or the
+ // main scrollbar. The outer reader must move even while the fold is open.
+ await source.evaluate(el=>{const v=document.querySelector('#viewport');v.scrollTop+=el.getBoundingClientRect().top-v.getBoundingClientRect().top-75});
+ await page.waitForTimeout(150);
+ const b=await viewport.boundingBox(),s=await source.boundingBox();
+ const x=Math.round(s.x+s.width/2),y=Math.round(b.y+Math.min(b.height*.63,240));
+ expect(y).toBeGreaterThan(s.y);expect(y).toBeLessThan(s.y+s.height);
+ const before=await viewport.evaluate(el=>el.scrollTop);
+ if(testInfo.project.use.hasTouch){
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+  for(let i=1;i<=5;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-i*28,id:1}]});await page.waitForTimeout(25)}
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ }else{await page.mouse.move(x,y);await page.mouse.wheel(0,220)}
+ await expect.poll(()=>viewport.evaluate(el=>el.scrollTop)).toBeGreaterThan(before+50);
+ expect(await source.evaluate(el=>el.scrollTop)).toBe(0);
+ await row.locator('.manuscript-stat').scrollIntoViewIfNeeded();
+ await expect(row.locator('.manuscript-stat')).toBeInViewport();
+ await expect(ending).toHaveAttribute('open','');
+});
+
+test('Observatory copies the complete visible local context without a new preview or raw payload',async({page})=>{
+ await page.goto('/');
+ const story={id:'a'.repeat(32),revision:42,messages:279};
+ const preview={versions:{story:story.id,revision:story.revision},blocked:true,generationPreset:{name:'Sola fixture'},budget:{estimated:84153,context:100000,output:15000,method:'Gemma fixture',available:85000,kept:33,dropped:30,layers:{archive:59,verified:1892,summary:0,worldPulse:22093,recall:0,history:38966,fallback:0,draft:7,other:21136},memoryBudget:{configured:24000,effective:24000,delivered:24044,expansion:0},memoryPressure:{target:24000,configured:24000,overflow:44}},savings:{archive:{covered:279,estimated:null,tokens:24044,skipped:0,notes:['Living Composer: protected memory alone exceeds target by 44 tokens; no protected record removed.']},whole:{recap:129429,regex:0},allocated:{recap:60006,regex:0},missingRecaps:0},rawPayload:'PRIVATE_PAYLOAD_SENTINEL',draft:'PRIVATE_DRAFT_SENTINEL',key:'PRIVATE_KEY_SENTINEL'};
+ let calls=0;
+ await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:0,rows:[],totals:{}}}));
+ await page.route('**/api/spectrum/preview',route=>{calls++;return route.fulfill({json:preview})});
+ await page.evaluate(async ({story,preview})=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__contextCopied=text}}});
+  const {observeStory,observePreview,mountObservatory}=await import('/observatory.js');
+  await observeStory(story);observePreview(preview);
+  const host=document.createElement('div');host.id='local-context-test';document.body.append(host);await mountObservatory(host,story);
+ },{story,preview});
+ const card=page.locator('#local-context-test .obs-local-context');
+ const icon=card.getByRole('button',{name:'Копировать весь локальный контекст',exact:true});
+ await expect(icon).toBeVisible();
+ await icon.click();
+ const report=await page.evaluate(()=>window.__contextCopied);
+ expect(report).toContain('Текущий локальный контекст');
+ expect(report).toContain('Запрос заблокирован');
+ expect(report).toContain('World Pulse · состояние мира: ≈ '+(22093).toLocaleString('ru-RU'));
+ expect(report).toContain('Память · эффективный бюджет: '+(24000).toLocaleString('ru-RU')+' t');
+ expect(report).toContain('Living Composer: protected memory alone exceeds target by 44 tokens');
+ // Every visible diagnostic row is included, not only a hand-picked subset.
+ for(const row of await card.locator('.obs-line').evaluateAll(rows=>rows.map(r=>r.firstElementChild.textContent+': '+r.lastElementChild.textContent)))expect(report).toContain(row);
+ expect(report).not.toContain('PRIVATE_');
+ expect(calls).toBe(0);
+ await expect(card.locator('.obs-copy-feedback')).toContainText('Скопировано');
+});

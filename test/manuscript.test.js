@@ -1,0 +1,353 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {splitMessage,inlineTokens,markdownBlocks,displaySpaces} from '../public/manuscript-core.js';
+test('native Sola header, RU prose, transitions, lower pose and recap',()=>{
+ const raw='<mobile_header location="Маяк" time="Полночь" weather="Дождь" />\n<ru>Ночь⠀тиха.\n[LOCATION CHANGE - Берег]\n**Свет**.</ru>\n[CURRENT POSES AND PHYSICAL CONTACT]\nСтоит у двери.\n[/CURRENT POSES AND PHYSICAL CONTACT]\n<en><details closed><summary>recap</summary>They arrived.</details></en>';
+ const {parts}=splitMessage(raw);assert.deepEqual(parts.map(p=>p.kind),['header','prose','transition','prose','stat','recap']);assert.equal(parts[0].fields[0][1],'Маяк');assert.equal(parts[1].text,'Ночь тиха.');assert.equal(parts.at(-1).text,'They arrived.');assert(raw.includes('⠀'));
+});
+test('paper, unknown markup, malformed wrappers and plain text',()=>{
+ const {parts}=splitMessage('[DIARY - Moon]\nA note.\n[DIARY - END]\n<img src=x onerror=alert(1)>\n<ru>Unclosed');assert.equal(parts[0].kind,'paper');assert.match(parts[1].text,/<img/);assert.match(parts[1].text,/<ru>Unclosed/);
+ assert.equal(splitMessage('[NOTE - unfinished]\ntext').parts[0].text,'[NOTE - unfinished]\ntext');
+ assert.equal(splitMessage('plain').parts[0].text,'plain');
+});
+test('bounded rich preview and markdown subset',()=>{
+ assert.equal(splitMessage('x'.repeat(256001)).large,true);assert.equal(displaySpaces('a⠀b'),'a b');
+ assert.deepEqual(inlineTokens('**a** and *b*').map(x=>x.kind),['strong','text','em']);
+ assert.deepEqual(markdownBlocks('# Title\n\n> Quote\n- item\n\n---').map(x=>x.kind),['heading','quote','list','rule']);
+});
+
+test('stream projection renders partial wrappers without changing source',async()=>{
+ const {streamProjection,speechParts}=await import('../public/manuscript-core.js');
+ const raw='<statblock>State</statblock><ru>Привет <mob';
+ assert.deepEqual(splitMessage(streamProjection(raw)).parts.map(p=>p.kind),['stat','prose']);assert.equal(splitMessage(streamProjection(raw)).parts[1].text,'Привет');
+ assert.equal(splitMessage(streamProjection('<ru>Story</ru><en>Memory')).parts.at(-1).kind,'recap');
+ assert.equal(streamProjection('<ru>Done</ru>'),'<ru>Done</ru>');
+ assert.deepEqual(speechParts('Он сказал: «Привет».').map(p=>p.kind),['text','speech']);assert.equal(speechParts('«Привет»')[0].text,'«Привет»');
+});
+
+test('speech punctuation stays with closing quotation, source text preserved',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ for(const s of ['"Да", — сказал он.','«Да». Потом ушёл.','“Да”!','«Да» … и тишина.','Он сказал: «Да», а затем «Нет».']){
+  const p=speechParts(s);assert.equal(p.map(x=>x.text).join(''),s);
+  assert(p.filter(x=>x.kind==='speech').every(x=>/[,.!?;:…]$/.test(x.text)));
+ }
+});
+
+test('recap transition chips preserve ordinary brackets and original quotes',async()=>{
+ const {recapInlineTokens}=await import('../public/manuscript-core.js');
+ const t=recapInlineTokens('<q>"Hello"</q> [LOCATION CHANGE - Pier] [ordinary]');
+ assert.deepEqual(t.map(x=>x.kind),['text','bracket','text']);assert.equal(t.map(x=>x.text).join(''),'"Hello" [LOCATION CHANGE - Pier] [ordinary]');
+});
+
+test('core item markers are display-only recap chips',async()=>{
+ const {recapInlineTokens}=await import('../public/manuscript-core.js');
+ const t=recapInlineTokens("A (CORE ITEM: Noah's quartz-lensed folding caliper) B");
+ assert.equal(t[1].kind,'bracket');assert.equal(t[1].text,"(CORE ITEM: Noah's quartz-lensed folding caliper)");
+});
+
+test('recap highlights survive Markdown splits, parentheses and transition boundaries',async()=>{
+ const {recapInlineTokens}=await import('../public/manuscript-core.js');
+ const t=recapInlineTokens('**[LOCATION CHANGE — Pier]** (**TIME OF DAY CHANGE:** Evening) [FLASHBACK END] (CORE ITEM: key) [ordinary] **normal**');
+ assert.deepEqual(t.filter(x=>x.kind==='bracket').map(x=>x.text),['[LOCATION CHANGE — Pier]','(TIME OF DAY CHANGE: Evening)','[FLASHBACK END]','(CORE ITEM: key)']);
+ assert.ok(t.some(x=>x.kind==='strong'&&x.text==='normal'));
+ assert.ok(t.some(x=>x.kind==='text'&&x.text.includes('[ordinary]')));
+});
+
+test('header weather is bilingual and conservative for absent or stopped effects',async()=>{
+ const {headerWeather}=await import('../public/manuscript-core.js');
+ for(const [text,kind] of [['🌨 Снег, мокрые хлопья','snow'],['Тихий снегопад','snow'],['Blizzard','snow'],['Ливень','rain'],['Rain','rain'],['Густой туман','fog'],['Fireflies','fireflies'],['Сакура','petals'],['Листопад','leaves'],['Ash','embers'],['Sunbeams','sun'],['Дождь прекратился',''],['Без снега',''],['—',''],['Облачно',''],['brain','']])assert.equal(headerWeather(text),kind,text);
+});
+
+test('legacy inline markup allows only inert tags and bounded decorative styles',async()=>{
+ const {legacyInlineTokens,legacyStyles}=await import('../public/manuscript-core.js');
+ const t=legacyInlineTokens("<span style='opacity: 0.85; text-shadow: 0 0 4px #a3c2c2; display:inline-block; background:transparent'>Verse<br>Line</span>");
+ assert.deepEqual(t.map(x=>x.kind),['open','text','break','text','close']);
+ assert.deepEqual(t[0].style,{opacity:'0.85',textShadow:'0 0 4px #a3c2c2'});
+ assert.deepEqual(legacyStyles('color:url(https://evil);position:fixed;opacity:0;text-shadow:0 0 999px red'),{});
+ for(const input of ['<svg onload=alert(1)>','<span onclick="alert(1)">','<img src=x onerror=alert(1)>','<script>alert(1)</script>','\x60<br>\x60'])assert.deepEqual(legacyInlineTokens(input),[{kind:'text',text:input}]);
+});
+
+test('quoted words in Markdown thoughts do not become dialogue blocks',async()=>{
+ const {speechParts,inlineTokens}=await import('../public/manuscript-core.js');
+ for(const thought of ['*Это же «просьба»! Рут «Покорность».*','_He thought: "a request"._','*She thought “yes” and „no“.*','**Quoted «word»**','~~Quoted «word»~~','\x60"literal"\x60']){
+  assert.deepEqual(speechParts(thought),[{kind:'text',text:thought}]);
+  assert.equal(inlineTokens(thought).length,1);
+ }
+ const s='*В мыслях «снег».* Он сказал: «Да, *конечно*». Затем _«тишина»_ и «Нет»!';
+ const parts=speechParts(s);assert.equal(parts.map(p=>p.text).join(''),s);
+ assert.deepEqual(parts.filter(p=>p.kind==='speech').map(p=>p.text),['«Да, *конечно*».']);
+});
+
+test('braced documents preserve quoted inscriptions and following narrative',()=>{
+ const raw='<ru>До.\n[NOTE]\n{note Конверт «Мисс Гретель», штемпель «31 ноября 1922 года». {Внутри печать.}}\nПосле.</ru>';
+ const parts=splitMessage(raw).parts;
+ assert.deepEqual(parts.map(p=>p.kind),['prose','paper','prose']);
+ assert.equal(parts[1].label,'NOTE');assert.equal(parts[1].text,'Конверт «Мисс Гретель», штемпель «31 ноября 1922 года». {Внутри печать.}');assert.equal(parts[2].text,'После.');
+ const partial='<ru>[NOTE]\n{note «Мисс Гретель»</ru>';
+ assert.equal(splitMessage(partial).parts[0].kind,'prose');
+ assert.equal(splitMessage(partial,0,true).parts[0].kind,'paper');
+ assert.equal(splitMessage(partial,0,true).parts[0].text,'«Мисс Гретель»');
+ assert.equal(splitMessage('[LETTER]\n{letter A}\n[LETTER - END]\nB').parts.length,2);
+ for(const type of ['note','letter','diary','display']){
+  assert.deepEqual(splitMessage('{'+type+' Text}').parts,[{kind:'paper',text:'Text',label:type.toUpperCase()}]);
+ }
+ assert.equal(splitMessage('{note Unclosed').parts[0].kind,'prose');
+ assert.equal(splitMessage('{other Text}').parts[0].kind,'prose');
+});
+
+test('guillemets in running prose are not dialogue without a speech cue',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ for(const [s,want] of [
+  [
+    "При слове «ярмарочной» пальцы Энн на секунду выпустили перо.",
+    []
+  ],
+  [
+    "Никакая «Теория притяжения» на втором ярусе не стояла.",
+    []
+  ],
+  [
+    "«Теория притяжения» лежала на столе.",
+    []
+  ],
+  [
+    "Он открыл книгу: «Теория притяжения».",
+    []
+  ],
+  [
+    "Он сказал: «Да, *конечно*».",
+    [
+      "«Да, *конечно*»."
+    ]
+  ],
+  [
+    "«Да», — тихо заметил он.",
+    [
+      "«Да»,"
+    ]
+  ],
+  [
+    "«Привет»",
+    [
+      "«Привет»"
+    ]
+  ],
+  [
+    "\"Да\", — сказал он.",
+    [
+      "\"Да\","
+    ]
+  ],
+  [
+    "*В мыслях «снег».* Он сказал: «Да, *конечно*». Затем _«тишина»_ и «Нет»!",
+    [
+      "«Да, *конечно*»."
+    ]
+  ],
+  [
+    "Никакая «Теория притяжения» не стояла. \"Он всегда так делает,\" — сказал он.",
+    [
+      "\"Он всегда так делает,\""
+    ]
+  ],
+  [
+    "*Это же «просьба»!*",
+    []
+  ],
+  [
+    "«Да». Потом ушёл.",
+    [
+      "«Да»."
+    ]
+  ]
+]){
+  const parts=speechParts(s);assert.equal(parts.map(x=>x.text).join(''),s);
+  assert.deepEqual(parts.filter(x=>x.kind==='speech').map(x=>x.text),want,s);
+ }
+});
+
+test('Celestial Atmospherium selects at most two contextual weather layers',async()=>{
+ const {headerEffects,headerEffect}=await import('../public/manuscript-core.js');
+ const cases=[[[["weather","🌙 Ясно"],["atmosphere","мерцание звёзд"]],["moonveil","stars"]],[[["weather","Гроза, сильный дождь"]],["tempest"]],[[["weather","Снег"],["atmosphere","потрескивание дров в камине"]],["embers","snow"]],[[["weather","Густой туман"],["atmosphere","светлячки"]],["fog","fireflies"]],[[["atmosphere","Золотая пыль · свечное мерцание"]],["vesper","dust"]],[[["weather","Листопад, туман"]],["fog","leaves"]],[[["weather","Дождь за стеклом"]],["rainveil"]],[[["weather","Северное сияние"]],["aurora"]],[[["weather","Летний ветер"]],["sylph"]],[[["location","Подводный грот"]],["abyss"]],[[["atmosphere","Магические частицы"]],["arcana"]],[[["weather","Падающий пепел"]],["ashen"]],[[["weather","Лепестки роз"]],["rosarium"]],[[["weather","Песчаная буря"]],["sirocco"]],[[["weather","Дождь"]],["rain"]],[[["weather","Без дождя"]],[]],[[["weather","Ясно"]],[]],[[["weather","Снег"],["atmosphere","Камин · свечи · пылинки"]],["embers","snow"]],[[["weather","Moonlight"],["atmosphere","candlelight"]],["moonveil","vesper"]],[[["atmosphere","без свечей"]],[]]];
+ for(const [fields,want] of cases){assert.deepEqual(headerEffects(fields),want,JSON.stringify(fields));assert.equal(headerEffect(fields),want[0]||'');}
+});
+
+test('recap highlights known transitions inside parenthetical lists and inline code',async()=>{
+ const {recapInlineTokens,inlineTokens,displaySpaces}=await import('../public/manuscript-core.js');
+ for(const [s,want] of [["Eleven hours later (`[TIMESKIP - ОДИННАДЦАТЬ ЧАСОВ СПУСТЯ]`, `[DATE CHANGE - ПЯТНИЦА, 5 СЕНТЯБРЯ 1890]`, `[TIME OF DAY CHANGE - УТРО]`), at 09:18 in the Potions Classroom (`[LOCATION CHANGE - ХОГВАРТС · КАБИНЕТ ЗЕЛЬЕВАРЕНИЯ]`).",["[TIMESKIP - ОДИННАДЦАТЬ ЧАСОВ СПУСТЯ]","[DATE CHANGE - ПЯТНИЦА, 5 СЕНТЯБРЯ 1890]","[TIME OF DAY CHANGE - УТРО]","[LOCATION CHANGE - ХОГВАРТС · КАБИНЕТ ЗЕЛЬЕВАРЕНИЯ]"]],["Eleven⠀hours⠀later⠀(`[TIMESKIP⠀-⠀ОДИННАДЦАТЬ⠀ЧАСОВ⠀СПУСТЯ]`,⠀`[DATE⠀CHANGE⠀-⠀ПЯТНИЦА,⠀5⠀СЕНТЯБРЯ⠀1890]`,⠀`[TIME⠀OF⠀DAY⠀CHANGE⠀-⠀УТРО]`),⠀at⠀09:18⠀in⠀the⠀Potions⠀Classroom⠀(`[LOCATION⠀CHANGE⠀-⠀ХОГВАРТС⠀·⠀КАБИНЕТ⠀ЗЕЛЬЕВАРЕНИЯ]`).",["[TIMESKIP - ОДИННАДЦАТЬ ЧАСОВ СПУСТЯ]","[DATE CHANGE - ПЯТНИЦА, 5 СЕНТЯБРЯ 1890]","[TIME OF DAY CHANGE - УТРО]","[LOCATION CHANGE - ХОГВАРТС · КАБИНЕТ ЗЕЛЬЕВАРЕНИЯ]"]],["Eleven hours later ([TIMESKIP - ОДИННАДЦАТЬ ЧАСОВ СПУСТЯ], [DATE CHANGE - ПЯТНИЦА, 5 СЕНТЯБРЯ 1890], [TIME OF DAY CHANGE - УТРО]), at 09:18 in the Potions Classroom ([LOCATION CHANGE - ХОГВАРТС · КАБИНЕТ ЗЕЛЬЕВАРЕНИЯ]).",["[TIMESKIP - ОДИННАДЦАТЬ ЧАСОВ СПУСТЯ]","[DATE CHANGE - ПЯТНИЦА, 5 СЕНТЯБРЯ 1890]","[TIME OF DAY CHANGE - УТРО]","[LOCATION CHANGE - ХОГВАРТС · КАБИНЕТ ЗЕЛЬЕВАРЕНИЯ]"]],["A (`[TIMESKIP - Later], [DATE CHANGE - Friday]`) B",["[TIMESKIP - Later]","[DATE CHANGE - Friday]"]],["**[LOCATION CHANGE — Pier]** (**TIME OF DAY CHANGE:** Evening) [FLASHBACK END] (CORE ITEM: key) [ordinary] **normal**",["[LOCATION CHANGE — Pier]","(TIME OF DAY CHANGE: Evening)","[FLASHBACK END]","(CORE ITEM: key)"]],["A (ordinary [unknown] text) `x = [1, 2]` `(not a marker)`.",[]],["`(CORE ITEM: letter)` and `(ordinary)`",["(CORE ITEM: letter)"]],["`before [DREAM - START] after`",["[DREAM - START]"]],["A (in a dream [DREAM - START]) B",["[DREAM - START]"]]]){
+  const tokens=recapInlineTokens(s);assert.deepEqual(tokens.filter(t=>t.kind==='bracket').map(t=>t.text),want,s);
+  assert.equal(tokens.map(t=>t.text).join(''),inlineTokens(displaySpaces(s)).map(t=>t.text).join(''));
+ }
+ assert.deepEqual(recapInlineTokens("`x = [1, 2]` and `ordinary`").filter(t=>t.kind==='code').map(t=>t.text),['x = [1, 2]','ordinary']);
+});
+
+test('sunlight recognizes visible sun but never a completed sunset or obscured sun',async()=>{
+ const {headerWeather,headerEffects}=await import('../public/manuscript-core.js');
+ for(const [s,want] of [["🌤️ Прохладное солнце, свежий ветер",true],["Прохладное солнце",true],["солнце",true],["☀️",true],["Солнечные лучи",true],["солнечно",true],["Солнце пробивается сквозь облака",true],["Солнце взошло",true],["Sunlight",true],["Cool sun",true],["Sunbeams",true],["Солнце село",false],["Солнце уже село",false],["🌤️ Солнце скрылось за облаками",false],["Солнце за плотными тучами",false],["Солнца нет",false],["Солнце не видно",false],["Без солнца",false],["Нет солнечных лучей",false],["После заката солнца",false],["До восхода солнца",false],["Солнце ещё не взошло",false],["Солнечные лучи исчезли",false],["Солнце за горизонтом",false],["Sun has set",false],["Sun hidden behind clouds",false],["No sunlight",false],["After sunset",false],["Солнечное сплетение",false],["Подсолнечник",false],["Солнце садится",true],["Закатное солнце",true],["Солнце выглянуло",true]]){
+  assert.equal(headerWeather(s)==='sun',want,s);assert.equal(headerEffects([['weather',s]]).includes('sun'),want,s);
+ }
+ for(const [fields,want] of [[[["weather","☀️"],["atmosphere","Солнце село"]],false],[[["weather","Солнце село"],["atmosphere","солнечные лучи"]],false],[[["location","Храм Солнца"],["weather","Облачно"]],false],[[["weather","Облачно"],["atmosphere","Луч солнца сквозь окно"]],true],[[["time","Полночь"],["weather","☀️"]],false],[[["weather","Снег"],["atmosphere","Солнечные лучи"]],true],[[["weather","Солнце"],["atmosphere","Свечи"]],true],[[["weather","Солнце село, туман"]],false]])assert.equal(headerEffects(fields).includes('sun'),want,JSON.stringify(fields));
+});
+
+test('pipe-delimited letter does not swallow later consecutive scene transitions',()=>{
+ const raw='<ru>До письма.\n[LOCATION CHANGE - БОЛЬШОЙ ЗАЛ]\n[LETTER]\n{letter|5⠀сентября⠀1890⠀года|Милая⠀наша⠀Энн,⠀сова⠀принесла⠀письмо.|Адар,⠀графство⠀Лимерик|Дедушка⠀Аэрель⠀и⠀мама}\nЭнн⠀сложила⠀письмо.\n[TIMESKIP - ОДИН ЧАС СПУСТЯ]\n[LOCATION CHANGE - ХОГВАРТС · ТЕПЛИЦА №2]\nВ⠀теплице.</ru>';
+ const parts=splitMessage(raw).parts;
+ assert.deepEqual(parts.map(p=>p.kind),['prose','transition','paper','prose','transition','transition','prose']);
+ assert.equal(parts[2].label,'LETTER');
+ assert.equal(parts[2].text,'5 сентября 1890 года|Милая наша Энн, сова принесла письмо.|Адар, графство Лимерик|Дедушка Аэрель и мама');
+ assert.equal(parts[4].text,'TIMESKIP · ОДИН ЧАС СПУСТЯ');
+ assert.equal(parts[5].text,'LOCATION CHANGE · ХОГВАРТС · ТЕПЛИЦА №2');
+ assert.equal(parts[6].text,'В теплице.');
+ for(const type of ['letter','note','diary','display'])assert.deepEqual(splitMessage('{'+type+'|Text}').parts,[{kind:'paper',text:'Text',label:type.toUpperCase()}]);
+});
+test('unclosed paper recovers at next transition, closed paper keeps literal markers',()=>{
+ const raw='[LETTER]\nUnfinished text.\n[TIMESKIP - Later]\n[LOCATION⠀CHANGE - Pier]\nAfter.';
+ assert.deepEqual(splitMessage(raw).parts.map(p=>p.kind),['prose','transition','transition','prose']);
+ assert.deepEqual(splitMessage(raw,0,true).parts.map(p=>p.kind),['prose','transition','transition','prose']);
+ const closed=splitMessage('[LETTER]\nA note.\n[TIMESKIP - Quoted]\n[LETTER - END]\nAfter.').parts;
+ assert.equal(closed[0].kind,'paper');assert.match(closed[0].text,/\[TIMESKIP - Quoted\]/);assert.equal(closed[1].text,'After.');
+});
+
+
+test('twilight headers need explicit sunlight, not weather emoji or candle glow',async()=>{
+ const {headerEffects}=await import('../public/manuscript-core.js');
+ const hogwarts=[['location','Хогвартс · Большой зал'],['time','18:14 · Вечер'],['weather','🌤️ Вечерняя прохлада, лёгкий ветер'],['atmosphere','Густой аромат жаркого и розмарина · гул сотен голосов · мягкое сияние парящих свечей']];
+ assert.deepEqual(headerEffects(hogwarts),['vesper']);
+ const cases=[
+  ['Вечер','⛅ Переменная облачность','Золотой свет свечей',false],
+  ['Evening','☀️ Cool breeze','Golden rays of candlelight',false],
+  ['Рассвет','🌤️ Прохлада','Тихое утро',false],
+  ['Dawn','⛅','Sunlight through the window',true],
+  ['Вечер','Закатное солнце','',true],
+  ['Сумерки','Солнечные лучи','Солнце уже село',false],
+  ['23:30','☀️','Солнечные лучи',false],
+  ['Ночью','☀️','Sunlight',false],
+  ['18:14','⛅ Ветер','',false],
+  ['12:30','⛅','',true],
+  ['День','☀️','',true],
+  ['Утро','🌨 Снег','Солнечные лучи',true],
+  ['После заката','☀️','Солнечные лучи',false]
+ ];
+ for(const [time,weather,atmosphere,want] of cases)assert.equal(headerEffects([['time',time],['weather',weather],['atmosphere',atmosphere]]).includes('sun'),want,time+' / '+weather);
+ assert.deepEqual(headerEffects([['time','Вечер'],['weather','🌨 Снег'],['atmosphere','Свечи']]),['snow','vesper']);
+ assert.equal(headerEffects([['time','18:14'],['time_of_day','День'],['weather','☀️']]).includes('sun'),true);
+});
+
+test('inline scene transitions split Braille-separated prose without modifying source or recap',()=>{
+ const raw='<ru>Он свернул.⠀[LOCATION⠀CHANGE⠀-⠀ХОГВАРТС⠀·⠀ПЕРЕХОД⠀ЧАСОВОЙ⠀БАШНИ]⠀Здесь⠀светло. [TIMESKIP - Later] Дальше.</ru><en>Before [LOCATION CHANGE - Pier] after.</en>';
+ assert.deepEqual(splitMessage(raw).parts,[
+  {kind:'prose',text:'Он свернул.'},{kind:'transition',text:'LOCATION CHANGE · ХОГВАРТС · ПЕРЕХОД ЧАСОВОЙ БАШНИ'},{kind:'prose',text:'Здесь светло.'},{kind:'transition',text:'TIMESKIP · Later'},{kind:'prose',text:'Дальше.'},{kind:'recap',text:'Before [LOCATION CHANGE - Pier] after.'}
+ ]);
+ assert(raw.includes('\u2800'));
+});
+test('inline scene markers do not turn arbitrary brackets, paper markers or code examples into dividers',()=>{
+ const raw='Текст [ordinary] [LETTER] '+String.fromCharCode(96)+'[LOCATION CHANGE - Example]'+String.fromCharCode(96)+'\n'+String.fromCharCode(96).repeat(3)+'\n[LOCATION CHANGE - Example]\n'+String.fromCharCode(96).repeat(3);
+ assert.deepEqual(splitMessage(raw).parts,[{kind:'prose',text:raw}]);
+ assert.deepEqual(splitMessage('A [LOCATION CHANGE - Pier] B',0,false,true).parts,[{kind:'prose',text:'A [LOCATION CHANGE - Pier] B'}]);
+});
+
+test('legacy imported letter ends at its own closing HTML tag, not the next scene transition',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ const card='<div class="sola-doc-card" data-sola-document="letter"><style>.sola-doc-card::after{content:"</div>"}</style><div>Letter body</div><div><div>Signature</div></div></div>';
+ const after='Пока⠀она⠀читала.\n\n"Точнее⠀некуда,"⠀—⠀отозвался⠀он.⠀"Спасибо⠀тебе."';
+ for(const marker of ['[LETTER]\n','']){
+  const raw='<ru>До письма.\n'+marker+card+'\n'+after+'\n[LOCATION CHANGE - Коридор]\n"Идём."</ru>';
+  const parts=splitMessage(raw,0,false,true).parts;
+  assert.deepEqual(parts.map(p=>p.kind),['prose','paper','prose','transition','prose']);
+  assert.equal(parts[1].text,card);assert.equal(parts[1].imported,true);
+  assert.deepEqual(markdownBlocks(parts[2].text).flatMap(b=>speechParts(b.text)).filter(p=>p.kind==='speech').map(p=>p.text),['"Точнее некуда,"','"Спасибо тебе."']);
+  assert(raw.includes('\u2800'));
+ }
+ const sameLine=splitMessage('[LETTER]\n'+card+' "После письма."').parts;
+ assert.equal(sameLine[1].text,'"После письма."');
+ const explicit=splitMessage('[LETTER]\n'+card+'\n[LETTER - END]\n"После."').parts;
+ assert.deepEqual(explicit.map(p=>p.kind),['paper','prose']);
+});
+test('marked display-regex paper may have leading CSS and generic nested HTML',()=>{
+ const card='<style>.letter-card{color:red}</style>\n<details class="letter-card"><summary>Letter</summary><div><details><summary>Inner</summary></details></div></details>';
+ const p=splitMessage('[LETTER]\n'+card+'\n"After."').parts;
+ assert.equal(p[0].text,card);assert.equal(p[0].imported,true);assert.equal(p[1].text,'"After."');
+});
+
+test('shore wash recognizes coastal sensory cues without confusing underwater or ordinary salt',async()=>{
+ const {headerEffects}=await import('../public/manuscript-core.js');
+ for(const [fields,want] of [
+  [[['atmosphere','Мокрая галька · соль и водоросли ·']],['surf']],
+  [[['sensory_palette','Мокрая галька · соль и водоросли']],['surf']],
+  [[['atmosphere','Белые гребни волн · морская пена']],['surf']],
+  [[['location','Морское побережье'],['weather','Густой туман']],['surf','fog']],
+  [[['atmosphere','Sea spray and breaking waves']],['surf']],
+  [[['atmosphere','Wet pebbles · seaweed']],['surf']],
+  [[['location','Подводный грот']],['abyss']],
+  [[['atmosphere','Соль на столе']],[]],
+  [[['atmosphere','Мокрая галька']],['surf']],
+  [[['atmosphere','Без морского прибоя']],[]],
+  [[['atmosphere','Surface of a desk']],[]]
+ ])assert.deepEqual(headerEffects(fields),want,JSON.stringify(fields));
+});
+
+test('white surf accepts coastal textures and standalone shore and sand, but not explicit inland contexts',async()=>{
+ const {headerEffects}=await import('../public/manuscript-core.js');
+ for(const [fields,want] of [
+  [[['atmosphere','Мокрый камень, солёная пена, запах гниющих водорослей, водоросли']],['surf']],
+  [[['atmosphere','Мокрый камень']],['surf']],
+  [[['atmosphere','Солёная пена']],['surf']],
+  [[['atmosphere','Запах гниющих водорослей']],['surf']],
+  [[['atmosphere','Водоросли']],['surf']],
+  [[['location','Берег']],['surf']],
+  [[['location','На берегу']],['surf']],
+  [[['atmosphere','Песок']],['surf']],
+  [[['atmosphere','Мокрый песок']],['surf']],
+  [[['location','Пляж']],['surf']],
+  [[['location','Beach'],['atmosphere','Wet sand · seaweed']],['surf']],
+  [[['location','Берег реки']],[]],
+  [[['location','Берег озера'],['atmosphere','Мокрый песок']],[]],
+  [[['location','Пустыня'],['atmosphere','Песок']],[]],
+  [[['location','Подводный грот'],['atmosphere','Водоросли · песок']],['abyss']],
+  [[['atmosphere','Без водорослей']],[]],
+  [[['atmosphere','Соль на столе']],[]]
+ ])assert.deepEqual(headerEffects(fields),want,JSON.stringify(fields));
+});
+
+test('Composer frost uses a complete current header, prioritizes indoor temperature and ignores recap text',async()=>{
+ const {composerFrostScene}=await import('../public/composer-frost.js');
+ const header=(fields)=>'<mobile_header '+fields+' />';
+ assert.equal(composerFrostScene(header('outdoor="−8°C" weather="Метель"')),true);
+ assert.equal(composerFrostScene(header('indoor="21°C" outdoor="-20°C" weather="Снег"')),false);
+ assert.equal(composerFrostScene(header('indoor="—" outdoor="11°C" weather="Пасмурно"')),false);
+ assert.equal(composerFrostScene(header('weather="Иней"')),true);
+ assert.equal(composerFrostScene(header('outdoor="32°F"')),true);
+ assert.equal(composerFrostScene(header('weather="Без снега"')),false);
+ assert.equal(composerFrostScene('<mobile_header weather="Метель"'),null);
+ assert.equal(composerFrostScene('<en>'+header('weather="Метель"')+'</en>'),null);
+ assert.equal(composerFrostScene(header('outdoor="-10°C"')+'<ru>Scene</ru>'+header('indoor="20°C"')),false);
+ assert.equal(composerFrostScene('No header'),null);
+});
+
+test('nested straight quotations stay in one speech block without merging distinct replies',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ for(const [source,expected] of [
+  ['"Что "Алекс"? Я по делу." Он поднялся.', ['"Что "Алекс"? Я по делу."']],
+  ['"Она сказала: "Да!"", — ответил он. "И ушла."', ['"Она сказала: "Да!"",','"И ушла."']],
+  ['"Он сказал "да" и "нет" в одном предложении." Потом замолчал.', ['"Он сказал "да" и "нет" в одном предложении."']],
+  ['"Что "Алекс"? *Серьёзно?*" — спросил он.', ['"Что "Алекс"? *Серьёзно?*"']],
+  ['"Что «Алекс»? Я по делу."', ['"Что «Алекс»? Я по делу."']],
+  ['"Да". Она посмотрела. "Нет".', ['"Да".','"Нет".']],
+  ['"Да" "Нет".', ['"Да"','"Нет".']],
+  ['*Мысль "внутри" мысли.* "Ответ."',['"Ответ."']],
+  ['"Что "Алекс"?\n"Новая реплика."', ['"Что "','"Новая реплика."']],
+  ['"Что⠀"Алекс"?⠀Я⠀по⠀делу."⠀Он поднялся.', ['"Что⠀"Алекс"?⠀Я⠀по⠀делу."']]
+ ]){
+  const parts=speechParts(source);
+  assert.equal(parts.map(p=>p.text).join(''),source);
+  assert.deepEqual(parts.filter(p=>p.kind==='speech').map(p=>p.text),expected,source);
+ }
+});
+
+test('malformed nested quotes do not repeatedly rescan a long line',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ const source='"word '.repeat(20000)+'\n"Next reply."';
+ const parts=speechParts(source);
+ assert.equal(parts.map(p=>p.text).join(''),source);
+ assert.equal(parts.at(-1).text,'"Next reply."');
+});

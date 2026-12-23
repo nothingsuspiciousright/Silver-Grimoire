@@ -1,72 +1,126 @@
-# NOT READY
- 
- 
- 
- 
- 
- 
- ✧ Starlight Constellations
+# ✧ Starlight Constellations
 
 *Every story is a star. Every world, a constellation.*
 
-An independent, local-first workspace for long-form AI roleplay and literary storytelling. Designed for Android and Termux from the beginning, with desktop support as well.
+**A local-first AI roleplay and literary storytelling workspace, designed for stories that last.** Built for Android + Termux from the beginning, with a full desktop interface. Starlight brings the chat reader, character library, SillyTavern-compatible prompt tools, and source-aware long-term memory into one application.
 
-**Status:** First Light read-only reader prototype. Not a complete RP client.
+**Development preview · v0.5.0-dev.10 · Node.js 22+ · AGPL-3.0-only**
 
-## Principles
+> Starlight is a working RP client under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. Active development takes place on [`experiment/silly-streaming`](https://github.com/nothingsuspiciousright/Starlight-Constellations/tree/experiment/silly-streaming). The `main` branch carries the current working preview with its diagnostic tools intact; subsequent stable snapshots will be promoted from the development branch. Neither this snapshot nor the active development branch is a certified stable release.
 
-- Mobile-first: predictable memory usage, responsive scrolling, minimal idle work.
-- Narrative-first: preserve literary formatting, message variants, branches and world continuity.
-- Memory-first: integrate context allocation, Chronicle and current-world state into the prompt pipeline rather than patching outgoing history.
-- Data integrity: never modify the source SillyTavern library during import. Preserve unknown metadata, original messages and swipes; test round-trip exports.
-- Local-first: credentials stay server-side, default bind to loopback, no mandatory remote services.
-- Visual identity: silver-white celestial design, restrained effects and accessible controls.
-- Independent implementation: NexusTavern is a friendly architectural reference, not a source-code donor. Credit its ideas; do not transplant its implementation.
+[How it works](docs/ARCHITECTURE.md) · [SillyTavern compatibility](#sillytavern-compatibility) · [Offline test laboratory](docs/release-laboratory.md) · [Current release gates](docs/FINAL-ASCENSION.md)
 
-## Proposed architecture
+## Why Starlight?
 
-- **Storage:** lossless SillyTavern JSONL import/export, stable internal IDs, transactional writes and rebuildable indexes. Evaluate SQLite and its Android/Termux availability before selecting a storage backend.
-- **Reading engine:** bounded variable-height message window, independent lazy swipe loading and direct message navigation.
-- **Context engine:** server-side prompt compilation, explicit token budgets, regex processing, lorebook activation, memory selection and inspectable final payload.
-- **Provider layer:** OpenAI-compatible streaming first; additional adapters only as needed.
-- **Constellation UI:** one coherent design system, responsive layout, no dependence on SillyTavern DOM internals.
-- **Modules:** Chronicle / Genesis, Anima, Facets, Scene Finder, Observatory, Luminance, Celestial Gallery (working name). Existing extension logic requires an explicit compatibility and migration audit; do not assume drop-in compatibility.
+A long roleplay is more than a list of messages. Characters change, objects move between owners, promises become overdue, secrets acquire new witnesses, private jokes gain meaning, and discarded swipes belong to a different possible story. A plain summary cannot reliably distinguish all of those things.
 
-## Roadmap
+Starlight makes narrative continuity a responsibility of the application as well as the model: it preserves the original story, records derived memories with their sources, and selects useful context for the next scene. You keep control of the history, presets, provider, context budget, and which memories are in play.
 
-1. **First Light — proof of concept:** read-only import of copied JSONL, bounded message windows, swipe selection and random access. Benchmark 300, 1,000, 3,000 and 10,000-message synthetic histories.
-2. **Orbit — durable editing:** safe persistence, branch creation, backups, export and verified import/export round trips.
-3. **Spectrum — generation:** streaming OpenAI-compatible connection, cancellation, prompt preview, token accounting and preset compatibility.
-4. **Memory integration:** port Chronicle/Genesis, Anima, Facets and their migration contracts; test continuity, hidden knowledge permissions and alternate timelines.
-5. **Library and polish:** indexed Scene Finder, branch-aware search, lorebooks, collections and the complete celestial UI.
+### What you can do
 
-## Release gates
+- **Read and write in comfort.** A mobile-first silver celestial interface, literary formatting, book mode, configurable appearance, compact message actions, swipe variants, branches and local Scene Finder. Hidden technical notes do not interrupt the prose and can be inspected separately.
+- **Build a living world.** Chronicle volumes, verified facts, character development, current world state, remembered phrases, unresolved questions, names and evolving NPC profiles participate in a single prompt pipeline.
+- **Bring your own models and presets.** OpenAI-compatible chat completion and native Gemini/Anthropic routes, adjustable sampling, lorebooks, macros, regex, Quick Replies, supported STscript commands and inspectable requests.
+- **Work on long stories.** Bounded rendering, lazy swipe loading, indexed recall, configurable memory and response budgets, automatic protection of recent history. Exact originals remain available when an important recap is missing or disputed.
+- **Leave a generation running.** The local server owns active generation independently of the browser tab. Return to a saved reply or recover an interrupted fragment. The stop control remains explicit; duplicate job IDs are guarded even across server restart. Termux and the provider connection must still be running for a request to finish.
+- **Keep your library yours.** Local storage, server-side connection credentials, backups, revision-aware editing and JSONL import/export. Migration works from a separate copy, not a shared writable SillyTavern data directory.
 
-Measure cold/warm opening, random jumps, swipe latency, main-thread stalls, memory, index rebuild time and prompt parity. Do not claim performance targets are achieved without measurements. Test on real Android/Termux before migrating any primary library.
+## How memory works
 
-Existing SillyTavern installations remain independent throughout development. No live shared writable data directory in the proof of concept.
+Starlight separates **what happened**, **what is true now**, **what someone knows**, and **what matters to this particular scene**.
 
-## Inspiration
+| Layer | Responsibility |
+| --- | --- |
+| Chronicle | Source-bound volumes of past scenes; searchable archive instead of ever-growing raw prompt history. |
+| Genesis / Anima | Reviewed events, facts and evolving states, with evidence, time and character knowledge. |
+| World Pulse | Current world state: locations, possessions, obligations, discoveries, relationships and changes. Replayed from the selected story variants. |
+| Psyche / Metamorphosis / Palimpsest | A character's attributed inner world, development and owner-specific associations over time, without treating speculation as fact. |
+| ECHO / Nomina | Exact meaningful quotations, shared jokes, alternate names and nicknames, with source and audience where established. |
+| Personae | Incremental character profiles from the story, including appearance, behaviour and relationship perspectives. Unlearned details stay unknown. |
+| Lacuna | Open questions, checked against later evidence; resolved and obsolete questions can move into an archive instead of accumulating forever. |
+| Evidence / Mirror / Astral Auditor | Source and audience verification, candidate review and recovery; unsupported claims can remain quarantined. |
+| Living Memory / Semantic Navigator | Select relevant verified records, archive passages and eligible world-state history within a shared budget. Optional local linguistic/semantic tools enhance retrieval. |
 
-[NexusTavern](https://github.com/EatsMoss/NexusTavern) — architectural inspiration for paged history, lazy swipes, delta synchronization and server-side prompt construction. Starlight Constellations is a separate implementation.
+The memory systems are **not independent chat extensions that all inject their own unrestricted prompts**. They share source identity, eligibility checks and context allocation. Current obligations and critical state are protected; old, less relevant records can leave the prompt without being deleted from storage.
 
-[SillyTavern-PicturePrompt](https://github.com/RetroVioletRed/SillyTavern-PicturePrompt/tree/main) — functional inspiration for native visual references and multimodal prompt attachments, with an independently designed interface.
+At each turn the compiler uses the selected swipes, active branch, persona, preset, lorebooks and relevant memory. Generated prose and reserved annotations can update local state. Volume creation and semantic auditing use the configured auxiliary workflow; ordinary recall and annotation replay do not call a second model on every turn.
 
+The model may still misunderstand a fact, write a weak scene or ignore an explicit knowledge boundary. Starlight gives it evidence and constraints; it does not promise perfect model compliance.
 
-## First Light preview
+For the request lifecycle, cache strategy, failure behaviour and module boundaries, see [Architecture](docs/ARCHITECTURE.md).
 
-See [reader instructions and limitations](docs/FIRST-LIGHT.md). Run `npm start` with Node.js 22+ and open `http://127.0.0.1:8787`.
+## SillyTavern compatibility
 
-## Roadmap and design reference
+Starlight is an **independent client with a deliberate compatibility layer**, not a skin for SillyTavern and not a claim of universal extension compatibility.
 
-- [Roadmap](ROADMAP.md) — milestones and target versions.
-- [Development roadmap](docs/DEVELOPMENT-ROADMAP.md) — technical checklist and acceptance gates (Russian).
-- [UI reference](design/reference/README.md) — visual direction and original reference stylesheet with attribution.
-- [Mandatory native mechanics](docs/NATIVE-MECHANICS.md) — all 15 approved source projects, native integration requirements and beta gates.
-- [Core requirements](docs/CORE-REQUIREMENTS.md) — mandatory baseline RP-client functionality, compatibility contracts and acceptance gates.
-- [Master TODO](TODO.md) — ordered implementation queue, stable task IDs, dependencies, release gates and all 15 native mechanics.
-- [Mobile-first test policy](docs/MOBILE-FIRST.md) — mobile-first product design, PC-first routine testing, targeted Android/Termux release checkpoints.
+| Area | Implemented scope / evidence |
+| --- | --- |
+| Chat and identity data | SillyTavern JSONL histories and swipes, character/persona and lorebook workflows; original import preserved, unsupported fields or formats handled according to the migration contract. |
+| Presets and prompt assembly | ST prompt ordering, depth, roles, macros, World Info/lorebooks, prompt regex and sampling settings in supported configurations. The ST-preset processing mode aims to reproduce the selected ST request rather than the native default. |
+| Request parity | A pinned **real SillyTavern server** and Starlight produced byte-identical JSON bodies, method and path in **20 selected Custom Chat Completions scenarios** on a local HTTP provider. Fixed responses were saved equivalently. [Reproduction and boundaries](docs/silly-compatibility.md). |
+| Macros 2.0 | The pinned upstream engine is integrated, selected automatically after a startup self-test; portable Spectrum fallback is available. The reference registry covers 93 built-ins and 31 aliases, with representative tests. [Macro details](docs/macros-compatibility.md). |
+| STscript / Quick Replies | Upstream language parser, closures, pipes and scoped variables, adapted to the Starlight host with supported commands, script preview, dialogues, selected story actions and explicitly enabled automation. [Supported scope](docs/stscript-compatibility.md). |
+| Providers | OpenAI-compatible and native routes, JSON and SSE. Latest lab tested 30 successful simulated configurations and eight expected pre-transport rejects. [Lab](docs/release-laboratory.md). |
 
-## License and authorship
+Compatibility is tested at the **outbound HTTP boundary**, not merely by importing a preset or comparing a browser-side array. This does not establish parity for every third-party extension, browser-host command, text-completion route, multimodal configuration, or provider. Native Starlight memory can intentionally change the prompt when enabled.
 
-Created by [nothingsuspiciousright](https://github.com/nothingsuspiciousright). Original project code is licensed under [GNU AGPLv3](LICENSE) (AGPL-3.0-only). See [copyright](COPYRIGHT.md) and [third-party notices](THIRD_PARTY_NOTICES.md). SillyTavern components may be integrated subject to their upstream license and attribution requirements. Commercial use and redistribution are permitted under AGPLv3; applicable source-disclosure and notice obligations remain in force.
+## Run locally
+
+Requirements: Git, Node.js **22 or newer**, npm and a modern browser. A configured provider is needed for AI generation, but not for reading, searching, editing or building a local prompt preview.
+
+```sh
+git clone https://github.com/nothingsuspiciousright/Starlight-Constellations.git
+cd Starlight-Constellations
+npm install --ignore-scripts --no-audit --no-fund
+npm start
+```
+
+To follow ongoing development instead of the main snapshot, clone with `--branch experiment/silly-streaming`.
+
+Open **http://127.0.0.1:8787**. On Android run the commands inside Termux; on Windows the included `Start-Starlight.bat` launcher is another option. The launcher can install missing pinned runtime dependencies; the optional original SillyTavern gateway has its own setup and verification. No API key is needed for the test laboratory.
+
+1. Set up a connection and select a model in Connections.
+2. Create a story or import a **copy** of a JSONL chat. Configure the character, persona, and preset.
+3. Choose memory settings appropriate to the story and available context. Use Observatory to preview the prompt before a paid request.
+4. Back up before changing versions. [Migration Studio](docs/MIGRATION-STUDIO.md) and [Updater](docs/UPDATER.md) describe the guarded workflows.
+
+The default server is local; selected prompt content is sent to the configured model provider when you generate. Local-first does not mean the selected remote model runs offline. Provider charges and caching depend on that provider.
+
+## What has actually been tested?
+
+The [offline release laboratory](docs/release-laboratory.md) (24 December 2026) uses disposable synthetic stories, local mock providers and actual compilation/recovery paths, not private user stories.
+
+| Test | Result | Qualification |
+| --- | --- | --- |
+| Dense long-story recall | 18/18 target World Pulse records across 1k, 3k and 10k-message fixtures; 23,996 maximum measured memory tokens under 24k configured budget | Six bilingual queries per size; correct recorded audiences, not model reasoning. |
+| Reader performance | 20k-row JSONL opened in 1.39 s desktop / 1.25 s Pixel 7 emulation; cold jumps p95 69/56 ms | Shared cloud host, headless Chromium; not a physical Android phone. |
+| Cross-layer correctness | Seven reproduced issues across timelines, ECHO, macros and recovery repaired; 335/335 available local Node tests and 12 targeted browser checks passed after integration | Local checkout subset, not the entire CI suite. |
+| ST compatibility | 20 selected direct reference-server matches; 30 successful simulated protocol configurations | Distinct earlier direct comparison and latest offline simulator; not actual provider billing or universal parity. |
+
+Reproduce with `npm test`, `node scripts/release-stress-lab.mjs --dense --strict 1000 3000 10000`, and the commands in the lab report. The [SillyTavern differential harness](docs/silly-compatibility.md#воспроизведение) uses a pinned upstream checkout and local fixture server.
+
+### Known limits and release priorities
+
+- The development version's individual chat import currently has a **20,000-row / 64 MiB limit**. Larger synthetic memory workloads are not proof of larger file import support.
+- Physical Android RAM, battery, thermal behavior, keyboard and long-session measurements remain release gates. Desktop/mobile emulation is not a device benchmark.
+- Real-model narrative quality, previously unseen plots, actual provider caching and billing need separate evaluation. Local prefix stability cannot guarantee remote cache hits.
+- Compatibility is extensive but scoped: not all STscript host commands, third-party extensions or settings are supported.
+- Source-grounding and privacy depend on the evidence present. A genuinely mandatory memory set can exceed its budget; Starlight reports this instead of silently deleting protected information or increasing the configured limit. Some cross-layer edge cases remain tracked.
+- Release packaging, migration and third-party rights review remain distinct from passing the local tests.
+
+## Documentation
+
+- [Architecture and request lifecycle](docs/ARCHITECTURE.md) — a current map, rather than the original prototype plan.
+- [Offline release laboratory](docs/release-laboratory.md) · [Final Ascension acceptance](docs/FINAL-ASCENSION.md) · [Handoff journal](HANDOFF.md) — measured evidence, limitations and development history.
+- [Prompt engine](docs/SPECTRUM-ENGINE.md) · [Observatory](docs/OBSERVATORY.md) · [Local tokenizer](docs/LOCAL-TOKENIZER.md) — compilation and diagnostics.
+- [Memory Era](docs/MEMORY-ERA.md) · [Psyche design](docs/ETERNAL-MEMORY-PSYCHE.md) · [Memory release gate](docs/memory-release-gate.md) — detailed historical specifications; later implementation supersedes earlier milestones.
+- [Identity and Worlds](docs/IDENTITY-WORLDS.md) · [Narrative Foundations](docs/NARRATIVE-FOUNDATIONS.md) · [Celestial Manuscript](docs/CELESTIAL-MANUSCRIPT.md) · [Mobile-first policy](docs/MOBILE-FIRST.md).
+- [Roadmap](ROADMAP.md) · [Core requirements](docs/CORE-REQUIREMENTS.md) · [Development roadmap](docs/DEVELOPMENT-ROADMAP.md) · [Historical TODO](TODO.md) — planned and historical items, not a feature checklist for the current build.
+
+## Credits and license
+
+Created by [nothingsuspiciousright](https://github.com/nothingsuspiciousright). Inspired by [NexusTavern](https://github.com/EatsMoss/NexusTavern) (paged reading and server architecture) and [SillyTavern-PicturePrompt](https://github.com/RetroVioletRed/SillyTavern-PicturePrompt/tree/main) (visual references). Starlight's original application is independent; integrated SillyTavern components retain upstream authorship and license notices. See also [design reference credits](design/reference/README.md).
+
+Original project code is licensed under [GNU AGPLv3](LICENSE) (AGPL-3.0-only). See [COPYRIGHT](COPYRIGHT.md) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) for attribution, upstream components and remaining third-party rights review.
+
+*Made for the small details that make fictional worlds feel alive.*

@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {nominaHints,nominaProof,importNomina,nominaProjection} from '../lib/nomina.js';
+import {emptyMemory,memoryAction} from '../lib/memory-core.js';
+import {auditFingerprint} from '../lib/astral-auditor.js';
+import {splitCombined,EVIDENCE_START,EVIDENCE_END} from '../lib/chronicle-evidence.js';
+const row={mes:'<ru>Оминис⠀Мракс остановился.</ru><en>Ominis⠀Gaunt stopped.</en>'};
+const ref={id:'one',hash:'a'};
+const pair={message:1,en:'Ominis Gaunt',ru:'Оминис Мракс',quote:'Ominis⠀Gaunt',ruQuote:'Оминис⠀Мракс'};
+test('Nomina hints and proof preserve exact original and recap names',()=>{
+ assert.deepEqual(nominaHints(row),{en:['Ominis⠀Gaunt'],ru:['Оминис⠀Мракс']});
+ assert.deepEqual(nominaProof(row,pair),{ruQuote:pair.ruQuote});
+ assert.equal(nominaProof(row,{...pair,ru:'Оминус Мракс'}),null);
+ assert.equal(nominaProof(row,{...pair,ruQuote:'Оминис Мракс'}),null);
+});
+test('Nomina appendix is optional and separate from facts',()=>{
+ const v=splitCombined('Volume\n'+EVIDENCE_START+'\n'+JSON.stringify({items:[],questions:[],names:[pair]})+'\n'+EVIDENCE_END);
+ assert.deepEqual(v.evidence.names,[pair]);assert.equal(v.text,'Volume');
+});
+test('Nomina bundled proposal is audited with exact source and never inserted as a fact',async()=>{
+ const rows=[ref,{id:'recent',hash:'b'}],read=async r=>r.id==='one'?row:{mes:'Latest'};
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:1},rows,read);
+ s=await memoryAction(s,{type:'volume-generated-apply',id:s.draft.id,text:'History [m1]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],names:[pair]}},rows,read);
+ assert.equal(s.candidates.length,1);
+ const c=s.candidates[0];assert.equal(c.kind,'entity');assert(c.nominaProof);
+ s=await memoryAction(s,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Public same name',privacy:'public'}]},rows,read);
+ assert.equal(s.facts.length,0);assert.equal(s.entities.length,1);assert.equal(s.entities[0].ru,'Оминис Мракс');
+ assert.match(nominaProjection(s.entities),/Оминис Мракс/);
+});
+test('author dictionary can correct spelling without API, and conflicts are atomic',()=>{
+ const s=emptyMemory();importNomina(s,'Ominis Gaunt — Оминис Мракс\nGarreth Weasley — Гарет Уизли');
+ importNomina(s,'Garreth Weasley — Гаррет Уизли');assert.equal(s.entities.length,2);assert.equal(s.entities[1].ru,'Гаррет Уизли');
+ const before=structuredClone(s.entities);assert.throws(()=>importNomina(s,'Other Person — Оминис Мракс'));assert.deepEqual(s.entities,before);
+});
+
+test('Nomina backfill uses an archived source only, preserves exact hints, and rejects a changed source',async()=>{
+ const {buildNominaBackfillInput}=await import('../lib/evidence-service.js');
+ const second={id:'recent',hash:'b'};
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,volumes:[{id:'old',from:1,to:1,source:[ref],text:'Do not rewrite this volume'}]};
+ const n={snapshot:async()=>({id:'s',revision:1,messages:2,rowIds:['one','recent']}),memory:async()=>({memory}),async *contextRows(){yield {...row,_memoryRef:ref};yield {mes:'Recent',_memoryRef:second}}};
+ const body={story:'s',revision:1,nominaVolume:'old',from:1,to:1,context:20000,maxOutput:1000};
+ const p=await buildNominaBackfillInput(n,body);
+ assert.equal(p.kind,'nomina');assert.equal(p.volumeId,'old');assert.equal(p.noHints,false);
+ assert.deepEqual(JSON.parse(p.messages[1].content).records[0].nameHints,{en:['Ominis Gaunt'],ru:['Оминис Мракс']});
+ assert(!p.messages[1].content.includes('\u2800'));
+ assert.equal(memory.volumes[0].text,'Do not rewrite this volume');
+ await assert.rejects(buildNominaBackfillInput(n,{...body,to:2}));
+ await assert.rejects(buildNominaBackfillInput({...n,async *contextRows(){yield {...row,_memoryRef:{...ref,hash:'changed'}};yield {mes:'Recent',_memoryRef:second}}},body),/source changed/);
+ const empty=await buildNominaBackfillInput({...n,async *contextRows(){yield {mes:'<ru>Тихо.</ru><en>Silence.</en>',_memoryRef:ref};yield {mes:'Recent',_memoryRef:second}}},body);
+ assert.equal(empty.noHints,true);
+});
+
+test('single names are separately auditable and exact name proofs reject partial words and mixed full names',()=>{
+ const single={mes:'<ru>Вошёл Оминис и сел.</ru><en>Then Ominis sat down.</en>'};
+ const p={en:'Ominis',ru:'Оминис',quote:'Ominis',ruQuote:'Оминис'};
+ assert(nominaHints(single).en.includes('Ominis'));assert(nominaHints(single).ru.includes('Оминис'));
+ assert.deepEqual(nominaProof(single,p),{ruQuote:'Оминис'});
+ assert.equal(nominaProof({mes:'<ru>Оминиса позвали.</ru><en>Ominis arrived.</en>'},p),null);
+ assert.equal(nominaProof(row,{...pair,en:'Ominis',quote:'Ominis'}),null);
+ assert.equal(nominaProof({mes:'<ru>ОминисМракс встал.</ru><en>Ominis sat.</en>'},p),null);
+});
+test('single name overlap with a full registered name remains ambiguous, not an automatic identity merge',async()=>{
+ const {nameConflict}=await import('../lib/nomina.js');
+ assert(nameConflict({en:'Ominis Gaunt',ru:'Оминис Мракс'},{en:'Ominis',ru:'Оминис'}));
+ assert(!nameConflict({en:'Ominis Gaunt',ru:'Оминис Мракс'},{en:'Ominis Other',ru:'Оминис Другой'}));
+});
+test('Nomina search recognizes inflected registered names across languages without storing aliases',async()=>{
+ const {nominaSearchNames,matchedSearchNames}=await import('../lib/nomina-search.js');
+ const {recallRank}=await import('../lib/stable-memory.js');
+ const {astralQuery}=await import('../lib/astral-index.js');
+ const es=[{id:'o',en:'Ominis Gaunt',ru:'Оминис Мракс'}],snapshot=structuredClone(es);
+ for(const q of ['Оминис','Оминиса','Оминисом','Ominis']){
+  assert.deepEqual([...matchedSearchNames(q,nominaSearchNames(es))],['o']);
+  assert(recallRank(q,[{id:'v',title:'',text:'Ominis Gaunt sent a letter.'}],es)[0].entities.includes('o'));
+  assert(astralQuery(q,null,es).has('w:ominis'));
+ }
+ const ambiguous=[...es,{id:'other',en:'Ominis Other',ru:'Оминис Другой'}];
+ assert.equal(matchedSearchNames('Оминисом',nominaSearchNames(ambiguous)).size,0);
+ assert.deepEqual([...matchedSearchNames('Ominis Gaunt',nominaSearchNames(ambiguous))],['o']);
+ assert.deepEqual(es,snapshot);
+});
+
+test('Nomina Autopilot plans only unprocessed exact source ranges and resumes saved prefixes',async()=>{
+ const {planNominaBackfill}=await import('../lib/evidence-core.js');
+ const {createHash}=await import('node:crypto');
+ const refs=Array.from({length:230},(_,i)=>({id:'r'+i,hash:'h'+i}));
+ const signature=(a,b)=>createHash('sha256').update(JSON.stringify(refs.slice(a-1,b).map(r=>[r.id,r.hash]))).digest('hex');
+ const v={id:'old',from:1,to:210,source:refs.slice(0,210)};
+ const s={...emptyMemory(),mode:'chronicle',recent:14,volumes:[v]};
+ assert.deepEqual(planNominaBackfill(s,refs).ranges,[{volume:'old',from:1,to:200}]);
+ s.evidenceChecks=[{kind:'nomina',volumeId:'old',from:1,to:40,signature:signature(1,40)},{kind:'both',volumeId:'old',from:41,to:50,signature:signature(41,50)}];
+ assert.deepEqual(planNominaBackfill(s,refs).ranges,[{volume:'old',from:41,to:210}]);
+ s.evidenceChecks.push({kind:'nomina',volumeId:'old',from:41,to:210,signature:signature(41,210)});
+ assert.deepEqual(planNominaBackfill(s,refs).ranges,[]);
+ const changed=[...refs];changed[5]={...refs[5],hash:'changed'};
+ assert.deepEqual(planNominaBackfill(s,changed),{ranges:[],unavailable:['old']});
+ s.evidenceChecks[0].signature='invalid';
+ assert.deepEqual(planNominaBackfill(s,refs).ranges,[{volume:'old',from:1,to:40}]);
+ assert.deepEqual(planNominaBackfill({...s,memoryPaused:true},refs).ranges,[]);
+});
+
+test('explicit Nomina correction of a sourced name survives an earlier fork without importing scene aliases',async()=>{
+ const {inheritStableMemory}=await import('../lib/stable-memory.js');
+ const s={...emptyMemory(),mode:'chronicle',entities:[{id:'name',en:'Ominis Gaunt',ru:'Оминис Гонт',aliases_en:['Future alias'],aliases_ru:[],source:ref,quote:'Ominis Gaunt',nominaProof:{ruQuote:'Оминис Гонт'},volumeId:'later',origin:'model'}]};
+ importNomina(s,'Ominis Gaunt — Оминис Мракс');
+ assert.equal(s.entities[0].id,'name');assert.equal(s.entities[0].source,undefined);assert.equal(s.entities[0].volumeId,undefined);assert.deepEqual(s.entities[0].aliases_en,[]);
+ const branch=inheritStableMemory(s,[{id:'earlier',hash:'b'}]);
+ assert.equal(branch.entities.length,1);assert.equal(branch.entities[0].ru,'Оминис Мракс');
+ assert.doesNotMatch(nominaProjection(branch.entities),/Future alias/);
+});
+
+test('Nomina avoids paid backfill for wholly registered exact pairs, never for ambiguous or novel hints',async()=>{
+ const {onlyRegisteredNominaHints}=await import('../lib/nomina.js');
+ const hints=nominaHints(row),entities=[{en:pair.en,ru:pair.ru}];
+ assert.equal(onlyRegisteredNominaHints(hints,entities),true);
+ assert.equal(onlyRegisteredNominaHints({...hints,en:[...hints.en,'New Person']},entities),false);
+ assert.equal(onlyRegisteredNominaHints(hints,[...entities,{en:pair.en,ru:'Другой Человек'}]),false);
+ assert.equal(onlyRegisteredNominaHints(hints,[]),false);
+});
+
+test('normalized model name pairs restore both original language citations before audit',async()=>{
+ const rows=[ref,{id:'recent',hash:'b'}],read=async r=>r.id==='one'?row:{mes:'Latest'};
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:1},rows,read);
+ s=await memoryAction(s,{type:'volume-generated-apply',id:s.draft.id,text:'History [m1]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],names:[{...pair,quote:'Ominis Gaunt',ruQuote:'Оминис Мракс'}]}},rows,read);
+ assert.equal(s.candidates.length,1);
+ assert.equal(s.candidates[0].quote,pair.quote);
+ assert.equal(s.candidates[0].nominaProof.ruQuote,pair.ruQuote);
+});
+
+test('manual quarantine confirmation checks the Russian original and the English Nomina proof separately',async()=>{
+ const rows=[ref,{id:'recent',hash:'b'}],read=async r=>r.id==='one'?row:{mes:'Latest'};
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ const apply=async action=>s=await memoryAction(s,action,rows,read);
+ await apply({type:'volume-draft',from:1,to:1});
+ await apply({type:'volume-generated-apply',id:s.draft.id,text:'History [m1]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],names:[pair]}});
+ const c=s.candidates[0];
+ await apply({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Review spelling'}]});
+ await apply({type:'evidence-quarantine-review',items:[{id:c.id,decision:'approve'}]});
+ assert.deepEqual(s.evidenceReport.results,[{id:c.id,status:'approve'}]);
+ assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,0);
+ assert.equal(s.entities[0].ru,pair.ru);assert.equal(s.entities[0].en,pair.en);
+});

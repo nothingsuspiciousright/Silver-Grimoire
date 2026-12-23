@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createLibraryIndex,libraryBloom,possiblePhrase} from '../lib/astral-library-index.js';
+import {buildFactIndex,astralFactIndex} from '../lib/astral-fact-index.js';
+import {planEvidenceExtraction} from '../lib/evidence-core.js';
+test('library index preserves literal phrase and recap matching, skips warm negative blocks',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'astral-library-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const rows=Array.from({length:70},(_,i)=>({mes:i===65?'The LUNAR lantern <en>Синий⠀цвет</en>':'ordinary scene'}));
+ assert(possiblePhrase(libraryBloom(rows.slice(64)),'синий цвет'));
+ const story={id:'a'.repeat(32),messages:70,revision:1};let reads=0,keys=['a','b'];
+ const n={searchIndexKeys:async()=>keys,async *searchRows(s,signal,start){for(let i=start;i<rows.length;i++){reads++;yield {index:i,row:rows[i]}}}};
+ const idx=createLibraryIndex(root,n),collect=async(q,only=false)=>{const x=[];for await(const row of idx.rows(story,null,0,q,only))x.push(row);return x};
+ await collect('',true);reads=0;const hits=await collect('lunar lantern');assert(hits.some(x=>x.index===65&&x.row));assert.equal(reads,6);
+ keys=['a','changed'];rows[65].mes='Golden key';reads=0;assert((await collect('golden key')).some(x=>x.index===65&&x.row));assert.equal(reads,6);
+});
+test('fact index preserves direction and refuses ambiguous alias merge',()=>{
+ const facts=[{id:'f',category:'relationship',scope:'current',text:'Ada → Noah: trust'},{id:'e',category:'event',scope:'dream',text:'A dream'}],entities=[{id:'a',en:'Ada'},{id:'n',en:'Noah'}];
+ const a=buildFactIndex(facts,entities,[]);assert.deepEqual(a.directions['a→n'],['f']);assert.deepEqual(a.categories.event,['e']);
+ const b=buildFactIndex(facts,[...entities,{id:'other',en:'Ada'}],[]);assert.equal(Object.keys(b.directions).length,0);
+});
+test('automatic evidence plan only schedules source-valid latest approved volume, no repeated checkpoint',()=>{
+ const refs=Array.from({length:202},(_,i)=>({id:'r'+i,hash:'h'+i})),s={mode:'chronicle',evidenceConfig:{genesis:true,anima:true},volumes:[{id:'v',source:refs.slice(0,201)}],candidates:[],facts:[],evidenceChecks:[]};
+ const p=planEvidenceExtraction(s,refs);assert.deepEqual([p.from,p.to,p.kind],[1,200,'both']);s.evidenceChecks.push(p);assert.equal(planEvidenceExtraction(s,refs).from,201);
+ const changed=refs.slice();changed[0]={...changed[0],hash:'changed'};assert.equal(planEvidenceExtraction(s,changed),null);
+});
+
+test('incremental fact index matches full rebuild on append, edit, rollback, alias collision and corruption',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'astral-facts-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const storage={root,story:'a'.repeat(32)};
+ const entities=[{id:'a',en:'Ada'},{id:'n',en:'Noah'}];
+ const facts=[{id:'f',category:'relationship',scope:'current',text:'Ada → Noah: trust'},{id:'e',category:'event',scope:'dream',text:'Ada dreamed.'}];
+ const links=[{kind:'related',from:'f',to:'e',evidence:'f'}];
+ function run(fs,es=entities,ls=links,st=storage){
+  const {reused,incremental,...index}=astralFactIndex(fs,es,ls,st);
+  assert.equal(JSON.stringify(index),JSON.stringify(buildFactIndex(fs,es,ls)));
+  return {reused,incremental,index};
+ }
+ assert.deepEqual(run(facts).incremental,{reusedRows:0,builtRows:2});
+ assert.deepEqual(run(facts).incremental,{reusedRows:2,builtRows:0});
+ const more=[...facts,{id:'new',category:'event',scope:'current',text:'Noah wrote a letter.'}];
+ assert.deepEqual(run(more).incremental,{reusedRows:2,builtRows:1});
+ const edited=[{...more[0],text:'Noah → Ada: trust'},more[1],more[2]];
+ const edit=run(edited);assert.deepEqual(edit.incremental,{reusedRows:2,builtRows:1});
+ assert.deepEqual(edit.index.directions['n→a'],['f']);
+ const scoped=run([{...edited[0],scope:'flashback'},edited[1],edited[2]],entities,[]);
+ assert.deepEqual(scoped.incremental,{reusedRows:3,builtRows:0});
+ assert.deepEqual(scoped.index.scopes.flashback,['f']);assert.deepEqual(scoped.index.links,[]);
+ assert.deepEqual(run(edited.slice(0,1)).incremental,{reusedRows:1,builtRows:0});
+ const ambiguous=run(edited,[...entities,{id:'other',en:'Ada'}]);
+ assert.deepEqual(ambiguous.incremental,{reusedRows:0,builtRows:3});assert.equal(Object.keys(ambiguous.index.directions).length,0);
+ assert.deepEqual(run(facts).incremental,{reusedRows:0,builtRows:2});
+ await writeFile(join(root,'astral-index',storage.story,'facts.json'),'broken');
+ assert.deepEqual(run(facts).incremental,{reusedRows:0,builtRows:2});
+ assert.deepEqual(run(facts,entities,links,{...storage,story:'b'.repeat(32)}).incremental,{reusedRows:0,builtRows:2});
+});

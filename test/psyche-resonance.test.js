@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {psycheHistory,selectPsyche} from '../lib/psyche-history.js';
+import {prepareResonance,resonanceMatch} from '../lib/psyche-resonance.js';
+import {emptyMemory,memoryAction,projectMemory} from '../lib/memory-core.js';
+const entity={id:'ada',en:'Ada',ru:'Ада',aliases_en:[],aliases_ru:[]};
+const e=(id,text,owner='Ada',message=1)=>({id,kind:'residue',text,owner,message,line:1,status:'attributed',quote:'annotation '+id,hidden:true,declaredAudience:[owner],confirmedKnows:[]});
+const measure=s=>Math.ceil(s.length/3);
+test('Resonance uses verified bilingual participant and independent local content anchors',()=>{
+ const h=psycheHistory([e('a','The letter recalled winter.'),e('b','The letter recalled winter.','Bea'),e('c','The cup recalled winter.')]);
+ const p=selectPsyche(h,'Ада письмо зима',{measure,budget:2000,entities:[entity]});
+ assert.deepEqual(p.selected,['a']);assert.equal(p.resonance.semantic,1);assert.equal(p.resonance.bilingualNames,1);
+ assert.match(p.content,/"owner":"Ada"/);assert.match(p.content,/"confirmedKnows":\[\]/);
+ for(const q of ['Ада','письмо зима','Ада письмо','Ада. Письмо зима'])assert.equal(selectPsyche(h,q,{measure,budget:2000,entities:[entity]}).selected.length,0);
+ const duplicate={...entity,id:'different',ru:'Другая'};
+ const blocked=selectPsyche(h,'Ada letter winter',{measure,budget:2000,entities:[entity,duplicate]});
+ assert.equal(blocked.selected.length,0);assert.equal(blocked.resonance.ambiguousOwners,2);
+ assert.equal(selectPsyche(h,'Ада письмо зима',{measure,budget:2000}).selected.length,0);
+});
+test('dictionary precision rejects name-only and single semantic cues, without promoting search results to evidence',()=>{
+ const h=psycheHistory([e('a','The letter recalled winter.')]);
+ const selected=selectPsyche(h,'Ада письмо зима',{measure,budget:2000,entities:[entity],semanticLimit:0});
+ assert.equal(selected.selected.length,0);assert.equal(selected.resonance.semanticDeferred,1);
+ const p=selectPsyche(h,'Ада письмо зима',{measure,budget:1,entities:[entity]});assert.equal(p.selected.length,0);
+ const dedup=selectPsyche(h,'Ada letter',{measure,budget:2000,entities:[entity],already:['annotation a']});
+ assert.equal(dedup.selected.length,0);assert.equal(dedup.resonance.duplicates,1);
+});
+test('projectMemory uses approved bilingual names and excludes replaced source variants',async()=>{
+ const line='INTERIOR [RESIDUE | owner: Ada | known: Ada]: The letter recalled winter.';
+ const row=(id,hash,body)=>({_memoryRef:{id,hash},mes:'<ru>Ordinary prose.</ru><en>'+body+'</en>'});
+ const rows=[row('a','h1',line),row('b','h2','protected')],refs=rows.map(r=>r._memoryRef),read=async ref=>rows.find(r=>r._memoryRef.id===ref.id);
+ let s={...emptyMemory(),mode:'chronicle',recent:1,budget:16000,entities:[entity]};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
+ s=await memoryAction(s,{type:'draft-edit',id:s.draft.id,text:'Ordinary archived history.'},refs,read);
+ s=await memoryAction(s,{type:'volume-apply',id:s.draft.id},refs,read);
+ const p=projectMemory(s,rows,'','Ада письмо зима',null,measure);
+ assert.equal(p.psyche.recall.selected,1);assert.equal(p.psyche.recall.resonance.semantic,1);
+ const stale=projectMemory(s,[row('a','changed','different scene'),rows[1]],'','Ада письмо зима',null,measure);
+ assert.equal(stale.psyche.recall.selected,0);
+});

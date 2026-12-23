@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {emptyMemory} from '../lib/memory-core.js';
+import {evidenceAction,quarantineSources} from '../lib/evidence-core.js';
+import {auditFingerprint} from '../lib/astral-auditor.js';
+const refs=[{id:'one',hash:'a'},{id:'two',hash:'b'},{id:'three',hash:'c'}];
+const read=async ref=>({mes:({one:'The key was found.',two:'The lantern was lit.',three:'The door opened.'})[ref.id]});
+async function fixture(){
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:refs.map((r,i)=>({kind:'genesis',message:i+1,quote:['The key was found.','The lantern was lit.','The door opened.'][i],text:['A key was found','A lantern was lit','A door opened'][i],category:'event',scope:'current'}))},refs,read);
+ return s;
+}
+const audit=(c,decision='quarantine')=>({id:c.id,fingerprint:auditFingerprint(c),decision,reason:'Needs human review'});
+test('quarantine review is gated on completion, direct decisions preserve audit history and resolve checkpoints',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(a),audit(b,'reject')]},refs,read);
+ await assert.rejects(()=>evidenceAction(s,{type:'evidence-quarantine-review',items:[{id:a.id,decision:'approve'}]},refs,read),/Finish Astral Auditor/);
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-quarantine-review',items:[{id:a.id,decision:'approve'},{id:b.id,decision:'approve'},{id:c.id,decision:'reject'}]},refs,read);
+ assert.deepEqual(s.evidenceReport.results.map(x=>x.status),['approve','error','reject']);
+ assert.deepEqual(s.facts.map(x=>[x.id,x.approval]),[[a.id,'manual-review']]);
+ assert.deepEqual(s.evidenceQuarantine.map(x=>x.id),[b.id]);
+ assert.equal(s.evidenceAuditLog.filter(x=>x.status==='quarantine').length,2);
+ assert.equal(s.evidenceAuditLog.filter(x=>x.status==='manual-approved').length,1);
+ await evidenceAction(s,{type:'evidence-quarantine-review',items:[{id:b.id,decision:'reject'}]},refs,read);
+ assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.evidenceChecks[0].reviewed,true);
+});
+test('changed sources cannot be directly approved and remain quarantined',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(a),audit(b),audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-quarantine-review',items:[{id:a.id,decision:'approve'}]},[{...refs[0],hash:'changed'},...refs.slice(1)],read);
+ assert.equal(s.evidenceReport.results[0].status,'error');assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,3);
+});
+
+
+test('review lists newest story sources first without changing stored audit order',async()=>{
+ const {newestEvidenceForReview}=await import('../lib/evidence-core.js');
+ const s=await fixture(),[a,b,c]=s.candidates;
+ // Stored message numbers can be stale after insertion or deletion.
+ const records=[{...a,message:99},{...c,message:1},{...b,message:2},{id:'missing',source:{id:'deleted',hash:'x'},message:500}];
+ const memory={...s,candidates:records,evidenceQuarantine:[...records].reverse()};
+ const view=newestEvidenceForReview(memory,refs);
+ assert.deepEqual(view.candidates.map(x=>x.id),[c.id,b.id,a.id,'missing']);
+ assert.deepEqual(view.evidenceQuarantine.map(x=>x.id),[c.id,b.id,a.id,'missing']);
+ assert.deepEqual(memory.candidates.map(x=>x.id),[a.id,c.id,b.id,'missing']);
+ const shifted=newestEvidenceForReview(memory,[refs[2],refs[0],refs[1]]);
+ assert.deepEqual(shifted.candidates.map(x=>x.id),[b.id,a.id,c.id,'missing']);
+ const ambiguous=newestEvidenceForReview(memory,[...refs,refs[2]]);
+ assert.deepEqual(ambiguous.candidates.map(x=>x.id),[b.id,a.id,c.id,'missing']);
+});
+
+
+test('technical verdict recovery is explicit, preserves sources and requires a new audit',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a),reason:'Public knowledge classification required; original supports event'},audit(b,'reject'),audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-verdict-repair'},refs,read);
+ assert.equal(s.facts.length,0);assert.deepEqual(s.candidates.map(x=>[x.id,x.recoveryPending]),[[a.id,true]]);
+ assert.deepEqual(s.evidenceQuarantine.map(x=>x.id),[b.id,c.id]);assert.equal(s.candidates[0].quote,a.quote);
+ assert.equal(s.evidenceAuditLog.some(x=>x.id===a.id&&x.status==='quarantine'),true);
+ const {automaticAuditOffer}=await import('../public/memory-live.js');
+ assert.equal(automaticAuditOffer(s,{continuation:true}),null);
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(s.candidates[0],'approve'),privacy:'public'}]},refs,read);
+ assert.equal(s.facts.length,1);assert.equal(s.facts[0].id,a.id);assert.equal(s.facts[0].recoveryPending,undefined);
+});
+test('technical recovery retains stale sources and does not restore semantic rejects',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a),reason:'State or permission proof was not supplied in original prose; incomplete'},audit(b,'reject'),audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-verdict-repair'},[{...refs[0],hash:'changed'},...refs.slice(1)],read);
+ assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,3);assert.equal(s.evidenceReport.results[0].status,'retained');
+});
+
+
+test('archive recovery rechecks both deferred and rejected candidates once and preserves verified support',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(a),audit(b,'reject'),audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.candidates.length,3);
+ assert(s.candidates.every(x=>x.recoveryPending&&x.recoveryReason));
+ const recovered=s.candidates.find(x=>x.id===c.id);
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(recovered,'approve'),privacy:'public',supportProof:[{message:1,quote:'The key was found.'}]}]},refs,read);
+ assert.equal(s.facts.length,1);assert.equal(s.facts[0].support[0].source.id,'one');assert.equal(s.facts[0].recoveryPending,undefined);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(x=>audit(x,'reject'))},refs,read);
+ assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,2);
+ assert(s.evidenceQuarantine.every(x=>!x.recoveryPending));
+});
+
+
+test('recovery consolidates explicitly reviewed public same-source Anima paraphrases without rewriting existing facts',async()=>{
+ const s={...emptyMemory(),mode:'chronicle'};
+ const create=text=>({kind:'anima',message:2,quote:'The lantern was lit.',text,category:'object',scope:'current',slot:'object:lantern'});
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[create('The lantern is lit')]},refs,read);
+ const old=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[{...audit(old,'approve'),privacy:'public'}]},refs,read);
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[create('The lantern had been lit')]},refs,read);
+ const c=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[audit(c)]},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ const reviewed=s.candidates[0],before=structuredClone(s.facts);
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(reviewed,'approve'),privacy:'public',historyOnly:true,replacement:reviewed.text,lifecycle:'unknown',uncertainty:'Later state unknown',consolidateWith:old.id,consolidateFingerprint:auditFingerprint(s.facts[0])}]},refs,read);
+ assert.deepEqual(s.facts,before);assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.evidenceReport.results[0].status,'consolidated');assert.equal(s.evidenceReport.results[0].duplicateOf,old.id);
+});
+
+test('historical unknown state accepts exact earlier attached original without advancing primary; recounted scope repair is explicit',async()=>{
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[
+ {kind:'anima',message:2,quote:'The lantern was lit.',text:'The key is found',category:'object',scope:'current',slot:'object:key',support:[{message:1,quote:'The key was found.'}]},
+ {kind:'genesis',message:3,quote:'The door opened.',text:'The door opened earlier',category:'event',scope:'flashback',sourceMode:'recounted'}
+ ]},refs,read);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(c=>audit(c))},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ const a=s.candidates.find(c=>c.kind==='anima'),g=s.candidates.find(c=>c.kind==='genesis');
+ await evidenceAction(s,{type:'evidence-audit',items:[
+ {...audit(a,'approve'),privacy:'public',historyOnly:true,lifecycle:'unknown',uncertainty:'Later fate unknown',replacement:'The key had been found.',stateProof:{message:1,quote:'The key was found.'}},
+ {...audit(g,'approve'),privacy:'public',scopeCorrection:'current',replacement:'The door was reported to have opened earlier.',scopeProof:{message:3,quote:'The door opened.'}}
+ ]},refs,read);
+ assert.equal(s.facts.length,2);assert.equal(s.facts.find(c=>c.kind==='anima').source.id,'two');assert.equal(s.facts.find(c=>c.kind==='genesis').scope,'current');assert.equal(s.facts.find(c=>c.kind==='genesis').auditRevision.originalScope,'flashback');
+});
+
+test('recovery privacy repair binds original quote and retains earlier evidence when anchoring a disclosure',async()=>{
+ const localRead=async ref=>({mes:({one:'<ru>Ada told the secret.</ru><en>Ada has a secret.</en>',two:'Ben answered Ada about the secret.',three:'<ru>A private letter arrived.</ru><en>Letter arrived.</en>'})[ref.id]});
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[
+ {kind:'genesis',message:1,quote:'Ada has a secret.',text:'Ada told Ben the secret',category:'secret',scope:'current',hidden:true,knows:['Ada','Ben']},
+ {kind:'genesis',message:3,quote:'Letter arrived.',text:'A private letter arrived',category:'event',scope:'current'}
+ ]},refs,localRead);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(c=>audit(c))},refs,localRead);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,localRead);
+ const a=s.candidates.find(c=>c.hidden),b=s.candidates.find(c=>!c.hidden);
+ await evidenceAction(s,{type:'evidence-audit',items:[
+ {...audit(a,'approve'),privacy:'restricted',disclosureProof:{message:2,quote:'Ben answered Ada about the secret.'},confirmedKnows:['Ada','Ben'],permissionProof:[{name:'Ada',message:1,quote:'Ada told the secret.'},{name:'Ben',message:2,quote:'Ben answered Ada about the secret.'}]},
+ {...audit(b,'approve'),privacy:'restricted',originalProof:{message:3,quote:'A private letter arrived.'},confirmedKnows:[],permissionProof:[]}
+ ]},refs,localRead);
+ assert.equal(s.facts.length,2);const secret=s.facts.find(c=>c.id===a.id);assert.equal(secret.source.id,'two');assert.equal(secret.support[0].source.id,'one');assert.equal(secret.knows.length,2);assert.equal(s.facts.find(c=>c.id===b.id).hidden,true);
+});
+
+
+test('compact covered disposition resolves same-source public duplicate without generating historical fields',async()=>{
+ const s={...emptyMemory(),mode:'chronicle'};
+ const item=text=>({kind:'anima',message:2,quote:'The lantern was lit.',text,category:'object',scope:'current',slot:'object:lantern'});
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[item('The lantern is lit')]},refs,read);
+ const a=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a,'approve'),privacy:'public'}]},refs,read);
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[item('The lantern was lit')]},refs,read);
+ await evidenceAction(s,{type:'evidence-audit',items:s.candidates.map(c=>audit(c))},refs,read);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ const c=s.candidates[0],old=s.facts[0],before=structuredClone(s.facts);
+ const v={id:c.id,fingerprint:auditFingerprint(c),decision:'covered',coveredBy:old.id,coveredFingerprint:auditFingerprint(old),proof:{message:2,quote:'The lantern was lit.'},reason:'Equivalent state'};
+ await evidenceAction(s,{type:'evidence-audit',items:[{...v,proof:{message:2,quote:'Fabricated proof'}}]},refs,read);
+ assert.equal(s.candidates.length,1);assert.equal(s.evidenceReport.results[0].status,'error');
+ await evidenceAction(s,{type:'evidence-audit',items:[v]},refs,read);
+ assert.deepEqual(s.facts,before);assert.equal(s.candidates.length,0);assert.equal(s.evidenceReport.results[0].status,'consolidated');
+});
+
+test('redundant original proof is a no-op only for the same exact original and still needs a privacy verdict',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ const proof=(candidate,message,quote)=>({...audit(candidate,'approve'),privacy:'public',originalProof:{message,quote}});
+ await evidenceAction(s,{type:'evidence-audit',items:[
+  proof(a,1,a.quote),proof(b,2,'lantern was lit.'),proof(c,1,a.quote)
+ ]},refs,read);
+ assert.deepEqual(s.facts.map(f=>f.id),[a.id]);assert.equal(s.facts[0].quote,a.quote);
+ assert.equal(s.facts[0].auditRevision,undefined);
+ assert.deepEqual(s.evidenceQuarantine.map(q=>q.id),[b.id,c.id]);
+ const other=await fixture(),[x]=other.candidates;
+ await evidenceAction(other,{type:'evidence-audit',items:[{...audit(x,'approve'),originalProof:{message:1,quote:x.quote}}]},refs,read);
+ assert.equal(other.facts.length,0);assert.equal(other.evidenceQuarantine[0].id,x.id);
+});
+
+test('manual approval repairs only exact original citations, keeping the audit trail and audience',async()=>{
+ const rows=[{mes:'<ru>Ada closed the door.</ru><en>Ada shut it.</en>'},{mes:'<ru>She turned the key.</ru><en>Locked.</en>'}];
+ const original=async ref=>rows[refs.indexOf(ref)];
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:2,items:[{kind:'genesis',message:2,quote:'Locked.',text:'Ada locked the door.',hidden:true,knows:[],category:'event',scope:'current',support:[{message:1,quote:'Ada shut it.'}]}]},refs,original);
+ const c=s.candidates[0];
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(c)]},refs,original);
+ const approve=citationProofs=>evidenceAction(s,{type:'evidence-quarantine-review',items:[{id:c.id,decision:'approve',citationProofs}]},refs,original);
+ const first={message:1,quote:'Ada closed the door.'},last={message:2,quote:'She turned the key.'};
+ for(const proofs of [undefined,[last],[first,{message:2,quote:'Locked.'}],[last,last],[first,{message:2,quote:'invented'}]]){
+  await approve(proofs);
+  assert.equal(s.evidenceReport.results[0].needsOriginal,true);
+  assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,1);
+ }
+ const q=s.evidenceQuarantine[0];
+ assert.deepEqual((await quarantineSources(q,refs,original)).missing.map(x=>x.text),[last.quote,first.quote]);
+ await assert.rejects(quarantineSources(q,[refs[0],{...refs[1],hash:'changed'}],original),/Source changed/);
+ await approve([first,last]);
+ assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.facts[0].id,c.id);
+ assert.equal(s.facts[0].hidden,true);assert.deepEqual(s.facts[0].knows,[]);
+ assert.equal(s.facts[0].quote,last.quote);assert.equal(s.facts[0].support[0].quote,first.quote);
+ assert.equal(s.facts[0].auditRevision.previousCitations.length,2);
+ await approve([first,last]);assert.equal(s.facts.length,1);
+});

@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildAstralFocus} from '../lib/astral-focus.js';
+import {memoryRecallQuery} from '../lib/spectrum-core.js';
+const row=(id,mes,extra={})=>({mes,_memoryRef:{id,hash:id+'-hash'},...extra});
+const fact=(id,source,quote,text,extra={})=>({id,kind:'genesis',category:'object',scope:'current',source:{id:source,hash:source+'-hash'},quote,text,hidden:false,knows:[],...extra});
+test('focus follows latest NPC action and scene rather than a vague user reply or stale location',()=>{
+ const rows=[row('old','<mobile_header location="Greenhouse"/><ru>Irrelevant emerald cauldron.</ru><en>Emerald cauldron.</en>'),row('new','<mobile_header location="Library" atmosphere="Rain"/><ru>Ominis touched the mint packet in his pocket.</ru><en>The mint packet was a gift.</en>'),row('system','FORBIDDEN_METADATA',{is_system:true}),row('excluded','EXCLUDED_CUE',{extra:{excludeFromContext:true}})];
+ const focus=buildAstralFocus(rows,'What is it?');
+ assert.match(focus.query,/mint packet/);assert.match(focus.query,/Library/);assert.doesNotMatch(focus.query,/Greenhouse|emerald|FORBIDDEN_METADATA|EXCLUDED_CUE|mobile_header/);assert(focus.diagnostics.sceneBoundary);
+ assert.equal(memoryRecallQuery(rows,'What is it?'),focus.query);
+});
+test('focus only expands verified relevant public facts and latest Anima',()=>{
+ const rows=[row('a','The amber lantern belonged to a sailor.'),row('b','The lantern was lost.'),row('c','The lantern was found.'),row('d','A letter remained sealed.'),row('e','<ru>He examined the amber lantern.</ru><en>He examined the amber lantern.</en>')];
+ const memory={facts:[fact('gift','a','amber lantern','The amber lantern belonged to a sailor.'),fact('hidden','a','amber lantern','The amber lantern hid a secret ruby.',{hidden:true}),fact('stale','a','amber lantern','The amber lantern concealed a false diamond.',{source:{id:'a',hash:'wrong'}}),fact('past','b','lantern was lost','The amber lantern was lost.',{kind:'anima',category:'condition',slot:'condition:lantern'}),fact('current','c','lantern was found','The amber lantern was found.',{kind:'anima',category:'condition',slot:'condition:lantern'}),fact('unrelated','d','letter remained sealed','A letter remained sealed.',{category:'obligation'})],entities:[]};
+ const focus=buildAstralFocus(rows,'Examine the amber lantern.',memory);
+ assert(focus.diagnostics.factHints>=1);assert.match(focus.query,/amber lantern was found/);assert.doesNotMatch(focus.query,/secret ruby|false diamond/);
+ // Old raw messages may still be legitimate scene history; the active Anima hint is not duplicated.
+ assert(focus.diagnostics.factHints<=3);assert(focus.query.length<=3000);
+});
+test('focus stays compact and ignores unsupported facts and private knowledge',()=>{
+ const rows=[row('x','<ru>'+('A silver key. '.repeat(2000))+'</ru><en>Silver key.</en>')];
+ const memory={facts:[fact('p','x','silver key','A silver key was promised to Raven.',{category:'obligation',knows:['Raven']}),fact('bad','x','missing quote','A silver key concealed a sapphire.')],entities:[]};
+ const f=buildAstralFocus(rows,'The silver key?',memory);assert.equal(f.diagnostics.factHints,0);assert(f.query.length<=3000);
+});
+
+
+test('Constellation recall follows one verified public edge without recursively expanding it',()=>{
+ const rows=[
+  row('a','<mobile_header location="Old workshop"/><ru>The amber lantern was entrusted to the sailor.</ru>'),
+  row('b','<mobile_header location="Old workshop"/><ru>A brass compass was exchanged for passage.</ru>'),
+  row('c','<mobile_header location="Old workshop"/><ru>A paper crane was folded.</ru>'),
+  row('w','<mobile_header location="Old workshop"/><ru>The exchange was documented.</ru>'),
+  row('now','<mobile_header location="Library"/><ru>She examined the amber lantern.</ru>')
+ ];
+ const facts=[fact('lantern','a','amber lantern','The amber lantern was entrusted to the sailor.'),fact('compass','b','brass compass','A brass compass was exchanged for passage.'),fact('crane','c','paper crane','A paper crane was folded.'),fact('witness','w','exchange was documented','The exchange was documented.',{category:'event'})];
+ const link={kind:'related',from:'lantern',to:'compass',evidence:'witness'};
+ const next={kind:'related',from:'compass',to:'crane',evidence:'witness'};
+ const focus=buildAstralFocus(rows,'Examine the amber lantern.',{facts,entities:[],memoryLinks:[link,next]});
+ assert.match(focus.query,/brass compass/);assert.doesNotMatch(focus.query,/paper crane/);
+ assert.equal(focus.diagnostics.associatedHints,1);
+ assert.deepEqual(focus.diagnostics.associationKinds,['verified-link']);
+ assert(focus.diagnostics.factHints<=3);assert(focus.query.length<=3000);
+ for(const changed of [
+  facts.map(f=>f.id==='witness'?{...f,hidden:true}:f),
+  facts.map(f=>f.id==='witness'?{...f,source:{...f.source,hash:'invalid'}}:f),
+  facts.map(f=>f.id==='compass'?{...f,scope:'alternate'}:f),
+  facts.map(f=>f.id==='compass'?{...f,hidden:true}:f),
+  facts.map(f=>f.id==='compass'?{...f,historyOnly:true}:f)
+ ]){
+  const result=buildAstralFocus(rows,'Examine the amber lantern.',{facts:changed,entities:[],memoryLinks:[link]});
+  assert.doesNotMatch(result.query,/brass compass/);assert.equal(result.diagnostics.associatedHints,0);
+ }
+ for(const kind of ['reveals','contradicts']){
+  const result=buildAstralFocus(rows,'Examine the amber lantern.',{facts,entities:[],memoryLinks:[{...link,kind}]});
+  assert.doesNotMatch(result.query,/brass compass/);
+ }
+});
+
+test('two unique participants recall a relationship without guessing from one name',()=>{
+ const rows=[
+  row('a','<mobile_header location="Old workshop"/><ru>Raven and Morgan became rivals.</ru>'),
+  row('now','<mobile_header location="Library"/><ru>Raven approached Morgan.</ru>')
+ ];
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен',source:{id:'a',hash:'a-hash'},quote:'Raven'},{id:'m',en:'Morgan',ru:'Морган',source:{id:'a',hash:'a-hash'},quote:'Morgan'}];
+ const facts=[fact('rivalry','a','Raven and Morgan became rivals.','Raven and Morgan became rivals.',{category:'relationship'})];
+ const focus=buildAstralFocus(rows,'Raven and Morgan.',{facts,entities});
+ assert.match(focus.query,/became rivals/);
+ const alone=buildAstralFocus([rows[0],row('now','<mobile_header location="Library"/><ru>Raven waited.</ru>')],'Raven.',{facts,entities});
+ assert.equal(alone.diagnostics.factHints,0);
+ const ambiguous=buildAstralFocus(rows,'Raven and Morgan.',{facts,entities:[...entities,{...entities[0],id:'r2',ru:'Другой'}]});
+ assert.equal(ambiguous.diagnostics.factHints,0);
+});
+
+
+test('Anticipatory Recall uses explicit narrative calendar and active public obligation only',()=>{
+ const rows=[
+  row('a','Raven promised to deliver the sapphire pendant on September 8.'),
+  row('now','<mobile_header location="Library" date="Сб, 6 | Сен 1890"/><ru>Raven waited quietly.</ru>')
+ ];
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен',source:{id:'a',hash:'a-hash'},quote:'Raven'}];
+ const f=fact('promise','a','Raven promised to deliver','Raven promised to deliver the sapphire pendant.',{kind:'anima',category:'obligation',slot:'obligation:pendant',due:'1890-09-08'});
+ const focus=buildAstralFocus(rows,'Raven.',{facts:[f],entities});
+ assert.equal(focus.diagnostics.anticipatedHints,1);assert.match(focus.query,/sapphire pendant/);
+ for(const changed of [{due:'1890-09-09'},{due:'1890-09-05'},{due:'tomorrow'},{due:'1890-09-31'},{hidden:true},{historyOnly:true,lifecycle:'fulfilled'},{source:{id:'a',hash:'bad'}},{scope:'alternate'}]){
+  const result=buildAstralFocus(rows,'Raven.',{facts:[{...f,...changed}],entities});
+  assert.equal(result.diagnostics.anticipatedHints,0,JSON.stringify(changed));
+ }
+ const noDate=[rows[0],row('now','<mobile_header location="Library"/><ru>Raven waited quietly.</ru>')];
+ assert.equal(buildAstralFocus(noDate,'Raven.',{facts:[f],entities}).diagnostics.anticipatedHints,0);
+ const closed=fact('closed','now','Raven waited quietly.','Raven waited quietly.',{kind:'anima',category:'obligation',slot:f.slot,historyOnly:true,lifecycle:'fulfilled'});
+ assert.equal(buildAstralFocus(rows,'Raven.',{facts:[f,closed],entities}).diagnostics.anticipatedHints,0);
+});
+
+test('Memory Inertia keeps only a source-verified cue across an adjacent same-day scene',()=>{
+ const old=row('a','<mobile_header location="Workshop" date="1890-09-06"/><ru>Raven received a sapphire pendant.</ru>');
+ const prior=row('b','<mobile_header location="Garden" date="1890-09-06"/><ru>Raven examined the sapphire pendant.</ru>');
+ const current=row('now','<mobile_header location="Library" date="1890-09-06"/><ru>Raven waited quietly.</ru>');
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен',source:{id:'a',hash:'a-hash'},quote:'Raven'}];
+ const f=fact('gift','a','Raven received a sapphire pendant.','Raven received a sapphire pendant.');
+ const memory={facts:[f],entities};
+ const focus=buildAstralFocus([old,prior,current],'Raven.',memory);
+ assert.equal(focus.diagnostics.inertiaHints,1);assert.match(focus.query,/received a sapphire pendant/);
+ for(const replacement of [
+  row('now','<mobile_header location="Library" date="1890-09-07"/><ru>Raven waited quietly.</ru>'),
+  row('now','<mobile_header location="Library" date="1890-09-06"/><ru>\n[FLASHBACK: Earlier]\nRaven waited quietly.</ru>'),
+  row('now','<mobile_header location="Library" date="1890-09-06"/><ru>Morgan waited quietly.</ru>'),
+  row('now','<mobile_header location="Library"/><ru>Raven waited quietly.</ru>')
+ ]){
+  assert.equal(buildAstralFocus([old,prior,replacement],'',{facts:[f],entities}).diagnostics.inertiaHints,0,replacement.mes);
+ }
+ assert.equal(buildAstralFocus([old,prior,current],'Raven.',{facts:[{...f,hidden:true}],entities}).diagnostics.inertiaHints,0);
+ assert.equal(buildAstralFocus([old,prior,current],'Raven.',{facts:[{...f,source:{id:'a',hash:'bad'}}],entities}).diagnostics.inertiaHints,0);
+ const later=Array.from({length:9},(_,i)=>row('later'+i,'<mobile_header location="Library" date="1890-09-06"/><ru>Raven waited quietly.</ru>'));
+ assert.equal(buildAstralFocus([old,prior,current,...later],'Raven.',memory).diagnostics.inertiaHints,0);
+ assert(focus.query.length<=3000);assert(focus.diagnostics.factHints<=3);
+});
+
+
+test('Celestial motif edges require distinct verified sources, literal objects and unique participants',()=>{
+ const rows=[
+  row('a','<mobile_header location="Workshop"/><ru>Raven received a brass compass after the shipwreck.</ru>'),
+  row('b','<mobile_header location="Garden"/><ru>Raven polished the brass compass before departure.</ru>'),
+  row('now','<mobile_header location="Library"/><ru>Raven remembered the shipwreck.</ru>')
+ ];
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен',source:{id:'a',hash:'a-hash'},quote:'Raven'}];
+ const motif={en:'brass compass',ru:'латунный компас',role:'keepsake',participants:['Raven']};
+ const a=fact('gift','a','Raven received a brass compass after the shipwreck.','Raven received a brass compass after the shipwreck.',{message:1,resonance:{motifs:[{...motif,refs:[1]}]}});
+ const b=fact('ritual','b','Raven polished the brass compass before departure.','Raven polished the brass compass before departure.',{message:2,resonance:{motifs:[{...motif,refs:[2]}]}});
+ const result=buildAstralFocus(rows,'Raven remembered the shipwreck.',{facts:[a,b],entities});
+ assert.equal(result.diagnostics.motifNodes,2);
+ assert.match(result.query,/polished the brass compass/);
+ assert.deepEqual(result.diagnostics.associationKinds,['motif-constellation']);
+ for(const changed of [
+  {...b,hidden:true},{...b,scope:'dream'},{...b,source:{id:'b',hash:'bad'}},
+  {...b,resonance:{motifs:[{...motif,en:'imaginary pearl',refs:[2]}]}},
+  {...b,resonance:{motifs:[{...motif,participants:['Unknown'],refs:[2]}]}}
+ ]){
+  const x=buildAstralFocus(rows,'Raven remembered the shipwreck.',{facts:[a,changed],entities});
+  assert.equal(x.diagnostics.motifNodes,0);
+  assert(!x.diagnostics.associationKinds.includes('motif-constellation'));
+ }
+ assert.equal(buildAstralFocus(rows,'Raven remembered the shipwreck.',{facts:[a,b],entities:[...entities,{...entities[0],id:'r2'}]}).diagnostics.motifNodes,0);
+});
+
+test('Living Continuity uses a decaying source-local window and stops at explicit discontinuities',()=>{
+ const scene=(id,body)=>row(id,'<mobile_header location="Library" date="1890-09-06"/><ru>'+body+'</ru>');
+ const older=scene('old','Raven examined the sapphire pendant.');const newer=scene('new','Morgan unfolded the crimson letter.');const now=scene('now','They waited quietly.');
+ const result=buildAstralFocus([older,newer,now],'Go on.');
+ assert.equal(result.continuity.length,2);assert.match(result.continuity[0].text,/crimson letter/);assert.match(result.continuity[1].text,/sapphire pendant/);
+ assert(result.continuity[0].weight>result.continuity[1].weight);
+ assert.equal(buildAstralFocus([older,newer,now],'[TIMESKIP - Tomorrow]').continuity.length,0);
+ assert.equal(buildAstralFocus([older,newer,scene('cut','[FLASHBACK⠀-⠀Earlier]\nThey waited.')],'').continuity.length,0);
+ assert.equal(buildAstralFocus([older,newer,row('other','<mobile_header location="Garden"/><ru>They waited quietly.</ru>')],'').continuity.length,0);
+ const later=Array.from({length:9},(_,i)=>scene('later'+i,'They discussed the ordinary weather '+i+'.'));
+ assert(!buildAstralFocus([older,newer,now,...later],'').continuity.some(c=>/pendant|crimson/.test(c.text)));
+ assert(!buildAstralFocus([older,now],'').continuity.some(c=>/crimson/.test(c.text)));
+});
+
+test('narrative calendar parses explicit dates, not ambiguous or invalid deadlines',async()=>{
+ const {storyDay}=await import('../lib/narrative-calendar.js');
+ const day=storyDay('1890-09-11');assert(Number.isSafeInteger(day));
+ for(const date of ['Чт, 11 | Сен 1890','Thursday, September 11, 1890','Thursday morning, September 11, 1890','Thursday, September 11, 1890 (lunch)','11 сентября 1890','11 Sep 1890'])assert.equal(storyDay(date),day,date);
+ for(const date of ['Thursday after Herbology','tomorrow','Winter solstice (December 1890)','September 31, 1890','Wednesday, September 11, 1890','September 11','September 11, 1890 (or later)'])assert.equal(storyDay(date),null,date);
+ const rows=[row('now','<mobile_header location="Library" date="Чт, 11 | Сен 1890"/><ru>Raven waited.</ru>')];
+ assert.equal(buildAstralFocus(rows,'Raven.').calendar.day,day);
+ assert.equal(buildAstralFocus(rows,'[TIMESKIP - Tomorrow]').calendar.day,null);
+ assert.equal(buildAstralFocus([...rows,row('next','<ru>Raven waited.</ru>')],'').calendar.day,null);
+});
+
+test('forward timeskip retains explicit final header date and finds participants before the prose tail',()=>{
+ const rows=[row('source','Raven Morgan Ирис'),row('before','<mobile_header location="Library" date="1890-09-11"/><ru>Raven waited.</ru>'),row('now','<mobile_header location="Hall" date="Пт, 12 | Сен 1890"/><ru>Raven waited.\n[TIMESKIP - HOUR LATER]\nMorgan and Ирис arrived.\n'+('The corridor was quiet. '.repeat(100))+'</ru><en>Raven was in the earlier scene.</en>')];
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен',source:{id:'source',hash:'source-hash'},quote:'Raven'},{id:'m',en:'Morgan',ru:'Морган',source:{id:'source',hash:'source-hash'},quote:'Morgan'},{id:'i',en:'Iris',ru:'Ирис',source:{id:'source',hash:'source-hash'},quote:'Ирис'}];
+ const p=buildAstralFocus(rows,'',{facts:[],entities});
+ assert.equal(p.diagnostics.entities,2);assert(p.diagnostics.storyDateKnown);assert.equal(p.calendar.day,Date.UTC(1890,8,12)/86400000);
+ assert.match(p.query,/Morgan/);assert.match(p.query,/Iris/);assert.doesNotMatch(p.query,/Raven/);
+ assert.equal(p.continuity.length,0);
+ const flash=buildAstralFocus([...rows.slice(0,-1),row('flash',rows.at(-1).mes.replace('TIMESKIP','FLASHBACK'))],'',{facts:[],entities});
+ assert.equal(flash.calendar.day,null);
+});
+
+test('delegated send and regeneration preserve tomorrow’s prospective search cues without Awakening',()=>{
+ const rows=[
+  row('a','The flying inspection was scheduled for September 7.'),
+  row('now','<mobile_header location="Dormitory" date="1890-09-06"/><ru>The student went to sleep.</ru>')
+ ];
+ const f=fact('inspection','a','The flying inspection was scheduled','The flying inspection is scheduled for September 7.',{kind:'anima',category:'obligation',slot:'obligation:flying_inspection',due:'1890-09-07'});
+ const memory={facts:[f],entities:[],stableConfig:{awakening:false}};
+ const send=buildAstralFocus(rows,'.',memory);
+ const swipe=buildAstralFocus([...rows,row('dot','.',{is_user:true})],'',memory);
+ assert.equal(send.diagnostics.prospectiveHints,1);
+ assert.equal(swipe.diagnostics.prospectiveHints,1);
+ assert.equal(swipe.denseCues.background[0],send.denseCues.background[0]);
+ assert.match(swipe.denseCues.background[0],/flying inspection/);
+ assert.equal(buildAstralFocus(rows,'',memory).diagnostics.prospectiveHints,0);
+ assert.equal(buildAstralFocus([...rows,row('dot','.',{is_user:true})],'Stay here.',memory).diagnostics.prospectiveHints,0);
+ assert.equal(buildAstralFocus([...rows,row('dot','.',{is_user:true}),row('next','<mobile_header location="Dormitory" date="1890-09-06"/><ru>The student woke up.</ru>')],'',memory).diagnostics.prospectiveHints,0);
+});

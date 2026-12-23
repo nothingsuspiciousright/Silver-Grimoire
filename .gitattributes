@@ -1,0 +1,3 @@
+
+# Preserve exact upstream dictionary bytes, including text on Windows.
+linguistic-bundled/** -text

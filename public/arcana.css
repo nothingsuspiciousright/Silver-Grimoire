@@ -1,0 +1,587 @@
+/* ================= КНОПКА КОЛОДЫ ТАРО В ВЕРХНЕМ УГЛУ ================= */
+.st-tarot-button-container {
+    display: flex;
+    align-items: center;
+    position: fixed;
+    top: 4px;
+    left: 12px; /* Автоматически рассчитывается скриптом без пробелов! */
+    z-index: 9998;
+    pointer-events: none;
+    transition: left 0.25s ease;
+}
+
+.toggleTarot {
+    pointer-events: auto;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    opacity: 0.28;
+    background-color: rgba(255, 255, 255, 0.1);
+    border: none;
+    color: white;
+    font-size: 15px;
+    cursor: pointer;
+    border-radius: 40%;
+    width: 26px;
+    height: 26px;
+    filter: grayscale(100%);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    transition: opacity 0.15s ease, background-color 0.15s ease, box-shadow 0.2s ease;
+    padding: 0;
+}
+
+.toggleTarot.tarot-queued {
+    opacity: 0.92;
+    background-color: rgba(225, 235, 250, 0.28);
+    filter: none;
+    box-shadow: 0 0 10px rgba(255, 255, 255, 0.55);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .toggleTarot:hover {
+        opacity: 0.85;
+        background-color: rgba(255, 255, 255, 0.25);
+        filter: none;
+    }
+}
+
+/* ================= МОДАЛЬНОЕ ОКНО АРКАНОВ ТАРО ================= */
+.st-tarot-modal-overlay {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    z-index: 10005 !important;
+    background: rgba(5, 6, 10, 0.68);
+    backdrop-filter: blur(6px);
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.25s ease, visibility 0.25s ease;
+    padding: 10px;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+}
+
+.st-tarot-modal-overlay.open {
+    opacity: 1;
+    visibility: visible;
+}
+
+.st-tarot-window {
+    position: relative;
+    width: 100%;
+    max-width: 600px;
+    max-height: 90vh;
+    max-height: 90dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: linear-gradient(165deg, rgba(24, 26, 34, 0.96) 0%, rgba(12, 13, 18, 0.98) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    border-radius: 16px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.85), 0 0 20px rgba(255, 255, 255, 0.12);
+    padding: 18px 20px;
+    margin: 0 auto;
+    color: #e2e6ed;
+    font-family: serif;
+    box-sizing: border-box;
+}
+
+.st-tarot-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+}
+
+.st-tarot-title {
+    font-size: 16px;
+    letter-spacing: 2px;
+    color: #f0f4f8;
+    text-shadow: 0 0 8px rgba(255, 255, 255, 0.45);
+}
+
+.st-tarot-close {
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 20px;
+    cursor: pointer;
+    padding: 0 6px;
+    transition: color 0.2s ease;
+}
+
+.st-tarot-close:hover {
+    color: #fff;
+}
+
+/* Переключатель режима расклада (1 карта / 2 карты / 3 карты) */
+.st-tarot-spread-bar {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+
+.st-tarot-mode-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 20px;
+    color: #cfd6e0;
+    padding: 5px 13px;
+    font-size: 12.5px;
+    font-family: serif;
+    letter-spacing: 0.6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.st-tarot-mode-btn.active,
+.st-tarot-mode-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.65);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.2);
+}
+
+/* ================= СТОЛ С 3D-КАРТАМИ ТАРО ================= */
+.st-tarot-cards-stage {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 14px;
+    margin: 8px 0 18px 0;
+    perspective: 1100px;
+    min-height: 224px;
+    flex-wrap: nowrap;
+}
+
+.st-tarot-card-slot {
+    width: 142px;
+    height: 222px;
+    position: relative;
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+    transform-style: preserve-3d;
+    transition: transform 0.75s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.st-tarot-card-slot:hover {
+    transform: translateY(-4px);
+}
+
+.st-tarot-card-slot.flipped {
+    transform: rotateY(180deg);
+}
+
+.st-tarot-card-slot.flipped:hover {
+    transform: rotateY(180deg) translateY(-4px);
+}
+
+.st-tarot-card-face {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    border-radius: 10px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 8px;
+    background: radial-gradient(circle at 50% 35%, rgba(38, 42, 56, 0.96) 0%, rgba(14, 15, 22, 0.99) 100%);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 14px rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+}
+
+/* Серебряная филигранная рамка Таро поверх обеих сторон карты */
+.st-tarot-card-face::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    pointer-events: none;
+    z-index: 3;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 124 190' fill='none' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='sg' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='0.9'/%3E%3Cstop offset='50%25' stop-color='%23b8c2cc' stop-opacity='0.6'/%3E%3Cstop offset='100%25' stop-color='%23e8eef5' stop-opacity='0.9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='116' height='182' rx='8' stroke='url(%23sg)' stroke-width='0.9' stroke-opacity='0.6'/%3E%3Crect x='8' y='8' width='108' height='174' rx='5' stroke='url(%23sg)' stroke-width='0.75' stroke-opacity='0.85'/%3E%3Cpath d='M8,22 C15,22 22,15 22,8 M102,8 C102,15 109,22 116,22 M8,168 C15,168 22,175 22,182 M102,182 C102,175 109,168 116,168' stroke='url(%23sg)' stroke-width='1.0'/%3E%3Cpath d='M8,27 C18,27 27,18 27,8 M97,8 C97,18 106,27 116,27 M8,163 C18,163 27,172 27,182 M97,182 C97,172 106,163 116,163' stroke='url(%23sg)' stroke-width='0.55' stroke-opacity='0.55'/%3E%3Cpolygon points='13,10 15,13 13,16 11,13' fill='url(%23sg)'/%3E%3Cpolygon points='111,10 113,13 111,16 109,13' fill='url(%23sg)'/%3E%3Cpolygon points='13,174 15,177 13,180 11,177' fill='url(%23sg)'/%3E%3Cpolygon points='111,174 113,177 111,180 109,177' fill='url(%23sg)'/%3E%3Cpath d='M42,8 Q62,15 82,8' stroke='url(%23sg)' stroke-width='0.75'/%3E%3Cpath d='M42,182 Q62,175 82,182' stroke='url(%23sg)' stroke-width='0.75'/%3E%3Cpath d='M62,2 L63.8,6.5 L68.5,8 L63.8,9.5 L62,14 L60.2,9.5 L55.5,8 L60.2,6.5 Z' fill='url(%23sg)'/%3E%3Cpath d='M62,176 L63.8,180.5 L68.5,182 L63.8,183.5 L62,188 L60.2,183.5 L55.5,182 L60.2,180.5 Z' fill='url(%23sg)'/%3E%3Cpolygon points='8,91 10.5,95 8,99 5.5,95' fill='url(%23sg)'/%3E%3Cpolygon points='116,91 118.5,95 116,99 113.5,95' fill='url(%23sg)'/%3E%3C/svg%3E");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+}
+
+/* Рубашка карты Таро */
+.st-tarot-card-back {
+    justify-content: center;
+    background: radial-gradient(circle at center, rgba(45, 50, 68, 0.95) 0%, rgba(14, 15, 22, 1) 100%);
+}
+
+.st-tarot-back-motif {
+    font-size: 32px;
+    color: rgba(235, 242, 252, 0.75);
+    text-shadow: 0 0 12px rgba(255, 255, 255, 0.45);
+    letter-spacing: 2px;
+    text-align: center;
+    line-height: 1.3;
+}
+
+.st-tarot-back-hint {
+    position: absolute;
+    bottom: 16px;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.45);
+    letter-spacing: 1px;
+}
+
+/* Лицевая сторона карты Таро */
+.st-tarot-card-front {
+    transform: rotateY(180deg);
+    text-align: center;
+    padding: 14px 8px 14px 8px;
+}
+
+.st-tarot-roman {
+    font-size: 11.5px;
+    letter-spacing: 2px;
+    color: rgba(235, 240, 248, 0.8);
+    margin-top: 2px;
+}
+
+.st-tarot-art-glyph {
+    font-size: 42px;
+    line-height: 1;
+    margin: 6px 0;
+    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.35));
+    transition: transform 0.3s ease;
+}
+
+.st-tarot-card-front.is-reversed .st-tarot-art-glyph {
+    transform: rotate(180deg);
+}
+
+.st-tarot-card-name {
+    font-size: 12px;
+    font-weight: bold;
+    color: #fff;
+    letter-spacing: 0.4px;
+    line-height: 1.15;
+    text-shadow: 0 0 6px rgba(255, 255, 255, 0.5);
+}
+
+.st-tarot-card-orientation {
+    font-size: 9.5px;
+    color: rgba(210, 220, 235, 0.72);
+    margin-top: 2px;
+}
+
+/* ================= СТАТБЛОК ТОЛКОВАНИЯ КАРТЫ ================= */
+.st-tarot-reading-box {
+    position: relative;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    border-radius: 12px;
+    padding: 14px 15px;
+    margin: 18px 0 14px 0;
+    box-shadow: 0 0 15px rgba(255, 255, 255, 0.14);
+    text-align: left;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: #e0e4ec;
+    text-shadow: 0 0 5px rgba(255, 255, 255, 0.35);
+    box-sizing: border-box;
+}
+
+.st-tarot-reading-box::before,
+.st-tarot-reading-box::after {
+    content: '✦ ✦ ✦';
+    position: absolute;
+    font-size: 17px;
+    letter-spacing: 8px;
+    color: rgba(255, 255, 255, 0.68);
+    text-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
+    pointer-events: none;
+    line-height: 1;
+}
+
+.st-tarot-reading-box::before { top: -10px; left: 12px; }
+.st-tarot-reading-box::after  { bottom: -10px; right: 12px; }
+
+/* Кнопки управления под картой */
+.st-tarot-actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.st-tarot-btn {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
+    color: #f0f4f8;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    font-family: serif;
+    letter-spacing: 0.6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.st-tarot-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
+}
+
+.st-tarot-btn.primary-weave {
+    border-color: rgba(255, 255, 255, 0.75);
+    background: rgba(255, 255, 255, 0.14);
+    font-weight: bold;
+}
+
+.st-tarot-btn.primary-weave.active-queued {
+    background: rgba(210, 235, 255, 0.26);
+    box-shadow: 0 0 16px rgba(255, 255, 255, 0.45);
+}
+
+/* Нижняя панель быстрых настроек Авто-Судьбы внутри окна */
+.st-tarot-footer-controls {
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    color: #c5ccd6;
+}
+
+.st-tarot-ControlRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.st-tarot-auto-modes-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px 10px;
+    margin-top: 2px;
+}
+
+/* ================= КИНЕМАТОГРАФИЧНЫЙ ВЫЛЕТ 3D-КАРТ НА ЭКРАН ПРИ АВТО-СУДЬБЕ ================= */
+.st-tarot-cinematic-popup {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    z-index: 10004 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    background: radial-gradient(circle at center, rgba(10, 12, 18, 0.75) 0%, rgba(5, 6, 10, 0.3) 70%, transparent 100%);
+    backdrop-filter: blur(3px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: scale(0.92) translateY(15px);
+    transition: opacity 0.4s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.4s ease;
+    padding: 12px;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+}
+
+.st-tarot-cinematic-popup.show {
+    opacity: 1;
+    visibility: visible;
+    transform: scale(1) translateY(0);
+}
+
+.st-tarot-cinematic-banner {
+    font-family: serif;
+    font-size: 14px;
+    letter-spacing: 2.5px;
+    color: #ffffff;
+    text-shadow: 0 0 12px rgba(255, 255, 255, 0.75), 0 0 24px rgba(255, 255, 255, 0.4);
+    margin-bottom: 12px;
+    text-align: center;
+}
+
+.st-tarot-cinematic-cards {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    perspective: 1100px;
+    margin-bottom: 14px;
+    flex-wrap: nowrap;
+}
+
+.st-tarot-cinematic-reading {
+    max-width: 500px;
+    width: 100%;
+    background: rgba(16, 18, 24, 0.92) !important;
+    backdrop-filter: blur(8px);
+    margin: 6px 0 0 0 !important;
+}
+
+.st-tarot-cinematic-hint {
+    margin-top: 8px;
+    font-family: serif;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+/* ================= ПОЛНАЯ АДАПТАЦИЯ ПОД МОБИЛЬНЫЕ ТЕЛЕФОНЫ ================= */
+@media screen and (max-width: 768px) {
+    .st-tarot-button-container {
+        top: 44px;
+    }
+
+    .st-tarot-modal-overlay {
+        padding: 6px !important;
+    }
+
+    .st-tarot-window {
+        width: calc(100vw - 12px) !important;
+        max-width: calc(100vw - 12px) !important;
+        max-height: 86dvh !important;
+        padding: 12px 10px !important;
+        border-radius: 14px !important;
+    }
+
+    .st-tarot-header {
+        margin-bottom: 8px;
+        padding-bottom: 6px;
+    }
+
+    .st-tarot-title {
+        font-size: 14px;
+        letter-spacing: 1.2px;
+    }
+
+    .st-tarot-spread-bar {
+        gap: 5px;
+        margin-bottom: 10px;
+    }
+
+    .st-tarot-mode-btn {
+        padding: 4px 9px;
+        font-size: 11px;
+    }
+
+    /* Все 3 карты в Триплете на телефоне помещаются в 1 ряд без переноса! */
+    .st-tarot-cards-stage,
+    .st-tarot-cinematic-cards {
+        gap: 7px !important;
+        min-height: 150px !important;
+        margin: 4px 0 12px 0 !important;
+        flex-wrap: nowrap !important;
+    }
+
+    .st-tarot-card-slot {
+        width: 92px !important;
+        height: 146px !important;
+    }
+
+    .st-tarot-card-face {
+        padding: 9px 4px !important;
+        border-radius: 7px !important;
+    }
+
+    .st-tarot-back-motif {
+        font-size: 20px !important;
+    }
+
+    .st-tarot-back-hint {
+        bottom: 9px !important;
+        font-size: 8.5px !important;
+    }
+
+    .st-tarot-roman {
+        font-size: 9.5px !important;
+    }
+
+    .st-tarot-art-glyph {
+        font-size: 26px !important;
+        margin: 2px 0 !important;
+    }
+
+    .st-tarot-card-name {
+        font-size: 9.5px !important;
+        line-height: 1.1 !important;
+    }
+
+    .st-tarot-card-orientation {
+        font-size: 8px !important;
+    }
+
+    .st-tarot-reading-box {
+        padding: 11px 11px !important;
+        margin: 12px 0 10px 0 !important;
+        font-size: 11.5px !important;
+        line-height: 1.32 !important;
+    }
+
+    .st-tarot-reading-box::before,
+    .st-tarot-reading-box::after {
+        font-size: 14px !important;
+        letter-spacing: 6px !important;
+    }
+
+    .st-tarot-reading-box::before { top: -8px !important; left: 10px !important; }
+    .st-tarot-reading-box::after  { bottom: -8px !important; right: 10px !important; }
+
+    .st-tarot-btn {
+        padding: 6px 10px !important;
+        font-size: 11.5px !important;
+    }
+
+    .st-tarot-footer-controls {
+        font-size: 11px !important;
+        gap: 6px !important;
+        padding-top: 8px !important;
+    }
+
+    .st-tarot-auto-modes-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 5px 6px;
+    }
+
+    .st-tarot-cinematic-banner {
+        font-size: 12.5px !important;
+        letter-spacing: 1.5px !important;
+    }
+}
+
+/* Native panel sizing and reduced motion. */
+.st-tarot-window.native-arcana{max-width:100%;margin:0 auto}.native-arcana .st-tarot-card-slot{padding:0;border:0;background:none;box-shadow:none}.native-arcana .st-tarot-card-slot:focus-visible{outline:2px solid #ddd}.native-arcana .st-tarot-card-slot{max-width:30%}.st-tarot-cinematic-popup:not(.show){pointer-events:none} @media(prefers-reduced-motion:reduce){.st-tarot-card-slot,.st-tarot-cinematic-popup{animation:none!important;transition:none!important}}
+/* Native settings: one scroll container, explicit clickable labels and silver controls. */
+#panel .st-tarot-window.native-arcana{box-sizing:border-box;width:100%!important;max-width:100%!important;max-height:none!important;overflow:visible}
+#panel .magic-toggle{display:flex;flex-wrap:nowrap;gap:8px;min-height:34px;cursor:pointer;font:400 12px/1.4 var(--ui-font)}
+#panel .magic-label{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left}
+#panel .magic-toggle input[type=checkbox]{flex:0 0 36px;cursor:pointer;touch-action:manipulation;pointer-events:auto}
+#panel .magic-toggle[data-enabled=true] .magic-label{color:var(--ink)}
+#panel .magic-range{display:grid;grid-template-columns:minmax(0,1fr) minmax(50px,1fr) 38px;gap:6px;font:400 12px/1.4 var(--ui-font);min-height:30px}
+#panel .magic-range input[type=range]{width:100%;min-width:0;accent-color:var(--accent)}
+#panel .magic-range b{text-align:right;font-weight:400;white-space:nowrap}
+#panel .st-tarot-auto-modes-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#panel .magic-feedback{margin:6px 0;min-height:2.4em;color:var(--ink);font-size:11px;overflow-wrap:anywhere}
+#panel .magic-hud-preview{max-width:180px;margin:8px auto;padding:7px 10px;border:1px solid var(--line);border-radius:5px;background:var(--surface);text-align:center;font:11px/1.5 Georgia,serif}
+#panel .magic-hud-preview[hidden]{display:none!important}
+#panel .magic-preview-spike{animation:starlight-glitch .65s ease-in-out 1}
+
+/* Global reading preference: never deletes stored reasoning. Raw source remains available. */
+html[data-reasoning-display="off"] .manuscript-reasoning,.gemini-thought-toggle[hidden]{display:none!important}

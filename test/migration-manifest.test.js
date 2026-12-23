@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm,symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {scanMigration} from '../lib/migration-scan.js';
+
+test('migration manifest is read-only, deterministic and content-aware',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-migration-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ for(const dir of ['chats/A','chats/B','characters','worlds','backgrounds','themes','group chats'])await mkdir(join(root,dir),{recursive:true});
+ const chat=Buffer.from('{"chat_metadata":{}}\r\n{"name":"А","mes":"Привет⠀world","swipes":["a","b"],"unknown":42}\r\n');
+ await writeFile(join(root,'chats/A/one.jsonl'),chat);
+ await writeFile(join(root,'chats/B/two.jsonl'),chat);
+ await writeFile(join(root,'chats/B/bad.jsonl'),'{"mes":');
+ await writeFile(join(root,'chats/B/empty.jsonl'),'{"chat_metadata":{}}\n');
+ await writeFile(join(root,'characters/A.json'),JSON.stringify({name:'A',description:'test'}));
+ await writeFile(join(root,'worlds/world.json'),JSON.stringify({entries:{0:{key:['test'],content:'x'}}}));
+ await writeFile(join(root,'worlds/bad.json'),'{"entries":7}');
+ await writeFile(join(root,'backgrounds/unsupported.gif'),'GIF89a');
+ await writeFile(join(root,'themes/ignore.json'),'not JSON');
+ await writeFile(join(root,'group chats/group.jsonl'),chat);
+ await writeFile(join(root,'settings.json'),JSON.stringify({secret:'NOT_RETURNED'}));
+ const a=await scanMigration(root,{validate:true}),b=await scanMigration(root,{validate:true});
+ assert.equal(a.validation.fingerprint,b.validation.fingerprint);
+ assert.equal(a.validation.counts.chats.candidate,2);
+ assert.equal(a.validation.counts.chats.invalid,1);
+ assert.equal(a.validation.counts.chats.deferred,1);
+ assert.equal(a.validation.duplicateContent,1);
+ assert.equal(a.validation.candidateMessages,2);
+ assert.ok(a.validation.candidateBytes>=chat.length*2);
+ assert.equal(a.validation.snapshotSizeAllowed,true);
+ assert.equal(a.validation.validationByteLimit,8*1024**3);
+ const progress=[];await scanMigration(root,{validate:true,manifestLimits:{progress:x=>progress.push(x)}});assert.ok(progress.length);assert.equal(progress.at(-1).files,a.validation.files);
+ assert.equal(a.validation.counts.characters.candidate,1);
+ assert.equal(a.validation.counts.lorebooks.invalid,1);
+ assert.equal(a.validation.counts.backgrounds.deferred,1);
+ assert.equal(a.validation.counts.unsupportedGroupChats.deferred,1);
+ assert.equal(a.validation.counts.themes,undefined);
+ assert.ok(!JSON.stringify(a).includes('NOT_RETURNED'));
+ const row=a.validation.sample.find(x=>x.path==='chats/A/one.jsonl');
+ assert.equal(row.sha256,createHash('sha256').update(chat).digest('hex'));
+ assert.deepEqual(await readFile(join(root,'chats/A/one.jsonl')),chat);
+ assert.equal((await scanMigration(root)).validation,undefined);
+ await writeFile(join(root,'chats/A/one.jsonl'),'{"mes":"changed"}\n');
+ assert.notEqual((await scanMigration(root,{validate:true})).validation.fingerprint,a.validation.fingerprint);
+ const limited=await scanMigration(root,{validate:true,manifestLimits:{maxBytes:1}});
+ assert.equal(limited.partial,true);assert.equal(limited.validation.limited,true);
+ const abort=new AbortController();abort.abort();
+ await assert.rejects(scanMigration(root,{validate:true,signal:abort.signal}));
+});
+
+test('migration validation does not follow symbolic links',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-link-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await mkdir(join(root,'chats'));await mkdir(join(root,'characters'));
+ await writeFile(join(root,'settings.json'),'{}');
+ await writeFile(join(root,'outside.jsonl'),'{"mes":"not scanned"}\n');
+ try{await symlink(join(root,'outside.jsonl'),join(root,'chats','link.jsonl'),'file')}catch(e){if(['EPERM','EACCES','ENOSYS'].includes(e.code)){t.skip('symlink not available');return}throw e}
+ const r=await scanMigration(root,{validate:true});
+ assert.equal(r.counts.chats.count,0);assert.equal(r.validation.files,0);
+ assert.ok(r.issues.some(x=>x.reason==='symbolic link skipped'));
+});

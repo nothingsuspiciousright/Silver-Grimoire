@@ -1,0 +1,145 @@
+import {openLegacyArchive} from './fixtures.mjs';
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+async function library(page){await openLegacyArchive(page)}
+test('working story create, append, edit, swipe, undo, branch and draft',async({page})=>{
+ const name='Story '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Opening');
+ await page.getByLabel('Черновик сообщения').fill('Second');await page.getByRole('button',{name:'Добавить сообщение',exact:true}).click();
+ await expect(page.locator('.message[data-id="1"] .body')).toHaveText('Second');
+ const first=page.locator('.message[data-id="0"]');await page.locator('#orbit-toggle').click();await page.locator('#first').click();await first.getByRole('button',{name:'Править текст',exact:true}).click();
+ const editActions=first.locator('.heading .post-top .inline-editor-actions');await expect(editActions.locator('button')).toHaveCount(2);await expect(editActions.locator('button svg')).toHaveCount(2);await expect(first.locator('.inline-editor button')).toHaveCount(0);await expect(first.getByRole('button',{name:'Править текст',exact:true})).toHaveCount(0);
+ await first.getByLabel('Исходный текст сообщения').fill('Edited');await editActions.getByRole('button',{name:'Сохранить',exact:true}).click();await expect(first.locator('.body')).toHaveText('Edited');
+ await first.getByRole('button',{name:'Действия сообщения'}).click();await expect(first.locator('.post-actions .post-menu')).toBeVisible();await first.locator('.body').click();await expect(first.locator('.post-actions .post-menu')).toBeHidden();await expect(first.getByRole('button',{name:'Действия сообщения'})).toHaveAttribute('aria-expanded','false');await first.getByRole('button',{name:'Действия сообщения'}).click();await first.getByRole('button',{name:'＋ Вариант',exact:true}).click();await page.locator('#narrative-text').fill('Alternate');await page.locator('#narrative-confirm').click();await expect(first.locator('.body')).toHaveText('Alternate');
+ await first.getByRole('button',{name:'Предыдущий вариант'}).click();await expect(first.locator('.body')).toHaveText('Edited');
+ await page.locator('#orbit-toggle').click();await page.locator('#narrative-undo').click();await expect(first.locator('.body')).toHaveText('Alternate');
+ await page.locator('#orbit-toggle').click();await page.locator('#narrative-redo').click();await expect(first.locator('.body')).toHaveText('Edited');
+ await page.getByLabel('Черновик сообщения').fill('Draft survives');
+ await first.getByRole('button',{name:'Действия сообщения'}).click();await first.getByRole('button',{name:'Ветка',exact:true}).click();await page.locator('#narrative-name').fill(name+' branch');await page.locator('#narrative-confirm').click();
+ await expect(page.locator('#story-title')).toHaveText(name+' branch');await expect(first.locator('.body')).toHaveText('Edited');
+ await page.locator('#cancel').click();await library(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Draft survives');await expect(page.locator('#story-title')).toHaveText(name);
+});
+
+ test('composer drafts survive close, reload and browser storage loss independently per chat',async({page})=>{
+ const names=['Draft A '+randomUUID(),'Draft B '+randomUUID()];await page.goto('/');
+ const field=page.getByLabel('Черновик сообщения');
+ async function create(name){await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();await expect(page.locator('#story-title')).toHaveText(name)}
+ async function open(name){await library(page);await page.locator('.working-list article').filter({has:page.getByRole('heading',{name,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();await expect(page.locator('#story-title')).toHaveText(name)}
+ await create(names[0]);await field.fill('First draft\n  ✧');await page.locator('#cancel').click();
+ await create(names[1]);await expect(field).toHaveValue('');const persisted=page.waitForResponse(r=>r.url().endsWith('/draft')&&r.request().method()==='POST'&&r.ok());await field.fill('Second draft');await persisted;
+ await page.reload();await open(names[0]);await expect(field).toHaveValue('First draft\n  ✧');await page.locator('#cancel').click();
+ await page.evaluate(()=>{for(const key of Object.keys(localStorage))if(key.startsWith('starlight-draft:'))localStorage.removeItem(key)});
+ await page.reload();await open(names[1]);await expect(field).toHaveValue('Second draft');await page.getByRole('button',{name:'Добавить сообщение',exact:true}).click();await expect(field).toHaveValue('');await page.locator('#cancel').click();await open(names[0]);await expect(field).toHaveValue('First draft\n  ✧');
+ });
+
+ test('inline editor retains unsaved text through reader reflow and quick erase has undo',async({page})=>{
+ const name='Inline '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Alpha remove me omega');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Alpha remove me omega');await row.getByRole('button',{name:'Править текст'}).click();const edit=row.getByLabel('Исходный текст сообщения');await expect(edit).toHaveValue('Alpha remove me omega');await edit.fill('Edited unsaved ✧');await expect(page.locator('#narrative-dialog')).not.toBeVisible();
+ const size=page.viewportSize();await page.setViewportSize({width:size.width+30,height:size.height});await expect(edit).toHaveValue('Edited unsaved ✧');const cancel=row.locator('.heading .inline-editor-actions').getByRole('button',{name:'Отмена',exact:true});await expect(cancel).toBeVisible();await cancel.click();await expect(row.locator('.body')).toHaveText('Alpha remove me omega');
+ await page.locator('#mode').evaluate(el=>{el.value='raw';el.dispatchEvent(new Event('change'))});await expect(row.locator('.body')).toHaveText('Alpha remove me omega');
+ await row.locator('.body').evaluate(el=>{const r=document.createRange();r.setStart(el.firstChild,6);r.setEnd(el.firstChild,16);const sel=document.getSelection();sel.removeAllRanges();sel.addRange(r);document.dispatchEvent(new Event('selectionchange'))});await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();await expect(row.locator('.body')).toHaveText('Alpha omega');
+ await page.locator('#orbit-toggle').click();await page.locator('#narrative-undo').click();await expect(row.locator('.body')).toHaveText('Alpha remove me omega');
+ });
+
+ test('lunar ribbon persists, favorites and private notes remain separate from story',async({page})=>{
+ const name='Lunar '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Moonlit words');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Moonlit words');await row.getByRole('button',{name:'Действия сообщения'}).click();await row.getByRole('button',{name:'Лунная закладка',exact:true}).click();await expect(row.locator('.lunar-bookmark svg')).toBeVisible();
+ await expect(row.locator('.golden-swipe')).toHaveCount(0);
+ await page.locator('#cancel').click();await page.reload();await library(page);await page.getByLabel('Поиск в библиотеке').fill(name);await page.locator('.working-list article').filter({has:page.getByRole('heading',{name,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();await expect(row.locator('.lunar-bookmark svg')).toBeVisible();
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="luminance"]').click();await expect(page.locator('.luminance-card')).toContainText(name);await page.getByRole('button',{name:'К сообщению',exact:true}).click();await expect(row.locator('.body')).toHaveText('Moonlit words');
+ await row.getByRole('button',{name:'Снять лунную закладку'}).click();await expect(row.locator('.lunar-bookmark')).toHaveCount(0);
+ });
+
+ test('reading ribbon toggles without retired reactions',async({page})=>{
+ const name='Reading '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');await row.getByRole('button',{name:'Действия сообщения'}).click();await row.getByRole('button',{name:'Оставить ленту чтения'}).click();await expect(row.locator('.reading-ribbon')).toBeVisible();
+ await expect(row.getByRole('button',{name:'Поставить реакцию'})).toHaveCount(0);await row.locator('.reading-ribbon').click();await expect(row.locator('.reading-ribbon')).toHaveCount(0);const actions=row.getByRole('button',{name:'Действия сообщения'});if(await actions.getAttribute('aria-expanded')!=='true')await actions.click();await expect(row.getByRole('button',{name:'Оставить ленту чтения'})).toBeVisible();
+ });
+
+test('selection marginalia underlines exact text and permits edit/remove',async({page})=>{
+ const name='Marginalia '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Alpha silver moon omega');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Alpha silver moon omega');
+ await page.locator('#mode').evaluate(el=>{el.value='raw';el.dispatchEvent(new Event('change'))});
+ await row.locator('.body').evaluate(el=>{const r=document.createRange();r.setStart(el.firstChild,6);r.setEnd(el.firstChild,17);const sel=document.getSelection();sel.removeAllRanges();sel.addRange(r);document.dispatchEvent(new Event('selectionchange'))});
+ await page.getByLabel('Маргиналия к выделению').fill('A private note');await page.getByRole('button',{name:'Сохранить маргиналию'}).click();const anchor=row.locator('.margin-anchor');await expect(anchor).toHaveText('silver moon');await anchor.click();await expect(page.locator('.margin-popover-text')).toHaveText('A private note');await page.locator('.margin-popover').getByRole('button',{name:'Править',exact:true}).click();await page.getByLabel('Править маргиналию').fill('Edited note');await page.locator('.margin-popover').getByRole('button',{name:'Сохранить',exact:true}).click();await anchor.click();await expect(page.locator('.margin-popover-text')).toHaveText('Edited note');await page.locator('.margin-popover').getByRole('button',{name:'Удалить',exact:true}).click();await expect(anchor).toHaveCount(0);await expect(row.locator('.body')).toHaveText('Alpha silver moon omega');
+});
+
+test('Magic switches change saved preferences, live HUD and generated request data',async({page})=>{
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill('Magic '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Opening');
+ await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="arcana"]').click();
+ const corvus=page.getByLabel('Corvus включён',{exact:true}),hud=page.getByLabel('Показывать HUD Mens Sana',{exact:true});
+ await corvus.check();await hud.check();await expect(page.locator('.magic-hud-preview')).toBeVisible();await hud.uncheck();await expect(page.locator('.magic-hud-preview')).toBeHidden();await expect(corvus).toBeChecked();
+ await page.getByLabel('Инъекция паранойи',{exact:true}).check();await page.getByLabel('Невидимые чернила',{exact:true}).uncheck();await page.getByLabel('Авто-Судьба',{exact:true}).uncheck();await page.getByLabel('Diverse Origin включён',{exact:true}).uncheck();
+ const request=()=>page.evaluate(async()=>{const {currentStory}=await import('/narrative.js'),{prepareMagic}=await import('/narrative-magic.js');return prepareMagic(currentStory(),'regenerate')});
+ const off=await request();expect(off.fate).toEqual([]);expect(off.origin).toBeNull();expect(off.corvus).toMatchObject({enabled:true,paranoiaLink:true,redactedEnabled:false});
+ await page.getByLabel('Авто: Все режимы',{exact:true}).check();for(const label of ['Авто: 1 карта','Авто: Комбо (2)','Авто: Триплет (3)'])await expect(page.getByLabel(label,{exact:true})).toBeChecked();
+ await page.getByLabel('Авто: Все режимы',{exact:true}).uncheck();await page.getByLabel('Авто: Триплет (3)',{exact:true}).check();await page.getByLabel('Авто: 1 карта',{exact:true}).uncheck();
+ await page.getByLabel('Шанс на ход / новый свайп',{exact:true}).fill('100');await page.getByLabel('Колода Арканов включена',{exact:true}).check();await page.getByLabel('Авто-Судьба',{exact:true}).check();await page.getByLabel('Diverse Origin включён',{exact:true}).check();
+ const on=await request();expect(on.fate).toHaveLength(3);expect(on.origin).not.toBeNull();
+ const stored=await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('starlight-magic-v1:'));return JSON.parse(localStorage.getItem(k)).prefs});expect(stored).toMatchObject({corvus:true,hud:false,auto:true,chance:100,m1:false,m3:true,origin:true,redactedEnabled:false});
+});
+
+test('working story export uses pinned session and downloads actual JSONL; failed export is reported',async({page})=>{
+ const name='Export '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Unicode: Привет ✧');await page.locator('#narrative-confirm').click();await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Unicode: Привет ✧');
+ await page.locator('#orbit-toggle').click();const control=page.locator('#narrative-export');
+ const request=page.waitForRequest(r=>/\/api\/stories\/[a-f0-9]{32}\/jsonl\?revision=/.test(r.url()));const event=page.waitForEvent('download');
+ await control.click();const req=await request;expect(await req.headerValue('x-starlight-instance')).toBe(await page.locator('meta[name="starlight-instance"]').getAttribute('content'));
+ const file=await event;expect(file.suggestedFilename()).toBe(name+'.jsonl');const chunks=[];for await(const chunk of await file.createReadStream())chunks.push(chunk);const rows=Buffer.concat(chunks).toString('utf8').trim().split('\n').map(line=>JSON.parse(line));expect(rows.some(r=>r.mes==='Unicode: Привет ✧')).toBeTruthy();
+ await page.route('**/api/stories/*/jsonl?revision=*',route=>route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Тестовая ошибка экспорта'})}));
+ if(!await control.isVisible())await page.locator('#orbit-toggle').click();await control.click();await expect(page.locator('#composer-status')).toContainText('Тестовая ошибка экспорта');
+});
+
+test('message copy acknowledges successful clipboard writes and resets',async({page})=>{
+ await page.addInitScript(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{if(window.failCopy)throw Error('denied');window.lastCopied=value}}})});
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill('Copy '+randomUUID());await page.locator('#narrative-text').fill('Copy me');await page.locator('#narrative-confirm').click();
+ const copy=page.locator('.message[data-id="0"] .raw-message-copy');await copy.click();await expect(copy).toHaveAttribute('data-copied','true');await expect(copy).toHaveAttribute('aria-label','Скопировано');expect(await page.evaluate(()=>window.lastCopied)).toContain('Copy me');
+ await expect(page.locator('#status')).toHaveText('✧ Полный исходный текст скопирован');
+ await expect(copy).toHaveAttribute('aria-label','Копировать сообщение целиком',{timeout:5000});
+ await expect(page.locator('#status')).not.toHaveText('✧ Полный исходный текст скопирован',{timeout:7000});await page.evaluate(()=>window.failCopy=true);await copy.click();await expect(copy).not.toHaveAttribute('data-copied','true');
+});
+
+test('quick erase maps normal display spaces back to Braille source; editor remains exact',async({page})=>{
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Braille '+randomUUID());await page.locator('#narrative-text').fill('Первое\u2800второе\u2800третье слово');await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');
+ for(const mode of ['raw','story']){
+  await page.locator('#mode').evaluate((el,value)=>{el.value=value;el.dispatchEvent(new Event('change'))},mode);
+  const original=mode==='raw'?'Первое\u2800второе\u2800третье слово':'Первое второе третье слово',shortened=mode==='raw'?'Первое\u2800третье слово':'Первое третье слово',selected=mode==='raw'?'второе\u2800':'второе ';
+  await expect.poll(()=>row.locator('.body').textContent()).toBe(original);
+  await row.locator('.body').evaluate((el,selected)=>{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const i=n.data.indexOf(selected);if(i<0)continue;const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+selected.length);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));return}throw Error('word missing')},selected);
+  await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();
+  await expect.poll(()=>row.locator('.body').textContent()).toBe(shortened);
+  await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue('Первое\u2800третье слово');await row.getByRole('button',{name:'Отмена',exact:true}).click();
+  await page.locator('#orbit-toggle').click();await page.locator('#narrative-undo').click();await expect.poll(()=>row.locator('.body').textContent()).toBe(original);
+ }
+});
+
+test('historical itemization is available from a saved message without a fabricated context',async({page})=>{
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Itemization '+randomUUID());await page.locator('#narrative-text').fill('Imported opening');await page.locator('#narrative-confirm').click();
+ await expect(page.locator('#quick-replies-toggle')).toHaveCount(0);
+ const star=page.locator('.message[data-id="0"] .post-model').getByRole('button',{name:'Статистика запроса',exact:true});
+ const typography=await star.evaluate(e=>{const a=getComputedStyle(e),b=getComputedStyle(e.closest('.post-meta'));return {sameSize:a.fontSize===b.fontSize,sameFamily:a.fontFamily===b.fontFamily,sameLineHeight:a.lineHeight===b.lineHeight}});
+ expect(typography).toEqual({sameSize:true,sameFamily:true,sameLineHeight:true});await star.click();
+ const dialog=page.getByRole('dialog',{name:'✧ Prompt Itemization'});await expect(dialog).toBeVisible();await expect(dialog).toContainText('Полный исторический снимок недоступен');await expect(dialog).not.toContainText('Максимальный вход');
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();await expect(dialog).toHaveCount(0);
+});
+test('historical itemization fetches the exact saved request, not the latest chat state',async({page})=>{
+ await page.goto('/');
+ const id='1797106557441-21db1794-3b58-4a59-9944-077f888236c4';
+ await page.route('**/api/observatory/record?audit='+id,route=>route.fulfill({json:{id,status:'saved',protocol:'gemini',usage:{prompt_tokens:84307,cached_tokens:15188},budget:{estimated:80000,available:84000,context:100000,output:16000,layers:{history:60000,archive:20000},kept:50,dropped:0}}}));
+ await page.evaluate(async id=>{const {openMessageItemization}=await import('/observatory.js');openMessageItemization({id:150,auditId:id,model:'gemini-4-neon',chosen:0,valid:[0]})},id);
+ const d=page.getByRole('dialog',{name:'✧ Prompt Itemization'});await expect(d).toContainText('Исторический снимок выбранного запроса');await expect(d).toContainText(/15\s188/);await expect(d).toContainText('История чата');await expect(d.locator('.itemization-bar span')).toHaveCount(2);
+});
+
+test('Memory Constellation displays immutable delivered blocks with honest attribution',async({page})=>{
+ await page.goto('/');
+ const story='a'.repeat(32),message='b'.repeat(32);
+ await page.route('**/api/memory-delivery?*',route=>{const q=new URL(route.request().url()).searchParams;expect(q.get('story')).toBe(story);expect(q.get('message')).toBe(message);expect(q.get('revision')).toBe('12');expect(q.get('variant')).toBe('1');return route.fulfill({json:{delivery:{mode:'chronicle',generationMode:'send',wireObserved:true,entries:[{source:'memory:verified',tokens:12,confirmed:true,text:'HIDDEN · James only'},{source:'memory:recall:volume:0',tokens:8,confirmed:false,text:'A letter at the window'}]}}})});
+ await page.evaluate(async ({story,message})=>{const {openMemoryDelivery}=await import('/observatory.js');openMemoryDelivery({id:story,revision:12},{id:150,chosen:1,valid:[0,1],model:'fixture'},message)},{story,message});
+ const d=page.getByRole('dialog',{name:'✧ Memory Constellation'});await expect(d).toBeVisible();await expect(d).toContainText('HIDDEN · James only');await expect(d).toContainText('A letter at the window');await expect(d).toContainText('Выбрано компилятором · точное присутствие не подтверждено');await expect(d).toContainText('не доказательство её влияния');await d.getByRole('button',{name:'Закрыть',exact:true}).click();await expect(d).toHaveCount(0);
+});

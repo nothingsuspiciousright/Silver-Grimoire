@@ -56,7 +56,7 @@
 ## 2 — Library Orbit (v0.1.x)
 
 - [ ] Импорт в отдельное хранилище из копии ST: сначала один чат, затем персонаж, затем архив.
-- [ ] Каталог персонажей, групп, чатов; recent/favorites, даты, количество сообщений.
+- [ ] Каталог персонажей и чатов; recent/favorites, даты, количество сообщений.
 - [ ] Стабильные chat/message/swipe IDs, родительская ветка и provenance; не объединять разные ветки по имени.
 - [ ] Безопасная транзакционная запись, атомарный экспорт, журнал восстановления, версии схем и резервные копии.
 - [ ] Разделить исходные данные и перестраиваемые индексы; индексы не являются единственным источником истины.
@@ -187,3 +187,5 @@
 ## Mobile First — порядок тестирования
 
 Основная ручная проверка владельцем на ПК; мобильный viewport/touch в браузерных тестах и точечные реальные Android/Termux проверки на контрольных этапах. [Политика](MOBILE-FIRST.md). Не требовать повторения всего тестового набора на телефоне; отдельно фиксировать desktop-tested и Android-verified. Приоритет мобильной компоновки и действующие performance gates сохраняются.
+
+**Scope decision (2026-12-06):** native SillyTavern-style group chats are not required. Do not implement group roster, bot turn selection or mute controls. Preserve ordinary multi-NPC storytelling and branch grouping in Scene Finder. Detect unsupported group archives at import, report them, and leave originals untouched; no silent omission or conversion.

@@ -1,0 +1,555 @@
+{
+  "send": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. \n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "swipe-22": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "user",
+        "content": "Use the map.\nRecall the bridge.\n\nPrevious Reader: Где река? \n\nMap clue 0.\n\nMap clue 1.\n\nMap clue 2.\n\nMap clue 3.\n\nMap clue 4.\n\nMap clue 5.\n\nMap clue 6.\n\nMap clue 7.\n\nMap clue 8.\n\nMap clue 9.\n\nMap clue 10.\n\nMap clue 11.\n\nMap clue 12.\n\nMap clue 13.\n\nMap clue 14.\n\nMap clue 15."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1,
+    "logprobs": true,
+    "top_logprobs": 5
+  },
+  "names-json": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin."
+      },
+      {
+        "role": "system",
+        "content": "A cartographer."
+      },
+      {
+        "role": "system",
+        "content": "A librarian."
+      },
+      {
+        "role": "system",
+        "content": "Start here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here.",
+        "name": "Robin"
+      },
+      {
+        "role": "user",
+        "content": "Где река? ",
+        "name": "Previous_Reader"
+      },
+      {
+        "role": "assistant",
+        "content": "Previous answer.",
+        "name": "Robin"
+      },
+      {
+        "role": "user",
+        "content": "Привет. ",
+        "name": "Mira"
+      },
+      {
+        "role": "system",
+        "content": "Describe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": false,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1,
+    "seed": 0
+  },
+  "content-squash": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\nA cartographer.\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "Robin: The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Previous Reader: Где река? "
+      },
+      {
+        "role": "assistant",
+        "content": "Robin: Previous answer."
+      },
+      {
+        "role": "user",
+        "content": "Mira: Привет. "
+      },
+      {
+        "role": "system",
+        "content": "Describe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "draft-macros": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "1|Привет. |Привет. |0-1|\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. \n\nA librarian.\n\nA cartographer."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "triggers": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Blue.\n\nStart here."
+      },
+      {
+        "role": "user",
+        "content": "Previous Reader: Где река? \n\nA librarian.\n\nA cartographer."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "injections": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "user",
+        "content": "West"
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "East"
+      },
+      {
+        "role": "assistant",
+        "content": "Ready"
+      },
+      {
+        "role": "user",
+        "content": "North\nSouth\nOn paper.\n\nSystem\n\nПривет. \n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "first-swipe": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here.\n\nDescribe the river."
+      },
+      {
+        "role": "user",
+        "content": "[Start a new chat]"
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "swipe-macros": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "1|Где река? |Где река? |The map is here.|0-2\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Previous Reader: Где река? \n\nA librarian.\n\nA cartographer."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "single": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here.\n\nRobin: The map is here.\n\nMira: Где река? \n\nRobin: Previous answer.\n\nMira: Привет. \n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": false,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1,
+    "seed": 7,
+    "logprobs": true,
+    "top_logprobs": 5
+  },
+  "normal-only": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "user",
+        "content": "[Start a new chat]"
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. \n\nDescribe the river.\n\nStart."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "empty-boundary": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "North.\nSouth. \n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "split-roles": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "user",
+        "content": "Use the map.\nRecall the bridge."
+      },
+      {
+        "role": "assistant",
+        "content": "Robin: The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Previous_Reader: Где река? "
+      },
+      {
+        "role": "assistant",
+        "content": "Robin: Previous answer."
+      },
+      {
+        "role": "user",
+        "content": "Mira: Привет. \n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1,
+    "seed": 0,
+    "logprobs": true,
+    "top_logprobs": 5
+  },
+  "different-depths": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here.\n\nFarther"
+      },
+      {
+        "role": "user",
+        "content": "Near"
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. "
+      },
+      {
+        "role": "system",
+        "content": "Describe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "identity-macros": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. \n\nDescribe the river.\n\nMira • Robin • A cartographer. • "
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "text-stream": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "What is the scale?\n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "swipe-without-probs": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "user",
+        "content": "Use the map.\nRecall the bridge."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Previous Reader: Где река? \n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": false,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "multiple-ordered-injections": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin."
+      },
+      {
+        "role": "system",
+        "content": "A cartographer."
+      },
+      {
+        "role": "system",
+        "content": "A librarian."
+      },
+      {
+        "role": "system",
+        "content": "Start here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. "
+      },
+      {
+        "role": "system",
+        "content": "A\nB"
+      },
+      {
+        "role": "user",
+        "content": "C"
+      },
+      {
+        "role": "system",
+        "content": "Describe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": false,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "disabled-markers": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. \n\nDescribe the river."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  },
+  "character-formats": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "Read the map with Mira and Robin.\n\nA cartographer.\n\nA librarian.\n\nStart here."
+      },
+      {
+        "role": "assistant",
+        "content": "The map is here."
+      },
+      {
+        "role": "user",
+        "content": "Привет. \n\nDescribe the river.\n\nDisposition: Quiet.\n\nLocation: At the library."
+      }
+    ],
+    "model": "gemini-4-argon-szn",
+    "temperature": 1,
+    "max_tokens": 8000,
+    "stream": true,
+    "presence_penalty": 0,
+    "frequency_penalty": 0,
+    "top_p": 1
+  }
+}

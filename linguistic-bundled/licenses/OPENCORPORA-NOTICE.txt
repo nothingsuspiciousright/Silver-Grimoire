@@ -1,0 +1,3 @@
+OpenCorpora project and contributors — morphological dictionary, https://opencorpora.org/?page=downloads
+CC BY-SA 3.0 Unported: https://creativecommons.org/licenses/by-sa/3.0/
+Dictionary source version 0.92, revision 394551; corpus revision 4199617; compiled 2016-04-14 (pymorphy2 0.8), as identified by Az.js dicts/meta.json. Copied unchanged from az 0.2.3. See CC-BY-SA-3.0.html.

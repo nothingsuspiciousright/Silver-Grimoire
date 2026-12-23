@@ -1,0 +1,389 @@
+import {openLegacyArchive} from './fixtures.mjs';
+import {test,expect} from '@playwright/test';
+test('shell navigation, live appearance and saved settings',async({page})=>{
+ await page.goto('/');await expect(page.locator('.demo')).toBeVisible();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="appearance"]').click();
+ await expect(page.locator('#panel')).toBeVisible();await expect(page.locator('#panel-title')).toHaveText('Appearance Studio');
+ await page.getByLabel('Размер текста',{exact:true}).fill('20');await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--prose-size').trim())).toBe('20px');
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();await page.reload();await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--prose-size').trim())).toBe('20px');
+ await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');await expect(page.locator('#panel-content')).toContainText('Celestial Gallery');
+});
+test('demo stays separate from reader and returns after close',async({page})=>{
+ await page.goto('/');const raw=Buffer.from(JSON.stringify({mes:'Actual story'}));await page.locator('#file').setInputFiles({name:'one.jsonl',mimeType:'text/plain',buffer:raw});await expect(page.locator('.message .body')).toHaveText('Actual story');await expect(page.locator('.demo')).toHaveCount(0);await page.locator('#cancel').click();await expect(page.locator('.demo')).toBeVisible();
+});
+for(const width of [320,360,390,430])test('narrow shell '+width,async({page})=>{await page.setViewportSize({width,height:720});await page.goto('/');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();await expect(page.locator('.mobile-nav')).toHaveCount(0);await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="appearance"]').click();await expect(page.locator('#panel')).toBeVisible();expect(await page.locator('#panel').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBeTruthy()});
+
+test('Velvet has bounded motion and respects reduced motion',async({page})=>{
+ await page.goto('/');await expect(page.locator('.demo')).toBeVisible();
+ const b=page.locator('#preset-shortcut');const duration=await b.evaluate(e=>getComputedStyle(e).transitionDuration);expect(duration).not.toBe('0s');
+ await b.click();await expect(page.locator('#panel')).toBeVisible();
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();await expect(page.locator('#panel')).toBeHidden();
+ await page.emulateMedia({reducedMotion:'reduce'});expect(await b.evaluate(e=>getComputedStyle(e).transitionDuration)).toBe('0s');
+ await b.click();await expect(page.locator('#panel')).toBeVisible();await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();await expect(page.locator('#panel')).toBeHidden();
+});
+
+test('native updater checks configured branch and requires explicit confirmation',async({page})=>{
+ let calls=0;
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'0.5.0-dev.10',instance:'old',supervised:true,updating:false}}));
+ await page.route('**/api/update/check',r=>{calls++;return r.fulfill({json:{version:'0.5.0-dev.10',instance:'old',supervised:true,branch:'dev/first-light-0.0.2',head:'a'.repeat(40),target:'b'.repeat(40),behind:2,available:true,blocked:null}})});
+ let applied=0;await page.route('**/api/update/apply',r=>{applied++;return r.fulfill({status:409,json:{error:'fixture only'}})});
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ await expect(page.getByText('✧ Starlight Updater',{exact:true})).toBeVisible();
+ const apply=page.getByRole('button',{name:'Обновить и перезапустить',exact:true});await expect(apply).toBeDisabled();
+ await page.getByRole('button',{name:'Проверить обновления',exact:true}).click();
+ await expect(apply).toBeEnabled();await expect(page.getByText(/Доступно обновление · 2/)).toBeVisible();expect(calls).toBe(1);
+ page.once('dialog',d=>d.dismiss());await apply.click();expect(applied).toBe(0);
+ page.once('dialog',d=>d.accept());await apply.click();await expect(page.getByText('fixture only')).toBeVisible();expect(applied).toBe(1);
+});
+
+test('settings utility cards stay miniature without affecting other sections',async({page})=>{
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'0.5.0-dev.10',instance:'old',supervised:true,updating:false}}));
+ await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'ready',files:534,bytes:1000,running:false}}));
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const updater=page.locator('#panel .updater-card'),ling=page.locator('#panel .linguistic-pack-card');
+ await expect(updater).toBeVisible();await expect(ling).toHaveCount(0);
+ expect((await updater.boundingBox()).height).toBeLessThan(130);
+ const buttons=await updater.locator('button').evaluateAll(bs=>bs.map(b=>({top:b.offsetTop,height:b.offsetHeight})));
+ expect(buttons[0].top).toBe(buttons[1].top);expect(buttons[0].height).toBeGreaterThanOrEqual(32);
+ expect(await updater.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBeTruthy();
+});
+
+test('settings service cards follow all workspace sections when dictionary setup is needed',async({page})=>{
+ await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const content=page.locator('#panel-content'),updater=content.locator('.updater-card'),ling=content.locator('.linguistic-pack-card');
+ await expect(updater).toBeAttached();await expect(ling).toBeAttached();
+ expect(await content.evaluate(e=>{const backup=e.querySelector('[data-section-key="backup"]');const u=e.querySelector('.updater-card'),l=e.querySelector('.linguistic-pack-card');return !!backup&&!!(backup.compareDocumentPosition(u)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(u.compareDocumentPosition(l)&Node.DOCUMENT_POSITION_FOLLOWING)&&e.lastElementChild===l})).toBeTruthy();
+});
+
+test('winter home prologue has eight poem lines without fabricated chat metadata',async({page})=>{await page.addInitScript(()=>localStorage.setItem('starlight-gentle-wonders-v1',JSON.stringify({letters:false})));await page.goto('/');const demo=page.locator('.demo-message');await expect(demo.locator('.demo-author')).toHaveText('Ви');await expect(demo.locator('.demo-header-time')).toHaveText('Поздний вечер');await expect(demo.locator('.demo-header-weather')).toContainText('снегопад');await expect(demo.locator('.demo-header-atmosphere')).toContainText('Старая бумага');await expect(demo.locator('.demo-poem > span')).toHaveCount(8);await expect(demo.locator('.manuscript-stat,.manuscript-recap,.demo-header-temperature')).toHaveCount(0)});
+
+test('browser session pin blocks stale API writes and reads but permits restart probes',async({page})=>{
+ await page.goto('/');const instance=await page.locator('meta[name="starlight-instance"]').getAttribute('content');expect(instance).toMatch(/^[a-f0-9-]{36}$/);
+ const current=await page.evaluate(async()=>{const r=await fetch('/api/stories/page?limit=1');return r.status});expect(current).toBe(200);
+ const headers={'X-Starlight-Import':'1','X-Starlight-Instance':'stale','Content-Type':'application/json',Origin:new URL(page.url()).origin};
+ const stale=await page.request.post('/api/stories',{headers,data:{title:'Must not be written',assistant:true}});expect(stale.status()).toBe(409);expect((await stale.json()).code).toBe('STALE_LIBRARY_SESSION');
+ const read=await page.request.get('/api/stories',{headers});expect(read.status()).toBe(409);
+ const probe=await page.request.get('/api/migration/libraries',{headers});expect(probe.status()).toBe(200);
+ const missing=await page.request.post('/api/stories',{headers:{'Sec-Fetch-Dest':'empty','X-Starlight-Import':'1','Content-Type':'application/json',Origin:new URL(page.url()).origin},data:{title:'Old unpinned tab',assistant:true}});expect(missing.status()).toBe(409);
+});
+
+test('control atlas does not label functional panels as mockups',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const panel=page.locator('#panel-content');
+ for(const key of ['search','character','persona','gallery','lore','memory','summary','prompt','providers','observatory','appearance','migration','luminance','backup','atmosphere','arcana']){
+  const tile=panel.locator('[data-section-key="'+key+'"]');await expect(tile).toBeVisible();await expect(tile.locator('small')).toHaveCount(0);
+ }
+ await expect(panel.locator('[data-section-key="orbits"]')).toHaveCount(0);
+
+ await expect(panel.locator('[data-section-key="regex"] small')).toHaveCount(0);
+ const persona=panel.locator('[data-section-key="persona"] .atlas-section-label');await expect(persona).toHaveCSS('flex-direction','row');await expect(persona).toHaveText('Персоны');
+ await expect(panel.locator('.backup-manager')).toHaveCount(0);await panel.locator('[data-section-key="backup"]').click();await expect(panel.locator('.backup-manager')).toBeVisible();await page.locator('#panel-close').click();
+ await panel.locator('[data-section-key="search"]').click();await expect(page.locator('#panel-kicker')).toHaveText('STARLIGHT CONSTELLATIONS');
+});
+
+ test('Atmosphere settings persist, chime starts opt-in',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="atmosphere"]').click();await expect(page.getByLabel('Звук завершения генерации')).not.toBeChecked();await page.getByLabel('Погодные эффекты в заголовках').uncheck();await expect(page.locator('body')).toHaveAttribute('data-weather-effects','off');await page.getByLabel('Звук завершения генерации').check();await page.getByLabel('Громкость звона').fill('37');await page.reload();await expect(page.locator('body')).toHaveAttribute('data-weather-effects','off');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="atmosphere"]').click();await expect(page.getByLabel('Звук завершения генерации')).toBeChecked();await expect(page.getByLabel('Громкость звона')).toHaveValue('37');
+ });
+ test('native Arcana spreads and independent Corvus HUD controls',async({page})=>{await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="arcana"]').click();await expect(page.locator('.native-arcana .st-tarot-card-slot')).toHaveCount(1);await page.getByRole('button',{name:'🔮 Триплет (3)',exact:true}).click();await expect(page.locator('.native-arcana .st-tarot-card-slot')).toHaveCount(3);await page.getByRole('button',{name:'Перевернуть карту'}).first().click();await expect(page.locator('.native-arcana .st-tarot-card-slot.flipped')).toHaveCount(1);await expect(page.getByLabel('Показывать HUD Mens Sana')).toBeChecked();await page.getByLabel('Показывать HUD Mens Sana').uncheck();await page.getByLabel('Corvus включён').check();await expect(page.getByLabel('Corvus включён')).toBeChecked();await expect(page.getByLabel('Показывать HUD Mens Sana')).not.toBeChecked()});
+
+test('presets occupy the old library slot; legacy archive is lazy and has no standalone navigation',async({page})=>{
+ await page.setViewportSize({width:390,height:740});await page.goto('/');
+ const shortcut=page.locator('.masthead > #preset-shortcut');
+ await expect(shortcut).toBeVisible();await expect(shortcut).toHaveAttribute('data-panel','prompt');
+ await expect(page.locator('.masthead > #preset-shortcut + .brand')).toHaveCount(1);
+ await expect(page.locator('.header-actions > [data-panel="prompt"],.horizon-nav > [data-panel="prompt"],[data-panel="library"],[data-home="library"],[data-shortcut="library"]')).toHaveCount(0);
+ await shortcut.click();await expect(page.locator('#panel-title')).toHaveText('Prompt Engine');await expect(page.locator('.spectrum-view')).toBeVisible();await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('[data-section-key="library"]')).toHaveCount(0);
+ await page.locator('[data-section-key="migration"]').click();
+ await expect(page.locator('.migration-legacy-archive')).toBeVisible();await expect(page.locator('.library-view')).toHaveCount(0);
+ await page.locator('.migration-legacy-archive > summary').click();await expect(page.locator('.migration-legacy-content .library-view')).toBeVisible();
+ await expect(page.getByRole('button',{name:/Заполнить тестовыми историями/})).toHaveCount(0);
+ await page.locator('.migration-legacy-archive > summary').click();await expect(page.locator('.library-view')).toHaveCount(0);
+});
+
+test('Celestial Polish: compact settings at 320px with keyboard focus and no sideways overflow',async({page})=>{
+ await page.setViewportSize({width:320,height:680});await page.goto('/');
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ const grid=page.locator('#panel .panel-grid');await expect(grid).toBeVisible();
+ expect(await grid.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+ const first=grid.locator('button').first();await first.focus();
+ await page.keyboard.press('Tab');expect(await page.evaluate(()=>document.activeElement?.closest('#panel')!==null)).toBe(true);
+ await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
+ expect(await page.locator('#panel-content').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+});
+
+test('Scene Finder initial state and panel switches remain quiet and accessible',async({page})=>{
+ await page.setViewportSize({width:360,height:720});await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/');
+ await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="search"]').click();
+ await expect(page.locator('#panel-title')).toHaveText('Scene Finder');await expect(page.locator('#panel-title')).toBeFocused();
+ await expect(page.locator('.scene-finder .panel-empty')).toContainText('Введи фразу');await expect(page.locator('.scene-finder .library-status')).toHaveText('');
+ expect(await page.locator('#panel-content').evaluate(e=>e.getAnimations().length)).toBe(0);
+ await page.locator('#panel-close').click();await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
+});
+
+test('home recent stories reports catalog failure and allows retry without a fake story',async({page})=>{
+ let fail=true;await page.route('**/api/stories/page?limit=3',r=>r.fulfill(fail?{status:503,contentType:'application/json',body:'{}'}:{json:{stories:[]}}));await page.goto('/');
+ const recent=page.locator('.home-recent');await expect(recent.getByText('Не удалось загрузить недавние истории.')).toBeVisible();await expect(recent.locator('.home-story-title')).toHaveCount(0);
+ fail=false;await recent.getByRole('button',{name:'Повторить',exact:true}).click();await expect(recent.getByText('Не удалось загрузить недавние истории.')).toBeHidden();await expect(recent.getByRole('button',{name:'Повторить',exact:true})).toHaveCount(0);
+});
+test('story-specific Arcana controls are disabled without an open RP story',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="arcana"]').click();
+ await expect(page.getByRole('button',{name:'Сбросить колоду этого чата'})).toBeDisabled();await expect(page.getByLabel('Рассудок',{exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Предпросмотр эффектов'})).toBeEnabled();
+});
+
+test('dictionary status failure offers retry in settings',async({page})=>{
+ let fail=true;await page.route('**/api/linguistic-pack',r=>r.fulfill(fail?{status:503,contentType:'application/json',body:'{}'}:{json:{state:'ready',files:3,bytes:100,running:false}}));await page.goto('/');await page.getByRole('button',{name:'Меню',exact:true}).click();
+ const pack=page.locator('#panel .linguistic-pack-card');await expect(pack.getByRole('button',{name:'Повторить проверку'})).toBeVisible();fail=false;await pack.getByRole('button',{name:'Повторить проверку'}).click();await expect(pack).toHaveCount(0);
+});
+
+test('closing settings releases mounted panel DOM',async({page})=>{await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1);await page.locator('#panel-close').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(0);await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1)});
+
+test('Velvet reduced motion and asynchronous scroll restoration',async({page})=>{
+ await page.goto('/');await page.emulateMedia({reducedMotion:'reduce'});await page.locator('.header-actions [data-panel="settings"]').click();
+ const result=await page.evaluate(async()=>{const {settleContent,panelPaint,restorePanelPosition}=await import('/loading.js');const host=document.createElement('div');const panel=document.getElementById('panel-content');panel.replaceChildren(host);host.style.height='100px';panel.dataset.velvetScroll='180';restorePanelPosition(panel);const pending=panel.dataset.velvetScroll==='180';const finish=panelPaint(host);host.style.height='2000px';finish();settleContent(host);return {pending,top:panel.scrollTop,restored:!Object.hasOwn(panel.dataset,'velvetScroll'),animations:host.getAnimations().length}});
+ expect(result.pending).toBe(true);expect(result.top).toBe(180);expect(result.restored).toBe(true);expect(result.animations).toBe(0);
+});
+
+test('header prioritizes prompts and models; Observatory and Appearance remain in Astral Orbit',async({page})=>{
+ await page.setViewportSize({width:360,height:720});await page.goto('/');const header=page.locator('.header-actions');
+ await expect(header.locator(':scope > button[data-panel="appearance"],:scope > button[data-panel="observatory"]')).toHaveCount(0);
+ await page.locator('#preset-shortcut').click();await expect(page.locator('#panel-title')).toHaveText('Prompt Engine');await page.locator('#panel-close').click();
+ await header.locator(':scope > button[data-panel="providers"]').click();await expect(page.locator('#panel-title')).toHaveText('Connection Profiles');await page.locator('#panel-close').click();
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();await expect(page.locator('#panel-title')).toHaveText('Observatory');await page.locator('#panel-close').click();
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="appearance"]').click();await expect(page.locator('#panel-title')).toHaveText('Appearance Studio');
+});
+
+for(const width of [320,360,390,430,1280])test('masthead glyphs stay within their own buttons '+width,async({page})=>{
+ await page.setViewportSize({width,height:720});await page.goto('/');
+ const check=()=>page.locator('.masthead .header-actions > button:visible').evaluateAll(nodes=>nodes.every(b=>{const icon=b.querySelector('svg');if(!icon)return true;const a=b.getBoundingClientRect(),r=icon.getBoundingClientRect();return r.width>0&&r.height>0&&r.width<=19.5&&r.height<=19.5&&r.left>=a.left-1&&r.right<=a.right+1&&r.top>=a.top-1&&r.bottom<=a.bottom+1&&Math.abs((r.left+r.right-a.left-a.right)/2)<=1&&Math.abs((r.top+r.bottom-a.top-a.bottom)/2)<=1}));
+ expect(await check()).toBe(true);await page.evaluate(()=>{for(const id of ['cancel','character-chats','character-defs'])document.getElementById(id).hidden=false});expect(await check()).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+
+test('panel astrolabe mirrors close button for direct and nested navigation',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ const panel=page.locator('#panel'),orbit=page.locator('#panel-orbit-close');
+ await page.locator('#preset-shortcut').click();await expect(page.locator('#panel-title')).toHaveText('Prompt Engine');
+ await orbit.click();await expect(panel).toBeHidden();
+ await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
+ await panel.locator('[data-section-key="search"]').click();await expect(page.locator('#panel-title')).toHaveText('Scene Finder');
+ await orbit.click();await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
+ await orbit.focus();await page.keyboard.press('Enter');await expect(panel).toBeHidden();
+});
+
+test('checkpoint controls are hidden until explicitly expanded and updater remains available',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const checkpoint=page.locator('#panel details.settings-checkpoint'),save=checkpoint.getByRole('button',{name:'✧ Сохранить сейчас',exact:true});
+ await expect(checkpoint.locator('summary')).toBeVisible();await expect(save).toBeHidden();
+ await expect(page.getByRole('button',{name:'Проверить обновления',exact:true})).toBeVisible();
+ await checkpoint.locator('summary').click();await expect(save).toBeVisible();
+ await checkpoint.locator('summary').click();await expect(save).toBeHidden();
+ await page.locator('#panel-close').click();await page.locator('.header-actions [data-panel="settings"]').click();
+ await expect(save).toBeHidden();
+});
+test('cinematic weather module is served and reader entrypoint starts',async({page})=>{
+ const response=await page.request.get('/cinematic-weather.js');
+ expect(response.ok()).toBe(true);expect(response.headers()['content-type']).toContain('text/javascript');
+ await page.goto('/');
+ const result=await page.evaluate(async()=>{const m=await import('/cinematic-weather.js');return typeof m.createCinematicWeather});
+ expect(result).toBe('function');
+ await expect(page.locator('.demo-message')).toBeVisible();
+});
+
+
+test('settings omit Silver Constellations extension registry card',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ await expect(page.locator('#panel')).toBeVisible();
+ await expect(page.getByText('✧ Silver Constellations',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('Quick Replies · Automation · 1',{exact:true})).toHaveCount(0);
+});
+
+
+test('Smooth Streaming preference has a compact toggle without the explanatory paragraph',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const row=page.locator('.smooth-streaming-preference');await expect(row.getByRole('checkbox')).toBeVisible();
+ await expect(row.locator('.recent-limit-hint')).toBeHidden();
+ await expect(page.getByText('Плавное отображение крупных порций текста · не задерживает завершение ответа',{exact:true})).toHaveCount(0);
+ await expect(page.locator('.quick-reply-preference')).toHaveCount(0);
+});
+
+test('Celestial Simplicity exposes five daily memory switches and keeps advanced controls reachable',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Celestial UI regression');
+ await page.locator('#narrative-text').fill('The stars are quiet.');
+ await page.locator('#narrative-confirm').click();
+ await expect(page.locator('.message .body')).toHaveText('The stars are quiet.');
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const memory=page.locator('#panel-content .memory-view');
+ const switches=memory.locator('.celestial-memory-switches');
+ await expect(switches).toBeVisible();
+ await expect(switches.getByRole('checkbox')).toHaveCount(5);
+ for(const name of ['Память включена','Автоматическая хроника','Умный контекст','✧ Astral Awakening','Включать пресет при запросе'])await expect(switches.getByRole('checkbox',{name,exact:true})).toBeVisible();
+ const drawer=memory.locator('details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();
+ await expect(drawer).toBeVisible();
+ await expect(drawer).not.toHaveAttribute('open','');
+ const budget=memory.getByLabel('Memory budget · базовый (estimated)',{exact:true});
+ await expect(budget).toBeHidden();
+ const psyche=memory.getByRole('checkbox',{name:'✧ Psyche · психологическая память',exact:true});
+ await expect(psyche).toBeHidden();
+ await drawer.locator(':scope > summary').click();
+ await drawer.getByText('✧ Psyche · психологическая память',{exact:true}).first().click();
+ await expect(psyche).toBeVisible();await expect(psyche).toBeChecked();
+ await drawer.getByText('✧ Memory Foundation',{exact:true}).click();
+ await expect(budget).toBeVisible();
+ await expect(memory.getByRole('button',{name:'Применить профиль 100k / 20k памяти',exact:true})).toBeVisible();
+ await drawer.locator(':scope > summary').click();
+ await expect(budget).toBeHidden();
+ await expect(switches.getByRole('checkbox')).toHaveCount(5);
+});
+test('Gentle Fortune keeps the same unopened envelope through reload and archives it on opening',async({page})=>{
+ await page.addInitScript(()=>{
+  if(!sessionStorage.getItem('fortune-fixture')){
+   localStorage.setItem('starlight-v-fortune-v1',JSON.stringify({misses:0,pending:1}));
+   localStorage.setItem('starlight-v-letters-v1','[]');
+   localStorage.setItem('starlight-gentle-wonders-v1',JSON.stringify({letters:true}));
+   sessionStorage.setItem('fortune-fixture','1');
+  }
+ });
+ await page.goto('/');
+ const envelope=page.getByRole('button',{name:'Открыть письмо от Ви'});
+ await expect(envelope).toBeVisible();
+ const id=await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-v-fortune-v1')).pending);
+ expect(id).toBeGreaterThan(0);
+ await page.reload();
+ await expect(envelope).toBeVisible();
+ expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-v-fortune-v1')).pending)).toBe(id);
+ await envelope.click();
+ await expect(page.locator('.wonder-paper')).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-v-letters-v1')))).toContain(id);
+ expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-v-fortune-v1')).pending)).toBeNull();
+});
+
+
+test('Console Trace belongs to Observatory rather than connection profiles',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="providers"]').click();
+ await expect(page.locator('.connection-diagnostics')).toHaveCount(0);await expect(page.getByRole('checkbox',{name:/Console Trace/})).toHaveCount(0);
+ await page.locator('#panel-close').click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
+ await expect(page.getByLabel('Enable Console Trace',{exact:true})).toBeVisible();await expect(page.getByLabel('Enable Console Trace',{exact:true})).not.toBeChecked();
+});
+
+
+test('Observatory keeps technical exports and older requests collapsed',async({page})=>{
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
+ const obs=page.locator('.obs-view');await expect(obs.locator('.obs-history')).toBeVisible();await expect(obs.locator('.obs-history')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-advanced')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-exports')).not.toHaveAttribute('open','');
+ await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeHidden();
+ await expect(obs.getByText('Сверить с SillyTavern',{exact:true})).toHaveCount(0);await expect(obs.getByText('Проверки кеша · API',{exact:true})).toHaveCount(0);
+ await obs.locator('.obs-exports > summary').click();await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeVisible();
+});
+
+
+test('Observatory always shows payload above context and reveals actual capture directly below its button',async({page})=>{
+ await page.goto('/');
+ let available=false;const payload='{"messages":[{"role":"user","content":"Fixture"}]}';
+ await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:0,rows:[],totals:{},payloadAvailable:available}}));
+ await page.route('**/api/observatory/payload?story=*',route=>route.fulfill({json:{body:payload}}));
+ await page.evaluate(async()=>{const {mountObservatory}=await import('/observatory.js');const host=document.createElement('dialog');host.id='payload-inline-test';document.body.append(host);host.showModal();await mountObservatory(host,{id:'a'.repeat(32),revision:1});});
+ const host=page.locator('#payload-inline-test'),group=host.locator('.obs-payload-inline');
+ const show=group.getByRole('button',{name:'Показать последний payload',exact:true});
+ await expect(show).toBeVisible();await expect(group.getByRole('status')).toContainText('ещё нет сохранённого');
+ await expect(group.locator('.obs-payload-result')).toBeHidden();
+ available=true;await host.getByRole('button',{name:'↻ Обновить',exact:true}).click();
+ await expect(group.getByRole('status')).toBeHidden();
+ await show.click();await expect(group.getByLabel('Фактическое тело запроса')).toHaveValue(payload);
+ await expect(group.getByRole('button',{name:'Скачать payload JSON',exact:true})).toBeVisible();
+ await expect(group.locator('button:first-child + .obs-payload-result')).toBeVisible();
+ await group.getByRole('button',{name:'Скрыть последний payload',exact:true}).click();await expect(group.locator('.obs-payload-result')).toBeHidden();
+});
+
+
+test('Chronicle locks settings while a local operation waits for autosave and retains the saved budget',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Chronicle autosave acceptance');
+ await page.locator('#narrative-text').fill('The observatory is quiet.');
+ await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('The observatory is quiet.');
+ const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="memory"]').click();const drawer=page.locator('.chronicle-native details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();await drawer.locator(':scope > summary').click();await drawer.getByText('✧ Memory Foundation',{exact:true}).click()};
+ await open();const budget=page.getByLabel('Memory budget · базовый (estimated)',{exact:true});await expect(budget).toBeVisible();const prior=await budget.inputValue(),next=prior==='20000'?'21000':'20000';
+ let release;const gate=new Promise(resolve=>{release=resolve});let held=false;
+ await page.route('**/api/chronicle/settings',async route=>{if(route.request().method()==='POST'&&!held){held=true;await gate}await route.continue()});
+ const read=()=>page.evaluate(async()=>{const r=await fetch('/api/chronicle/settings',{headers:{'X-Starlight-Import':'1'}});return (await r.json()).settings?.budget});
+ try{
+  await budget.fill(next);await page.getByRole('button',{name:'Проверить бюджет и источники',exact:true}).click();
+  await expect.poll(()=>held).toBe(true);await expect(budget).toBeDisabled();
+ }finally{release()}
+ await expect.poll(read).toBe(Number(next));await expect(budget).toBeEnabled();
+ await page.locator('#panel-close').click();await expect(page.locator('#panel')).toBeHidden();await open();await expect(budget).toHaveValue(next);
+ await budget.fill(prior);await expect.poll(read).toBe(Number(prior));await page.locator('#panel-close').click();
+});
+
+test('Starbridge exposes full move, preserves browser connection settings, and displays local QR',async({page})=>{
+ const profile='11111111-1111-4111-8111-111111111111';
+ await page.addInitScript(id=>localStorage.setItem('starlight-connections-v1',JSON.stringify({selected:id,profiles:[{id,endpoint:'https://fixture.example/v1',model:'fixture'}]})),profile);
+ let payload;await page.route('**/api/starbridge/prepare',async route=>{
+  payload=route.request().postDataJSON();await route.fulfill({json:{files:3,bytes:1234,ticket:'fixture-ticket',key:'fixture-key',codes:[{ip:'192.168.1.2',code:'SB1.fixture-code'}]}});
+ });
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('[data-section-key="starbridge"]').click();await expect(page.locator('.starbridge')).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Переехать по Wi-Fi'}).click();
+ await expect(page.locator('.starbridge-qr')).toBeVisible();
+ await expect(page.locator('.starbridge-qr')).toHaveAttribute('src',/^data:image\/gif;base64,/);
+ await expect(page.getByRole('link',{name:'Скачать .starlight'})).toBeVisible();
+ expect(payload.consent).toBe(true);expect(payload.network).toBe(true);
+ const settings=JSON.parse(payload.browser.local.find(([k])=>k==='starlight-connections-v1')[1]);expect(settings.selected).toBe(profile);
+});
+
+
+test('successful updater does not reveal the old menu while the new document is loading',async({page})=>{
+ let applied=false,realInstance='',releaseReload,notifyReload,closed=0;
+ const hold=new Promise(resolve=>{releaseReload=resolve}),reloadStarted=new Promise(resolve=>{notifyReload=resolve});
+ await page.exposeFunction('recordOldUpdaterCoverClose',()=>{closed++});
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'fixture',instance:applied?realInstance:'old-fixture',supervised:true,updating:false}}));
+ await page.route('**/api/update/check',r=>r.fulfill({json:{version:'fixture',branch:'fixture',head:'a'.repeat(40),target:'b'.repeat(40),behind:1,available:true,supervised:true}}));
+ await page.route('**/api/update/apply',r=>{applied=true;return r.fulfill({json:{instance:'old-fixture',restarting:true}})});
+ await page.goto('/');realInstance=await page.locator('meta[name="starlight-instance"]').getAttribute('content');
+ await page.route(page.url(),async r=>{if(applied&&r.request().isNavigationRequest()){notifyReload();await hold}await r.continue()});
+ await page.locator('.header-actions [data-panel="settings"]').click();await page.getByRole('button',{name:'Проверить обновления',exact:true}).click();
+ const apply=page.getByRole('button',{name:'Обновить и перезапустить',exact:true});await expect(apply).toBeEnabled();
+ await page.evaluate(()=>{const loader=document.getElementById('starlight-loading');new MutationObserver(records=>{if(records.some(r=>r.oldValue!==null)&&!loader.open)window.recordOldUpdaterCoverClose()}).observe(loader,{attributes:true,attributeFilter:['open'],attributeOldValue:true})});
+ page.once('dialog',d=>d.accept());await apply.click();
+ try{await reloadStarted;await page.waitForTimeout(200);expect(closed).toBe(0)}finally{releaseReload()}
+ await page.waitForLoadState('domcontentloaded');await expect(page.locator('#panel')).toBeHidden();await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('starlight-updater-handoff-v1'))).toBeNull();
+});
+
+
+test('updater preserves falling stars and adds a separate quiet silver sky with motion settings',async({page})=>{
+ let release;const held=new Promise(resolve=>{release=resolve});
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'fixture',instance:'old',supervised:true,updating:false}}));
+ await page.route('**/api/update/check',async r=>{await held;return r.fulfill({json:{version:'fixture',branch:'fixture',head:'a'.repeat(40),target:'b'.repeat(40),behind:1,available:true,supervised:true}})});
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const loader=page.locator('#starlight-loading'),star=loader.locator('.updater-star').first(),falling=loader.locator('.loading-star').first();
+ await page.getByRole('button',{name:'Проверить обновления',exact:true}).click();
+ try{
+  await expect(loader).toBeVisible();await expect(loader).toHaveAttribute('data-sky','updater');
+  await expect(star).toHaveCSS('animation-name','starlight-updater-twinkle');
+  await expect(star).toHaveCSS('transform','none');
+  await expect(falling).toHaveCSS('animation-name','silver-fall');
+  expect(await falling.evaluate(n=>getComputedStyle(n,'::before').display)).not.toBe('none');
+  expect(await loader.locator('.updater-star').count()).toBe(12);
+  expect(await loader.locator('.loading-star').count()).toBe(12);
+  await page.emulateMedia({reducedMotion:'reduce'});await expect(star).toHaveCSS('animation-name','none');await expect(falling).toHaveCSS('animation-name','none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const prior=await page.evaluate(()=>{const value=document.body.dataset.motion;document.body.dataset.motion='off';return value??null});
+  await expect(star).toHaveCSS('animation-name','none');await expect(falling).toHaveCSS('animation-name','none');
+  await page.evaluate(v=>{if(v===null)delete document.body.dataset.motion;else document.body.dataset.motion=v},prior);
+ }finally{release()}
+ await expect(loader).toBeHidden();await expect(loader).not.toHaveAttribute('data-sky','updater');
+ await page.evaluate(async()=>{const {beginLoading}=await import('/loading.js');window.testNormalLoader=beginLoading('Other operation')});
+ try{await expect(loader).toBeVisible();await expect(loader).not.toHaveAttribute('data-sky','updater');await expect(star).toBeHidden();await expect(falling).toHaveCSS('animation-name','silver-fall')}
+ finally{await page.evaluate(()=>window.testNormalLoader.end())}
+ await expect(loader).toBeHidden();
+});
+
+test('Lyric of the Stars presentation preference is independent and persists',async({page})=>{
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const checkbox=page.locator('.poetic-streaming-preference input');
+ await expect(checkbox).not.toBeChecked();await checkbox.check();await expect(checkbox).toBeChecked();
+ await page.reload();await page.locator('.header-actions [data-panel="settings"]').click();
+ await expect(checkbox).toBeChecked();await checkbox.uncheck();await expect(checkbox).not.toBeChecked();
+});

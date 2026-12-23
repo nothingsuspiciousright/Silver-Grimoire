@@ -1,0 +1,5 @@
+RuWordNet 2.0 (2021) — Natalia Loukachevitch and RuWordNet project contributors.
+Original project: https://www.ruwordnet.ru/ru/
+SQLite source: https://github.com/avidale/python-ruwordnet ; ruwordnet-2021.db (SHA-256 recorded in ../manifest.json).
+The official site, as indexed and as observed by the repository owner on 2026-12-03, identifies CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/ . Older noncommercial-use wording has also been observed; no separate license notice for the 2021 SQLite export has been verified. This pack is for the owner’s private noncommercial use only; do not make it public or grant external access without resolving this discrepancy. To the extent CC BY-SA 4.0 applies, the adapted RuWordNet data retains that license; see CC-BY-SA-4.0.html. No additional restriction is imposed on any recipient’s rights under the upstream license.
+Changes: normalized and indexed lemma/name forms, capped sense and synonym lists, bounded gloss/context, hypernym context, stable-sense-key matching to WordNet, 256 JSON shards. English WordNet material in Russian shards retains the Princeton notice. No affiliation or endorsement claimed.

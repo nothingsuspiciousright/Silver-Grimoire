@@ -8,7 +8,7 @@
 ## C01 — Storage & history (P0; 0.0.x–0.1.x)
 
 - [ ] Полное сохранение оригинального текста, metadata и неизвестных полей JSONL; стабильные chat/message/swipe/branch IDs и ревизии.
-- [ ] Импорт копий ST, включая индивидуальные и групповые истории, свайпы и их metadata, без записи в исходную библиотеку.
+- [ ] Импорт копий ST, включая индивидуальные истории, свайпы и их metadata, без записи в исходную библиотеку.
 - [ ] Экспорт и round-trip тесты; предупреждения о несовместимых полях, никаких молчаливых потерь.
 - [ ] Атомарное сохранение, резервные копии, журнал восстановления, проверка версий схем, обратимые миграции.
 - [ ] Работа с библиотекой сотен чатов, поиск, теги, коллекции, избранное и недавние истории; пагинация/индексы без загрузки всех текстов.
@@ -36,11 +36,11 @@
 - [ ] Редактор name/description/personality/scenario/first message, alternate greetings, example dialogue, character note, system/post-history instructions и соответствующих override-параметров.
 - [ ] Индивидуальный scenario и настройки для чата без изменения базовой карточки.
 - [ ] Персоны, persona lock, persona description, активный Facet, имя и avatar; стабильная идентичность исторических сообщений, без переписывания старого текста при смене персоны.
-- [ ] Групповые чаты: состав, порядок и режим выбора говорящего, mute/enable, принудительный выбор персонажа; сохранение авторства и ролей.
+- [ ] Сохранение авторства и ролей индивидуальной истории; одна активная карточка может описывать несколько NPC. Нативные групповые чаты ST, выбор очереди ботов, roster и mute исключены из scope по решению владельца.
 - [ ] Теги, категории, фильтры, коллекции, независимые portraits и Celestial Gallery.
 - [ ] Лорбуки глобальные/персонажные/чатовые, вложенные в карточки; импорт/экспорт и стабильные IDs записей.
 
-**Gate:** round-trip тестовые карточки V2/V3 и лорбуки, смена persona/facet, alternate greeting, чат с несколькими персонажами. Точные варианты форматов фиксировать по реальным fixtures.
+**Gate:** round-trip тестовые карточки V2/V3 и лорбуки, смена persona/facet, alternate greeting, индивидуальная история с несколькими NPC. Точные варианты форматов фиксировать по реальным fixtures.
 
 ## C04 — Lorebook activation engine (P0; 0.2.x)
 
@@ -92,7 +92,7 @@
 
 - [ ] Send, Stop, Regenerate, Continue, swipe previous/next/new, редактирование и удаление сообщений, включая исторические; понятная политика downstream invalidation памяти при изменениях.
 - [ ] Создание ветки с любого сообщения/свайпа, клонирование, переименование и удаление чатов; родительские ссылки и источник ветвления.
-- [ ] Branch map (Narrative Orbits): визуальное дерево с прямым переходом к сцене; не придумывать ancestry для импортированных данных, если оно неизвестно (P1).
+- [ ] Optional/deferred (owner 2026-12-07): Branch map (Narrative Orbits). Not a beta requirement. Preserve branch ancestry and direct navigation; do not invent unknown ancestry.
 - [ ] Impersonate, отправка от имени персонажа, explicit author selection; не путать отображаемое имя с API role (P1).
 - [ ] Скрытие сообщения из контекста отдельно от визуального скрытия; copy/clean copy, reply-to, закладки и черновики (P1).
 - [ ] Undo/Redo или восстановление удалённого/изменённого из журнала; подтверждение необратимых действий (P1).
@@ -188,3 +188,5 @@ Original является источником истины; производн�
 ## Mobile-first acceptance policy
 
 [Mobile-first development and test policy](MOBILE-FIRST.md) applies across C01–C11. Routine manual tests on PC are preferred by the owner; mobile interaction, responsive layout and actual Android/Termux performance remain primary product acceptance requirements. Desktop emulation is not a substitute for real-device verification.
+
+**Scope decision (2026-12-06):** native SillyTavern-style group chats are not required. Do not implement group roster, bot turn selection or mute controls. Preserve ordinary multi-NPC storytelling and branch grouping in Scene Finder. Detect unsupported group archives at import, report them, and leave originals untouched; no silent omission or conversion.

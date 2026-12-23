@@ -1,0 +1,337 @@
+/* Стили для сакуры */
+.original-weather-layer .petal {
+    width: 18px !important;
+    height: 18px !important;
+    position: absolute !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23ffc0cb'/%3E%3Cstop offset='100%25' stop-color='%23ff8da1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M15,0 C8,8 2,16 8,25 C11,29 15,30 15,26 C15,30 19,29 22,25 C28,16 22,8 15,0 Z'/%3E%3C/svg%3E") !important;
+    background-size: contain !important;
+    background-repeat: no-repeat !important;
+    background-color: transparent !important;
+    filter: drop-shadow(0 0 2px rgba(255, 182, 193, 0.4));
+}
+
+/* Стили для осенних листьев Момидзи */
+.original-weather-layer .leaf {
+    width: 28px !important;
+    height: 28px !important;
+    position: absolute !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='mg' cx='50%25' cy='55%25' r='55%25'%3E%3Cstop offset='0%25' stop-color='%23ff1e1e'/%3E%3Cstop offset='65%25' stop-color='%23cc0011'/%3E%3Cstop offset='100%25' stop-color='%237a0008'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath fill='url(%23mg)' d='M32,2 L36,15 L39,13 L36,24 L52,10 L47,22 L51,22 L41,31 L61,27 L49,36 L52,39 L39,40 L52,50 L39,46 L35,44 L33,46 C33,53 35,58 37,62 L34,62 C32,57 31,52 31,46 L29,44 L25,46 L12,50 L25,40 L12,39 L15,36 L3,27 L23,31 L13,22 L17,22 L12,10 L28,24 L25,13 L28,15 Z'/%3E%3Cpath stroke='%23520005' stroke-width='0.9' stroke-linecap='round' fill='none' opacity='0.65' d='M32,44 L32,10 M32,37 L49,14 M32,37 L15,14 M32,40 L56,29 M32,40 L8,29 M32,42 L48,48 M32,42 L16,48'/%3E%3C/svg%3E") !important;
+    background-size: contain !important;
+    background-repeat: no-repeat !important;
+    background-color: transparent !important;
+    filter: drop-shadow(0 0 4px rgba(220, 20, 30, 0.45));
+}
+
+@keyframes st-weather-fall {
+    0% {
+        transform: translateY(0) translateX(0) rotate(0deg);
+        opacity: 0;
+    }
+    10% {
+        opacity: 0.9;
+    }
+    50% {
+        transform: translateY(calc(var(--weather-travel) * .48)) translateX(25px) rotate(360deg);
+        opacity: 0.9;
+    }
+    90% {
+        opacity: 0.9;
+    }
+    100% {
+        transform: translateY(var(--weather-travel)) translateX(-25px) rotate(720deg);
+        opacity: 0;
+    }
+}
+
+/* Отдельный ледяной кристалл */
+.original-weather-layer .st-frost-glint {
+    position: absolute;
+    display: block;
+    width: var(--glint-size);
+    height: var(--glint-size);
+    border-radius: 50%;
+    background: #faffff;
+
+    box-shadow:
+        0 0 4px 1px rgba(255,255,255,0.95),
+        0 0 9px 3px rgba(185,225,255,0.55),
+        0 0 18px 5px rgba(170,215,255,0.18);
+
+    opacity: 0;
+
+    animation:
+        st-frost-crystal-twinkle
+        var(--glint-duration)
+        ease-in-out
+        var(--glint-delay)
+        infinite;
+}
+
+/* Горизонтальный луч */
+.original-weather-layer .st-frost-glint::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 14px;
+    height: 1px;
+
+    transform: translate(-50%, -50%);
+
+    background: linear-gradient(
+        to right,
+        transparent,
+        rgba(235,250,255,0.95),
+        transparent
+    );
+}
+
+/* Вертикальный луч */
+.original-weather-layer .st-frost-glint::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+
+    transform: translate(-50%, -50%);
+
+    background: linear-gradient(
+        to bottom,
+        transparent,
+        rgba(235,250,255,0.95),
+        transparent
+    );
+}
+
+/* Асинхронные вспышки */
+@keyframes st-frost-crystal-twinkle {
+    0%, 15%, 65%, 100% {
+        opacity: 0;
+        transform: scale(0.45);
+    }
+
+    22% {
+        opacity: 0.35;
+        transform: scale(0.7);
+    }
+
+    30% {
+        opacity: 1;
+        transform: scale(var(--glint-scale));
+    }
+
+    37% {
+        opacity: 0.8;
+        transform: scale(1.1);
+    }
+
+    48% {
+        opacity: 0;
+        transform: scale(0.55);
+    }
+}
+
+/* Падающая частица */
+.original-weather-layer .st-starfall-particle {
+    position: absolute;
+    display: block;
+
+    left: var(--star-x);
+    top: -12px;
+
+    width: var(--star-size);
+    height: var(--star-size);
+
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform;
+
+    animation:
+        st-starfall-descend
+        var(--star-duration)
+        linear
+        var(--star-delay)
+        infinite;
+}
+
+/* Светящаяся серебряная звёздочка */
+.original-weather-layer .st-starfall-particle::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+
+    background: radial-gradient(
+        circle,
+        #ffffff 0%,
+        #e4f2ff 33%,
+        rgba(185,216,247,0) 76%
+    );
+
+    box-shadow:
+        0 0 6px 1px rgba(234,244,255,0.55);
+
+    animation:
+        st-starfall-twinkle
+        var(--star-twinkle)
+        ease-in-out
+        infinite alternate;
+}
+
+/* Тонкий серебряный шлейф */
+.original-weather-layer .st-starfall-particle::after {
+    content: '';
+    position: absolute;
+
+    left: 50%;
+    bottom: 55%;
+
+    width: 1px;
+    height: var(--star-trail);
+
+    transform-origin: bottom center;
+    transform: translateX(-50%) rotate(-14deg);
+
+    background: linear-gradient(
+        to top,
+        rgba(230,244,255,0.72),
+        rgba(199,226,255,0.22) 55%,
+        transparent
+    );
+
+    filter: drop-shadow(
+        0 0 2px rgba(220,239,255,0.28)
+    );
+}
+
+/* Плавное падение и исчезновение */
+@keyframes st-starfall-descend {
+    0% {
+        transform: translate3d(0, 0, 0);
+        opacity: 0;
+    }
+
+    9% {
+        opacity: var(--star-alpha);
+    }
+
+    82% {
+        opacity: var(--star-alpha);
+    }
+
+    100% {
+        transform: translate3d(
+            var(--star-drift), var(--weather-travel), 0
+        );
+        opacity: 0;
+    }
+}
+
+/* Нежное мерцание */
+@keyframes st-starfall-twinkle {
+    from {
+        opacity: 0.52;
+        transform: scale(0.72);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1.32);
+    }
+}
+
+
+.original-weather-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1;contain:layout paint style;border-radius:inherit}.original-weather-layer canvas{display:block;width:100%;height:100%}.original-weather-layer :is(.petal,.leaf){top:-18px;animation:st-weather-fall linear infinite}.original-weather-layer .snowflake{position:absolute;top:-10px;width:var(--snow-size);height:var(--snow-size);background:white;border-radius:50%;animation:original-header-snow linear infinite}@keyframes original-header-snow{to{transform:translate3d(var(--snow-drift),var(--weather-travel),0)}}.original-weather-layer .rain__drop{position:absolute;top:-15px;width:2px;height:15px;background:#A1C6CC;animation:original-header-rain linear infinite}@keyframes original-header-rain{from{opacity:var(--rain-alpha)}to{transform:translateY(var(--weather-travel));opacity:0}}.scene-header:has(>.original-weather-layer)::before{display:none!important}.scene-header:not(.header-glitch):has(>.original-weather-layer)::after{display:none!important}body[data-weather-effects="off"] .original-weather-layer,body[data-motion="off"] .original-weather-layer,body[data-reading="book"] .original-weather-layer{display:none!important}@media(prefers-reduced-motion:reduce){.original-weather-layer{display:none!important}}
+
+/* Celestial Atmospherium: local, bounded, noninteractive visual layers. */
+.original-weather-layer .atmosphere-sublayer{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.original-weather-layer .atmosphere-particle{position:absolute;left:var(--ax);top:var(--ay);width:var(--as);height:var(--as);border-radius:50%;background:#f4e5c8;opacity:0;animation:atmo-drift var(--ad) var(--al) ease-in-out infinite}
+@keyframes atmo-drift{0%,100%{opacity:0;transform:translate3d(0,8px,0)}30%,65%{opacity:var(--ao)}90%{transform:translate3d(var(--ar),-24px,0)}}
+@keyframes atmo-fall{0%{opacity:0;transform:translate3d(0,-15px,0) rotate(0deg)}15%,75%{opacity:var(--ao)}100%{opacity:0;transform:translate3d(var(--ar),var(--weather-travel),0) rotate(210deg)}}
+@keyframes atmo-glow{0%,100%{opacity:.32;transform:translate3d(-5%,0,0) scale(.98)}50%{opacity:.8;transform:translate3d(5%,0,0) scale(1.05)}}
+@keyframes atmo-twinkle{0%,100%{opacity:.08;transform:scale(.65)}50%{opacity:var(--ao);transform:scale(1.2)}}
+@keyframes atmo-rain{0%{opacity:0;transform:translate3d(0,-25px,0)}12%,75%{opacity:var(--ao)}100%{opacity:0;transform:translate3d(-26px,var(--weather-travel),0)}}
+@keyframes atmo-window{0%{opacity:0;transform:translateY(-10px)}18%,65%{opacity:var(--ao)}100%{opacity:0;transform:translateY(var(--weather-travel))}}
+@keyframes atmo-wind{0%{opacity:0;transform:translate3d(-110%,0,0)}25%,65%{opacity:var(--ao)}100%{opacity:0;transform:translate3d(120%,12px,0)}}
+@keyframes atmo-storm{0%,74%,100%{opacity:0}79%{opacity:.22}87%{opacity:.06}93%{opacity:0}}
+@keyframes atmo-water{0%,100%{opacity:.22;transform:translate3d(-5%,0,0) scale(1)}50%{opacity:.48;transform:translate3d(5%,3%,0) scale(1.08)}}
+.atmosphere-sublayer[data-effect="moonveil"]{background:linear-gradient(125deg,transparent 10%,#afc7f420 24%,transparent 38%,#d9e5ff13 49%,transparent 68%);animation:atmo-glow 16s ease-in-out infinite}
+.atmosphere-sublayer[data-effect="moonveil"] .atmosphere-particle{background:#e2edff;box-shadow:0 0 6px #c3d7ff}
+.atmosphere-sublayer[data-effect="aurora"] .atmosphere-particle{left:-12%;top:calc(8% + var(--ai)*17%);width:124%;height:46%;border-radius:45%;background:linear-gradient(95deg,transparent,#75e4c13b,#a099ec50,#6cded236,transparent);filter:blur(11px);animation:atmo-glow var(--ad) var(--al) ease-in-out infinite}
+.atmosphere-sublayer:is([data-effect="tempest"],[data-effect="rain"]) .atmosphere-particle{top:-20px;width:1px;height:24px;border-radius:2px;background:linear-gradient(transparent,#d3e0f0b0,transparent);animation:atmo-rain var(--ad) var(--al) linear infinite}
+.atmosphere-sublayer[data-effect="tempest"]::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 85% 0%,#c8d1ff80,transparent 68%);animation:atmo-storm 15s ease-in-out infinite;opacity:0}
+.atmosphere-sublayer[data-effect="rainveil"] .atmosphere-particle{top:-6px;width:calc(var(--as)*1.5);height:calc(var(--as)*2.4);border-radius:45% 45% 60% 60%;background:linear-gradient(120deg,#c7dfff22,#d2eaff66 45%,#768ba744 75%);box-shadow:0 1px 2px #cfe5ff60,0 -15px 1px -1px #d7e8ff20;animation:atmo-window var(--ad) var(--al) linear infinite}
+.atmosphere-sublayer[data-effect="sylph"] .atmosphere-particle{width:8px;height:8px;background:radial-gradient(circle,#f7ecd7 0 8%,transparent 14%),repeating-conic-gradient(#f4f0dd66 0 4deg,transparent 5deg 34deg)}
+.atmosphere-sublayer[data-effect="abyss"]::before{content:"";position:absolute;inset:-10%;background:repeating-radial-gradient(ellipse at 35% -5%,transparent 0 18px,#74c6e52a 21px,transparent 27px 52px);animation:atmo-water 13s ease-in-out infinite}
+.atmosphere-sublayer[data-effect="abyss"] .atmosphere-particle{background:transparent;border:1px solid #b5e6f080;box-shadow:inset 0 0 2px #a7e5ff}
+.atmosphere-sublayer[data-effect="dust"] .atmosphere-particle{background:#e9c590;box-shadow:0 0 4px #e5bd70}
+.atmosphere-sublayer[data-effect="vesper"] .atmosphere-particle{left:calc(var(--ai)*40% - 12%);top:45%;width:55%;height:85%;background:radial-gradient(ellipse,#ffb66d40,#cb7c3020 40%,transparent 70%);animation:atmo-glow calc(3s + var(--ai)*1.7s) var(--al) ease-in-out infinite}
+.atmosphere-sublayer[data-effect="arcana"] .atmosphere-particle{background:#b5b9ff;box-shadow:0 0 5px #c3b4ff,0 0 11px #8bc8ef;animation:atmo-twinkle var(--ad) var(--al) ease-in-out infinite}
+.atmosphere-sublayer[data-effect="arcana"] .atmosphere-particle:nth-child(3n)::after{content:"";position:absolute;left:50%;top:50%;width:24px;height:1px;background:linear-gradient(90deg,#b5c9ff70,transparent);transform:rotate(-25deg);transform-origin:left}
+.atmosphere-sublayer[data-effect="ashen"] .atmosphere-particle{top:-6px;background:#b9b3ae;border-radius:2px;animation:atmo-fall var(--ad) var(--al) linear infinite}
+.atmosphere-sublayer[data-effect="ashen"] .atmosphere-particle:nth-child(5n){background:#d58c7750}
+.atmosphere-sublayer[data-effect="rosarium"] .atmosphere-particle{top:-12px;width:9px;height:12px;border-radius:75% 25% 65% 35%;background:linear-gradient(125deg,#d59aa8,#8c344c);animation:atmo-fall var(--ad) var(--al) linear infinite}
+.atmosphere-sublayer[data-effect="sirocco"] .atmosphere-particle{left:-35%;width:70%;height:1px;border-radius:0;background:linear-gradient(90deg,transparent,#d6b07a55,transparent);animation:atmo-wind var(--ad) var(--al) linear infinite}
+.atmosphere-sublayer[data-effect="stars"] .atmosphere-particle{background:#f2f1ff;box-shadow:0 0 6px #d7e4ff;animation:atmo-twinkle var(--ad) var(--al) ease-in-out infinite}
+body[data-theme="light"] .atmosphere-sublayer{opacity:.65}
+
+/* Celestial Stillframes: one composed, non-animated canvas per visible scene. */
+.scene-header[data-weather-still="true"]{position:relative;overflow:hidden;isolation:isolate}
+.scene-header>.weather-stillframe{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;border-radius:inherit}
+body[data-weather-effects="off"] .weather-stillframe,body[data-motion="off"] .weather-stillframe,body[data-reading="book"] .weather-stillframe{display:none!important}
+@media(prefers-reduced-motion:reduce){.weather-stillframe{display:none!important}}
+#viewport[data-scrolling="true"] .original-weather-layer *,#viewport[data-scrolling="true"] .scene-header[data-weather-active]::before,#viewport[data-scrolling="true"] .scene-header[data-weather-active]::after{animation-play-state:paused!important}
+.weather-mode-options{min-width:0;border:0;border-top:1px solid var(--line);padding:6px 0 0;margin:4px 0}
+.weather-mode-options legend{font:normal 13px Georgia,serif;color:var(--muted);padding-right:6px}
+.weather-mode-choice{display:flex;align-items:center;gap:10px;min-height:43px;padding:5px 2px;cursor:pointer}
+.weather-mode-choice input{flex:none;accent-color:var(--accent)}
+.weather-mode-choice span{display:grid;gap:2px;min-width:0}
+.weather-mode-choice strong{font-size:12px;font-weight:400}
+.weather-mode-choice small{font-size:10px;color:var(--muted);line-height:1.4}
+
+#viewport[data-scrolling="true"] .original-weather-layer *::before,#viewport[data-scrolling="true"] .original-weather-layer *::after{animation-play-state:paused!important}
+
+/* Restore the exact pre-ST silver rain artwork from 2f68474. The dedicated
+   sublayer keeps both depths visible alongside a second atmospheric effect. */
+.legacy-rain-layer::before,.legacy-rain-layer::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.6;background-repeat:repeat;animation-timing-function:linear;animation-iteration-count:infinite}
+.legacy-rain-layer::before{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22143%22%20height%3D%22139%22%20viewBox%3D%220%200%20143%20139%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22r%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%25%22%20y2%3D%22100%25%22%3E%3Cstop%20stop-color%3D%22%23e4e6e8%22%20stop-opacity%3D%220%22%2F%3E%3Cstop%20offset%3D%22.65%22%20stop-color%3D%22%23e4e6e8%22%20stop-opacity%3D%22.85%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23e4e6e8%22%20stop-opacity%3D%220%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cg%20stroke%3D%22url(%23r)%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M12%208l-1.9%2013%22%20opacity%3D%220.44%22%20stroke-width%3D%220.65%22%2F%3E%3Cpath%20d%3D%22M76%2015l-2.9%2019%22%20opacity%3D%220.56%22%20stroke-width%3D%220.7%22%2F%3E%3Cpath%20d%3D%22M128%2044l-1.8%2012%22%20opacity%3D%220.37%22%20stroke-width%3D%220.6%22%2F%3E%3Cpath%20d%3D%22M44%2064l-2.3%2015%22%20opacity%3D%220.47%22%20stroke-width%3D%220.65%22%2F%3E%3Cpath%20d%3D%22M101%2096l-2.4%2016%22%20opacity%3D%220.48%22%20stroke-width%3D%220.7%22%2F%3E%3Cpath%20d%3D%22M18%20116l-1.8%2012%22%20opacity%3D%220.38%22%20stroke-width%3D%220.6%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"),radial-gradient(ellipse at 50% 80%,#e0e0e012,transparent 76%);background-size:143px 139px,100% 100%;background-repeat:repeat,no-repeat;background-position:0 0,center;animation-name:header-rain;animation-duration:2.6s;opacity:.65}
+.legacy-rain-layer::after{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22211%22%20height%3D%22173%22%20viewBox%3D%220%200%20211%20173%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22r%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%25%22%20y2%3D%22100%25%22%3E%3Cstop%20stop-color%3D%22%23e4e6e8%22%20stop-opacity%3D%220%22%2F%3E%3Cstop%20offset%3D%22.65%22%20stop-color%3D%22%23e4e6e8%22%20stop-opacity%3D%22.85%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23e4e6e8%22%20stop-opacity%3D%220%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cg%20stroke%3D%22url(%23r)%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M36%2013l-4.2%2028%22%20opacity%3D%220.65%22%20stroke-width%3D%220.9%22%2F%3E%3Cpath%20d%3D%22M164%2036l-3.4%2023%22%20opacity%3D%220.5%22%20stroke-width%3D%220.75%22%2F%3E%3Cpath%20d%3D%22M92%2099l-4.6%2031%22%20opacity%3D%220.7%22%20stroke-width%3D%220.95%22%2F%3E%3Cpath%20d%3D%22M199%20134l-3.8%2025%22%20opacity%3D%220.54%22%20stroke-width%3D%220.8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");background-size:211px 173px;background-position:0 0;animation-name:header-rain-near;animation-duration:1.75s;opacity:.6}
+body[data-theme="light"] .legacy-rain-layer::before,body[data-theme="light"] .legacy-rain-layer::after{filter:brightness(.55);opacity:.3}
+#viewport[data-scrolling="true"] .legacy-rain-layer::before,#viewport[data-scrolling="true"] .legacy-rain-layer::after{animation-play-state:paused!important}
+
+/* Celestial Preview: same renderer, independent of story weather preferences. */
+.weather-preview-studio{display:grid;gap:6px;min-width:0;border-top:1px solid var(--line);padding-top:8px}
+.weather-preview-studio .scene-header{position:relative;isolation:isolate;overflow:hidden;min-height:105px;margin:0;display:flex;flex-direction:column;justify-content:center;gap:3px}
+.weather-preview-studio .library-field{margin:0}.weather-preview-studio select{width:100%;min-width:0}.weather-preview-studio .panel-note{margin:0}
+body[data-weather-effects="off"]:not([data-motion="off"]) .atmosphere-weather-sample>.original-weather-layer,body[data-reading="book"]:not([data-motion="off"]) .atmosphere-weather-sample>.original-weather-layer{display:block!important}
+@media(prefers-reduced-motion:reduce){.atmosphere-weather-sample>.original-weather-layer{display:none!important}}
+
+/* Momiji: slow drifting maple leaves, not spinning petals. */
+.original-weather-layer .leaf{top:-28px;animation-name:st-momiji-drift;animation-timing-function:linear;transform-origin:50% 56%}
+@keyframes st-momiji-drift{
+ 0%{transform:translate3d(0,0,0) rotate(var(--leaf-tilt,0deg));opacity:0}
+ 10%{opacity:.9}
+ 25%{transform:translate3d(calc(var(--leaf-drift,20px)*.5),calc(var(--weather-travel)*.25),0) rotate(calc(var(--leaf-tilt,0deg) + var(--leaf-sway,15deg)))}
+ 50%{transform:translate3d(calc(var(--leaf-drift,20px)*.15),calc(var(--weather-travel)*.5),0) rotate(calc(var(--leaf-tilt,0deg) - var(--leaf-sway,15deg)*.45))}
+ 75%{transform:translate3d(var(--leaf-drift,20px),calc(var(--weather-travel)*.75),0) rotate(calc(var(--leaf-tilt,0deg) + var(--leaf-sway,15deg)*.65))}
+ 90%{opacity:.9}
+ 100%{transform:translate3d(calc(var(--leaf-drift,20px)*.7),var(--weather-travel),0) rotate(var(--leaf-tilt,0deg));opacity:0}
+}
+
+/* Celestial Frost: static decorative canvas, behind the real input controls.
+   Preview shares the composer frame and inherits its current theme. */
+.composer-line>.composer-frost-layer{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;user-select:none;z-index:0;opacity:0;transition:opacity 3s cubic-bezier(.22,.61,.36,1)}
+.composer-line>.composer-frost-layer[data-visible="true"]{opacity:1}
+body[data-motion="off"] .composer-frost-layer{transition:none}
+@media(prefers-reduced-motion:reduce){.composer-frost-layer{transition:none!important}}
+.composer-line:has(>.composer-frost-layer)>:not(.composer-frost-layer){position:relative;z-index:1}
+.composer-frost-preview{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px;min-width:0}
+.composer-frost-preview .composer-line{width:100%;box-sizing:border-box;min-height:64px;gap:7px;padding:4px 9px!important}
+.composer-frost-preview .composer-frost-input{flex:1 1 0;min-width:0;width:0;resize:none;min-height:48px;border:0!important;background:transparent!important;box-shadow:none!important;font:inherit;font-size:14px;line-height:1.45;padding:8px 1px;outline:none}
+.composer-frost-preview .composer-frost-input::placeholder{color:var(--muted);opacity:.85}
+.composer-frost-preview .composer-frost-icon{display:grid;place-items:center;flex:0 0 27px;width:27px;height:32px;color:var(--muted);opacity:.8}
+.composer-frost-preview .composer-frost-icon svg{width:27px;height:27px}
+.composer-frost-preview .composer-frost-icon:last-child{color:var(--ink)}
+.composer-frost-preview .panel-note{margin:0}

@@ -1,0 +1,20 @@
+# P04 Celestial Manuscript · v0.1.3-dev.1
+
+Native display layer: recognized mobile_header attributes, RU prose, EN recap including details/summary wrapper, statblock and legacy sola_easel, exact CURRENT POSES AND PHYSICAL CONTACT brackets, line-level transition tags, paired DIARY/NOTE/LETTER/DISPLAY blocks, explicit reasoning/think wrappers and saved extra.reasoning (including chosen swipe metadata when available). No invented reasoning. Unknown or unclosed markup falls back to literal text. No HTML execution or external image/link loading. Basic Markdown subset (emphasis, bold, strike, inline/fenced code, headings, quotes, list markers and rules); not full CommonMark. First letter of first prose paragraph in row 0 only, not repeated on subsequent rows; no global scan, no opening cap if row 0 contains no prose paragraph. U+2800 normalized only for display. Recaps/reasoning folded by default; opened state retained during virtual eviction within the current file session. Raw mode bypasses formatting and regex entirely. Source/export unmodified.
+
+Book mode uses same virtual reader, hides composer, sidebars, message actions and metadata, preserves prose/transitions/paper blocks and allows message-number navigation. Reading mode persisted in browser; existing logical anchor restoration reused. Full library cover design, visual identity, per-message portraits and complete reading TOC remain later tasks.
+
+Display Regex: local ordered rules editor, pattern/flags/replacement, enable/disable, removal/reorder; no prompt regex or preset import yet. Separate worker on demand, max 30 rules, 256k input, bounded output, 750ms watchdog terminates stalled worker, original fallback. Async visible-row application can briefly show unformatted text. Rule list is browser-local, outside backups. No execution of replacement HTML. The parser limits rich rendering to 256k characters per message; very large rows use plain text and still may be expensive. DOM is still virtualized; further real phone benchmarks required.
+
+P03 CI 47703987411: core and Windows passed, 42/44 browser tests passed. Two background tests stopped at ambiguous slider/status label; use explicit slider role in P04. Actual custom image roundtrip had not been exercised by those tests. New P04 tests and CI pending. G1/G2 and outstanding P02/P03 compatibility remain open.
+
+## Demo library
+Library → Заполнить тестовыми историями. Creates three explicitly marked fictional worlds (3 messages each, original + working copy), 3 character cards, 3 personas with 2 facets each, 3 lorebooks, six original generated emblem PNGs, gallery and binding choices. Includes actual upper/lower statblocks, mobile_header, RU/EN, transition, letter, reasoning fixture, Braille spaces, alternate swipe. Same server storage and APIs; no fake cards. DemoKey is internal, repeated seed skips existing demo records and stories without overwriting; single-server serialization. Partial failure may leave orphan files or incomplete records; retry skips completed records. No automatic seeding, deletion or cleanup. Backed up like normal library data. Unit/browser checks added, CI pending.
+
+P04 CI 47704996676 all jobs passed (50 browser tests + 8 benchmarks). P05 builds on this verified baseline; new results pending.
+
+## Header weather
+
+Native miniature effects inspired by ST-weather-effects-extension: a bilingual classifier reads only the `weather` attribute. The last header of the last message receives at most two CSS pseudo-element layers; old messages remain static, including after scrolling or swiping. The home winter prologue uses the same snow effect. No external API, source modification, or extension-state import. Motion-off, reduced-motion and book mode suppress effects. This is a lightweight header-specific port, not the original full-screen weather toolbar or soundscape.
+
+Rain uses two sparse, asymmetrically spaced, tapered SVG tiles with different speeds and a very light static haze, instead of repetitive diagonal stripes. The textures are embedded in CSS, require no network requests and are confined to the active header.

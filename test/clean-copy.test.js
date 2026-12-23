@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {cleanCopy} from '../public/manuscript-core.js';
+test('clean copy excludes native technical metadata',()=>{const text=cleanCopy('<mobile_header location="HERE" /><statblock>Secret tech</statblock><ru>Hello⠀world\n[TIMESKIP - Morning]\nNext.</ru><en>Recap secret</en><reasoning>Hidden thoughts</reasoning>');assert.match(text,/Hello world/);assert.match(text,/TIMESKIP/);assert.match(text,/Next/);assert.doesNotMatch(text,/Secret tech|Recap secret|Hidden thoughts|mobile_header/)});

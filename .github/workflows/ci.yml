@@ -1,11 +1,79 @@
 name: First Light checks
-on: [push, pull_request]
+on:
+  workflow_dispatch:
+  push:
+    branches: ['dev/first-light-0.0.2']
+concurrency:
+  group: first-light-${{ github.ref }}
+  cancel-in-progress: true
+# Economy mode: ordinary development pushes skip jobs. Explicit [beta-ci]
+# commits and manual dispatches run the complete suite.
 jobs:
   core:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[beta-ci]')
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm run tokenizer:install
       - run: npm test
+      - if: ${{ !cancelled() }}
+        run: npm run test:native-macros
+  windows-smoke:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[beta-ci]')
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm run tokenizer:install
+      - run: npm test
+        id: windows-core
+      - if: ${{ !cancelled() && (steps.windows-core.outcome == 'success' || steps.windows-core.outcome == 'failure') }}
+        run: node scripts/windows-smoke.mjs
+  browser:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[beta-ci]')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false @playwright/test@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser -- --output=test-results/regression
+        id: browser-regression
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/regression
+      - if: ${{ !cancelled() && (steps.browser-regression.outcome == 'success' || steps.browser-regression.outcome == 'failure') }}
+        run: npm run benchmark:browser -- --output=test-results/benchmark
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/benchmark
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reader-browser-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  migration-scale:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[beta-ci]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node scripts/accept-migration-switch.mjs
+      - run: node scripts/stress-migration.mjs --backup
+      - if: contains(github.event.head_commit.message, '[migration-scale]')
+        run: node scripts/stress-migration.mjs --large

@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {memoryGraph,planGraphRecall} from '../lib/memory-graph.js';
+import {emptyMemory,projectMemory} from '../lib/memory-core.js';
+const record=(id,index,extra={})=>({id,index,line:'RECORD '+id+' · '+id,f:{id,kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],text:id,...extra}});
+const link=(id,from,to,evidence=to,kind='causes')=>({id,from,to,evidence,kind});
+test('graph preserves exact knowledge sets and never propagates permissions over reviewed links',()=>{
+ const rows=[record('a',0,{hidden:true,knows:['Anne']}),record('b',1,{hidden:true,knows:['Ominis']}),record('c',2,{hidden:true}),record('d',3),record('e',4)];
+ const before=structuredClone(rows);
+ const g=memoryGraph(rows,[link('reveal','a','b','b','reveals'),link('related','b','c','d','related'),link('bad','d','missing')]);
+ assert.deepEqual([...g.holders.get('Anne')],['a']);assert.deepEqual([...g.holders.get('Ominis')],['b']);assert.deepEqual([...g.unknown],['c']);
+ assert.equal(g.edges.length,2);assert(g.edges.every(e=>e.hidden));
+ assert.equal(planGraphRecall(g).groups.length,0);assert.deepEqual(rows,before);
+});
+test('graph bundles evidence, rejects oversized and protected connected components',()=>{
+ const rows=['a','b','c','d','e'].map((x,i)=>record(x,i));
+ const links=[link('ab','a','b','c'),link('de','d','e')];
+ const p=planGraphRecall(memoryGraph(rows,links));
+ assert.deepEqual(p.groups.map(g=>g.members),[['a','b','c'],['d','e']]);
+ assert.match(p.groups[0].line,/a → b · evidence c/);
+ assert.equal(planGraphRecall(memoryGraph(rows,links),{maxNodes:2}).groups.length,1);
+ assert.equal(planGraphRecall(memoryGraph(rows,links),{protectedIds:new Set(['c'])}).groups.length,1);
+ const mixed=rows.map(r=>r.id==='c'?record('c',2,{scope:'dream'}):r);
+ assert.equal(planGraphRecall(memoryGraph(mixed,links)).groups.length,1);
+ const pinned=rows.map(r=>r.id==='c'?record('c',2,{category:'obligation'}):r);
+ assert.equal(planGraphRecall(memoryGraph(pinned,links)).groups.length,1);
+});
+test('Living Composer recalls whole reviewed event chains inside one budget',()=>{
+ const rows=Array.from({length:8},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const fact=(i,text,extra={})=>({id:'f'+i,kind:'genesis',category:'event',scope:'current',text,quote:'Source '+i,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
+ const facts=[fact(0,'Sapphire compass triggered the incident. '+('ancient device '.repeat(12))),fact(1,'The western bridge collapsed. '+('stone arch '.repeat(12))),fact(2,'Garden rose was planted. '+('garden rose '.repeat(12))),fact(3,'The gardener received a medal. '+('medal award '.repeat(12))),fact(4,'The secret passage exists.',{category:'secret',hidden:true,knows:['Anne']}),fact(5,'The witness heard a sound.')];
+ const s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts,memoryLinks:[link('one','f0','f1'),link('two','f2','f3'),link('private','f4','f5','f5','related')]};
+ const run=(q,state=s)=>projectMemory(state,rows,'',q,null,t=>t.length,null,{adaptiveMandatoryBudget:true});
+ const full=run(''),chains=full.blocks.flatMap(b=>[...b.content.matchAll(/\[REVIEWED EVENT CHAIN[^\n]*\][\s\S]*?\[\/REVIEWED EVENT CHAIN\]/g)].map(m=>m[0].length));
+ assert.equal(chains.length,2);
+ const focused=run('sapphire compass');assert.deepEqual(focused.evidence.graph.selectedFactIds,['f0','f1']);assert.equal(focused.evidence.graph.deferredGroups,1);
+ s.budget=full.tokens-Math.min(...chains)+1;
+ const before=structuredClone(s),a=run('sapphire compass'),b=run('garden rose');
+ const tight=run('sapphire compass',{...s,budget:100});
+ assert.equal(tight.evidence.graph.selectedGroups,0);
+ assert.match(tight.blocks.map(b=>b.content).join('\n'),/HIDDEN · KNOWS: Anne/);
+ for(const p of [a,b]){
+  const body=p.blocks.map(x=>x.content).join('\n');
+  assert.equal(p.evidence.graph.eligibleGroups,2);assert.equal(p.evidence.graph.pinnedComponents,1);
+  assert.match(body,/HIDDEN · KNOWS: Anne/);assert.match(body,/REVIEWED LINK related · f4 → f5/);
+  assert.equal(p.evidence.graph.selectedGroups,1);assert(p.tokens<=s.budget);
+ }
+ assert.deepEqual(a.evidence.graph.selectedFactIds,['f0','f1']);
+ assert.deepEqual(b.evidence.graph.selectedFactIds,['f2','f3']);
+ assert.match(a.blocks.map(x=>x.content).join('\n'),/The western bridge collapsed/);
+ assert.doesNotMatch(a.blocks.map(x=>x.content).join('\n'),/Garden rose was planted/);
+ assert.deepEqual(s,before);
+});
+
+test('reviewed manual graph links bind all three assertions and support edits require renewed review',async()=>{
+ const {memoryAction}=await import('../lib/memory-core.js');
+ const {activeLinks,inheritStableMemory}=await import('../lib/stable-memory.js');
+ const refs=Array.from({length:5},(_,i)=>({id:'r'+i,hash:'h'+i}));
+ const read=async r=>({mes:'Source '+r.id});
+ const fact=(id,i)=>({id,kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],text:id,quote:'Source r'+i,source:refs[i],message:i+1});
+ let s={...emptyMemory(),mode:'chronicle',facts:[fact('a',1),fact('b',2),fact('proof',3)]};
+ const action={type:'stable-link',kind:'causes',from:'a',to:'b',evidence:'proof'};
+ s=await memoryAction(s,action,refs,read);
+ assert.equal(activeLinks(s,s.facts).length,1);
+ assert(s.memoryLinks[0].proof.evidenceFingerprint);
+ await assert.rejects(memoryAction(s,action,refs,read),/Duplicate link/);
+ const stale=structuredClone(s);stale.facts[2].text='Revised proof';
+ assert.equal(activeLinks(stale,stale.facts).length,0);
+ assert.equal(inheritStableMemory(stale,refs).memoryLinks.length,0);
+ const renewed=await memoryAction(stale,action,refs,read);
+ assert.equal(renewed.memoryLinks.length,1);assert.equal(activeLinks(renewed,renewed.facts).length,1);
+ const legacy={id:'legacy',kind:'related',from:'a',to:'b',evidence:'proof'};
+ s.memoryLinks.push(legacy);
+ const edited=await memoryAction(s,{type:'evidence-support-edit',id:'proof',reviewed:true,support:[{message:1,quote:'Source r0'}]},refs,read);
+ assert.equal(edited.facts.length,3);assert.equal(edited.memoryLinks.length,0);
+ const repaired=await memoryAction(edited,action,refs,read);
+ assert.equal(activeLinks(repaired,repaired.facts).length,1);
+});
+
+test('cyclic and densely overlapping graph visits nodes once without recursive overflow',()=>{
+ const count=30000,rows=Array.from({length:count},(_,i)=>record('r'+i,i));
+ const links=rows.map((r,i)=>link('e'+i,r.id,rows[(i+1)%count].id,rows[(i+2)%count].id,'related'));
+ const graph=memoryGraph(rows,links),plan=planGraphRecall(graph);
+ assert.equal(plan.diagnostics.nodes,count);assert.equal(plan.diagnostics.edges,count);
+ assert.equal(plan.diagnostics.oversizedComponents,1);assert.equal(plan.groups.length,0);
+ const pinned=planGraphRecall(graph,{protectedIds:new Set(['r0'])});
+ assert.equal(pinned.diagnostics.pinnedComponents,1);assert.equal(pinned.groups.length,0);
+ const small=memoryGraph(rows.slice(0,3),[link('ab','r0','r1','r2','related'),link('bc','r1','r2','r0','related'),link('ca','r2','r0','r1','related')]);
+ const p=planGraphRecall(small);assert.equal(p.groups.length,1);assert.equal(p.groupedIds.size,3);assert.equal(p.groupedLinks.size,3);
+});

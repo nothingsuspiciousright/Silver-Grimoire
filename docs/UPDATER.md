@@ -1,0 +1,13 @@
+# ✧ Starlight Updater
+
+In **Settings → Starlight Updater**, check the current configured Git tracking branch, review the target commit, then explicitly select Update and restart. It fetches from the configured remote and permits only a verified fast-forward to the checked upstream SHA. No force reset, branch switching, automatic stash, dependency installation or credential prompting. Local changes (including untracked non-ignored files), divergent history, stale checks, changed runtime dependencies and another registered launcher instance block the update.
+
+The first version containing this feature must be obtained using your existing update method. The revised Start-Starlight BAT files and `npm start` launch a small persistent Node parent; the server exits with a dedicated restart code only after completing a confirmed update. The parent starts the new code on the same address with the same environment/data root, without opening another browser. Direct `node server.js` remains available for development but cannot perform an automatic restart. On Termux use `npm start`.
+
+Save open editors and drafts, finish any active generation/import and close other Starlight instances before updating. In-flight server handlers block apply; new requests are rejected during merge. Other tabs need a refresh, and unsaved browser editors are not guaranteed to survive reload. A registered second launcher in the same checkout blocks apply. Old manually launched server processes and external Git commands are not coordinated; close them first.
+
+The updater uses existing local Git authentication without an interactive prompt. On Git authentication failure, resolve credentials in the terminal. If a future update needs dependency changes, use the manual release instructions. If restart fails, check the terminal and start normally; no automatic destructive rollback. An interrupted update can leave the Git-directory `starlight-update.lock`; after verifying that all Starlight and update processes have stopped, remove that lock file manually before retrying. No user data or API keys are uploaded by the updater.
+
+Synthetic local-remote and browser tests cover the supported flow; real Windows and Termux restart acceptance remains pending.
+
+Before an in-app fast-forward, the updater now checks the exact target in a temporary detached Git worktree: syntax of tracked JS modules under lib/public/scripts and server.js, then a short isolated server startup on a dynamically assigned port with temporary data and no supervisor. Failures leave the current checkout unchanged. This is a startup smoke check, not a full functional test; it needs temporary disk space. The BAT manual update path still uses git pull --ff-only and does not run this gate.

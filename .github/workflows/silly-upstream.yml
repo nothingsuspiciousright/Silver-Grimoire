@@ -1,0 +1,90 @@
+name: Silver Foundation integration
+on:
+  push:
+    branches: [experiment/silly-streaming, fix/credential-vault-portrait, feature/celestial-simplicity-i]
+  workflow_dispatch:
+concurrency:
+  group: silver-foundation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Public asset allowlist preflight
+        run: node --test test/public-assets.test.js
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: npm ci --prefix vendor/sillytavern --omit=dev --ignore-scripts --no-audit --no-fund
+      - run: node --check lib/silly-upstream.js && node --check lib/silly-upstream-worker.js
+      - name: Verify pinned original router is installed
+        run: npm run gateway:verify
+      - name: Silver Foundation focused integration
+        run: node --test test/silly-upstream.test.js test/generation.test.js test/silver-gateway.test.js test/silver-lore.test.js test/silver-regex.test.js test/silver-spectrum.test.js test/silly-streaming.test.js test/nexus.test.js test/silver-constellations.test.js
+      - name: Install verified tokenizer pack
+        if: always()
+        run: npm run tokenizer:install
+      - name: First-party module graph audit
+        if: ${{ !cancelled() }}
+        run: node --experimental-vm-modules scripts/audit-module-graph.mjs
+      - name: Full regression suite
+        if: always()
+        run: npm test
+      - name: Original Macro Engine (no portable fallback)
+        if: ${{ !cancelled() }}
+        run: npm run test:native-macros
+      - name: Install and require pinned original CST parser
+        if: ${{ !cancelled() }}
+        run: |
+          npm run macro-parser:install -- vendor/sillytavern
+          STARLIGHT_REQUIRE_CHEVROTAIN=1 STARLIGHT_MACRO_ENGINE=portable node --test test/macro-parser-adapter.test.js
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-save --package-lock=false @playwright/test@1.56.1
+      - run: npm ci --prefix vendor/sillytavern --omit=dev --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Browser regression (desktop and mobile)
+        run: npm run test:browser -- --output=test-results/regression
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/regression
+          STARLIGHT_MACRO_ENGINE: original
+      - name: Ascension original Custom end-to-end
+        if: ${{ !cancelled() }}
+        run: npx playwright test ascension.spec.mjs --output=test-results/ascension
+        env:
+          STARLIGHT_GATEWAY: silly-custom
+          STARLIGHT_MACRO_ENGINE: original
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/ascension
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: silver-ascension-browser-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+  deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: npm run gateway:install
+      - run: npm run gateway:verify
+      - run: node --test test/runtime-dependencies.test.js test/upstream-installation.test.js test/updater.test.js test/silly-upstream.test.js

@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {runtimeFlags,nativeCrash,createRestartBudget} from '../lib/runtime-guard.js';
+import {isolatedTask,createIsolatedClient} from '../lib/isolated-runtime.js';
+test('Node 24 guard is scoped and can be disabled',()=>{
+ assert.deepEqual(runtimeFlags('24.17.0',{}),['--no-wasm-code-gc']);
+ assert.deepEqual(runtimeFlags('24.17.0',{STARLIGHT_WASM_GUARD:'off'}),[]);
+ assert.deepEqual(runtimeFlags('22.18.0',{}),[]);
+ assert.equal(nativeCrash({signal:'SIGABRT'}),true);
+ assert.equal(nativeCrash({code:75}),false);assert.equal(nativeCrash({signal:'SIGTERM'}),false);
+ const allow=createRestartBudget();assert.equal(allow(0),true);assert.equal(allow(1000),true);assert.equal(allow(2000),false);assert.equal(allow(301000),true);
+});
+test('isolated tokenizer returns unsupported without touching server state',async()=>{
+ const result=await isolatedTask('measure',{model:'unknown',messages:[],trace:[]});
+ assert.equal(result.status,'unsupported');
+});
+test('isolated runtime rejects a failed task and remains usable',async()=>{
+ const client=createIsolatedClient();
+ try{await assert.rejects(client.request('unknown',{}),/Unknown isolated runtime task/);assert.equal((await client.request('measure',{model:'unknown',messages:[]})).status,'unsupported')}finally{client.close()}
+});
+
+test('child failure is contained and next request can start a fresh process',async()=>{
+ const {fork}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ const {spawn}=await import('node:child_process');
+ let launches=0;
+ const client=createIsolatedClient({spawnChild(entry,args,options){
+  if(++launches===1)return spawn(process.execPath,['-e','process.on("message",()=>process.exit(1))'],{stdio:['ignore','ignore','ignore','ipc']});
+  return fork(fileURLToPath(entry),args,options);
+ }});
+ try{
+  await assert.rejects(client.request('measure',{model:'unknown',messages:[]}),/stopped/);
+  assert.equal((await client.request('measure',{model:'unknown',messages:[]})).status,'unsupported');
+  assert.equal(launches,2);
+ }finally{client.close()}
+});

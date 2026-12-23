@@ -1,0 +1,169 @@
+{
+  "commit": "c96a1d0c6a8fccf458591829146f9df4acea4d9f",
+  "groups": {
+    "core": {
+      "names": [
+        "space",
+        "newline",
+        "noop",
+        "trim",
+        "if",
+        "else",
+        "input",
+        "maxPrompt",
+        "maxContext",
+        "maxResponse",
+        "reverse",
+        "//",
+        "roll",
+        "random",
+        "pick",
+        "banned",
+        "outlet"
+      ],
+      "aliases": [
+        "maxPromptTokens",
+        "maxContextTokens",
+        "maxResponseTokens",
+        "comment"
+      ]
+    },
+    "chat": {
+      "names": [
+        "lastMessage",
+        "lastMessageId",
+        "lastUserMessage",
+        "lastCharMessage",
+        "firstIncludedMessageId",
+        "firstDisplayedMessageId",
+        "lastSwipeId",
+        "currentSwipeId",
+        "allChatRange"
+      ],
+      "aliases": []
+    },
+    "env": {
+      "names": [
+        "user",
+        "char",
+        "group",
+        "groupNotMuted",
+        "notChar",
+        "charPrompt",
+        "charInstruction",
+        "charDescription",
+        "charPersonality",
+        "charScenario",
+        "persona",
+        "mesExamplesRaw",
+        "mesExamples",
+        "charDepthPrompt",
+        "charCreatorNotes",
+        "charFirstMessage",
+        "charVersion",
+        "model",
+        "original",
+        "isMobile"
+      ],
+      "aliases": [
+        "charIfNotGroup",
+        "description",
+        "personality",
+        "scenario",
+        "creatorNotes",
+        "greeting",
+        "version",
+        "char_version"
+      ]
+    },
+    "instruct": {
+      "names": [
+        "systemPrompt",
+        "instructStoryStringPrefix",
+        "instructStoryStringSuffix",
+        "instructUserPrefix",
+        "instructUserSuffix",
+        "instructAssistantPrefix",
+        "instructAssistantSuffix",
+        "instructSystemPrefix",
+        "instructSystemSuffix",
+        "instructFirstAssistantPrefix",
+        "instructLastAssistantPrefix",
+        "instructStop",
+        "instructUserFiller",
+        "instructSystemInstructionPrefix",
+        "instructFirstUserPrefix",
+        "instructLastUserPrefix",
+        "defaultSystemPrompt",
+        "exampleSeparator",
+        "chatStart"
+      ],
+      "aliases": [
+        "instructInput",
+        "instructOutput",
+        "instructSeparator",
+        "instructFirstOutputPrefix",
+        "instructLastOutputPrefix",
+        "instructFirstInput",
+        "instructLastInput",
+        "instructSystem",
+        "instructSystemPrompt",
+        "chatSeparator"
+      ]
+    },
+    "state": {
+      "names": [
+        "lastGenerationType",
+        "hasExtension"
+      ],
+      "aliases": []
+    },
+    "time": {
+      "names": [
+        "time",
+        "date",
+        "weekday",
+        "isotime",
+        "isodate",
+        "datetimeformat",
+        "idleDuration",
+        "timeDiff"
+      ],
+      "aliases": [
+        "idle_duration"
+      ]
+    },
+    "variable": {
+      "names": [
+        "setvar",
+        "addvar",
+        "incvar",
+        "decvar",
+        "getvar",
+        "hasvar",
+        "deletevar",
+        "setvarkey",
+        "getvarkey",
+        "setglobalvar",
+        "addglobalvar",
+        "incglobalvar",
+        "decglobalvar",
+        "getglobalvar",
+        "hasglobalvar",
+        "deleteglobalvar",
+        "setglobalvarkey",
+        "getglobalvarkey"
+      ],
+      "aliases": [
+        "varexists",
+        "flushvar",
+        "setvarindex",
+        "getvarindex",
+        "globalvarexists",
+        "flushglobalvar",
+        "setglobalvarindex",
+        "getglobalvarindex"
+      ]
+    }
+  }
+}

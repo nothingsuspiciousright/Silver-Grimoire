@@ -1,0 +1,3 @@
+# Living World Trials V · Navigator holdout
+
+A separate 16-query benchmark over 48 independently sourced archive documents, including 24 near-miss distractors. Targets are deliberately absent from the compressed backbone, with an off-control on every query. Queries include mixed-language and Russian paraphrase, object/color/material/number mismatches and reversed roles. Reports shortlist, Navigator, actual compiler delivery, decoys, token cost and eligibility rejection counts; three absent-event controls. No live provider. Existing Hall of Mirrors and Last Mile remain unchanged for before/after comparison. First-run quality diagnostic only, hard integrity and budget assertions. Run `node --test test/living-world-navigator-holdout.test.js`.

@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm,readdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {scanMigration} from '../lib/migration-scan.js';
+import {createMigrationSnapshot} from '../lib/migration-copy.js';
+import {legacyFingerprint,legacyVolumeRange} from '../lib/migration-memory.js';
+import {createLibrary} from '../lib/library-store.js';
+import {createIdentity} from '../lib/identity-store.js';
+import {createNarrative} from '../lib/narrative-store.js';
+
+test('atomic separate migration, original bytes, independent identical stories, exact mapping, safe retry',async t=>{
+ const tmp=await mkdtemp(join(tmpdir(),'starlight-move-'));t.after(()=>rm(tmp,{recursive:true,force:true}));
+ const source=join(tmp,'source'),active=join(tmp,'active');
+ for(const d of ['characters','chats/A','worlds','OpenAI Settings','Starlight Memory/A','themes'])await mkdir(join(source,d),{recursive:true});await mkdir(active);
+ const chat='{"chat_metadata":{"persona":"u.png"}}\n'+JSON.stringify({name:'A',mes:'hello',is_user:false,extra:{memory:'old summary'},swipes:['hello','alternative'],swipe_id:0,unknown:3})+'\n';
+ await writeFile(join(source,'characters/A.json'),JSON.stringify({name:'A',description:'D'}));
+ await writeFile(join(source,'worlds/B.json'),JSON.stringify({entries:{}}));
+ await writeFile(join(source,'OpenAI Settings/P.json'),JSON.stringify({prompts:[]}));
+ await writeFile(join(source,'chats/A/x.jsonl'),chat);await writeFile(join(source,'chats/A/y.jsonl'),chat);
+ await writeFile(join(source,'settings.json'),JSON.stringify({power_user:{personas:{'u.png':'User'},persona_descriptions:{'u.png':{description:'D'}}},secret:'DO_NOT_COPY_ME'}));
+ await writeFile(join(source,'Starlight Memory/A/x.json'),JSON.stringify({format:'sola-chronicle-memory-v1',volumes:[],identityRegistry:{kept:true}}));
+ await writeFile(join(source,'themes/no.json'),'{}');
+ await writeFile(join(active,'sentinel'),'active');
+ const pre=await scanMigration(source,{validate:true});
+ const options={source,fingerprint:pre.validation.fingerprint};
+ const v=await createMigrationSnapshot(active,options);
+ assert.equal(v.stats.stories,2);assert.equal(v.stats.characters,1);assert.equal(v.stats.personas,1);assert.equal(v.stats.summaries,2);assert.equal(v.stats.memoryExports,1);
+ const lib=createLibrary(v.root),identity=createIdentity(v.root),narrative=createNarrative(v.root,lib,identity);
+ const {stories}=await narrative.list();assert.equal(stories.length,2);assert.notEqual(stories[0].id,stories[1].id);assert.equal(stories[0].source,stories[1].source);
+ assert.equal((await identity.get(stories[0].identity.character)).name,'A');assert.equal((await identity.get(stories[0].identity.persona)).name,'User');
+ const rows=[];for await(const r of narrative.contextRows(stories[0].id))rows.push(r);
+ assert.equal(rows[0].unknown,3);assert.deepEqual(rows[0].swipes,['hello','alternative']);
+ assert.equal((await narrative.memory(stories[0].id)).memory.summaryEnabled,false);
+ assert.equal(await readFile(join(source,'chats/A/x.jsonl'),'utf8'),chat);
+ assert.equal(await readFile(join(active,'sentinel'),'utf8'),'active');assert.deepEqual(await readdir(active),['sentinel']);
+ assert.equal(await readFile(join(v.root,'migration-sources','chats/A/y.jsonl'),'utf8'),chat);
+ await assert.rejects(readFile(join(v.root,'migration-sources','settings.json')));
+ await assert.rejects(readFile(join(v.root,'migration-sources','themes/no.json')));
+ assert.equal((await createMigrationSnapshot(active,options)).reused,true);
+ await writeFile(join(source,'settings.json'),'{}');await assert.rejects(createMigrationSnapshot(active,options),/Source changed/);
+});
+
+test('legacy source signatures, exact recap and protected tail',()=>{
+ const first={name:'A',mes:'<en><details><summary>recap</summary>fact</details></en>'},rows=[first,...Array.from({length:15},()=>({mes:'tail'}))];
+ const v={active:true,start:0,end:0,text:'fact',records:[{i:0,body:'fact'}],signatures:[legacyFingerprint(first)]};
+ assert.deepEqual(legacyVolumeRange(v,rows),{from:1,to:1});
+ assert.equal(legacyVolumeRange({...v,active:false},rows),null);
+ assert.equal(legacyVolumeRange(v,[{...first,name:'B'},...rows.slice(1)]),null);
+ assert.equal(legacyVolumeRange(v,rows.slice(0,5)),null);
+});
