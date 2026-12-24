@@ -178,3 +178,33 @@ test('updater restores prior runtime packages when fast-forward fails after pack
  assert.equal(JSON.parse(await readFile(join(modules,'new','package.json'),'utf8')).version,'1.0.0');
  assert.equal(await readFile(sentinel,'utf8'),'must remain untouched');
 });
+
+test('updater accepts verified lock introduction, exact override and lock-only changes in a staged checkout',async t=>{
+ const {writer,client,session,publish}=await fixture(t);
+ await writeFile(join(writer,'.gitignore'),'node_modules/\n');await publish('// ignore modules');
+ const args=v=>({expected:v.head,target:v.target,session:session.id,pid:process.pid});
+ let info=await inspectUpdate(client,{fetchRemote:true});await applyUpdate(client,args(info));
+ await mkdir(join(client,'node_modules','old'),{recursive:true});await writeFile(join(client,'node_modules','old','sentinel'),'old runtime');
+ const pkg={name:'fixture',version:'2.0.0',engines:{node:'>=22'},dependencies:{example:'1.2.3'},overrides:{example:'1.2.3'}};
+ const lock={lockfileVersion:3,packages:{'':{name:'fixture',version:'2.0.0',dependencies:pkg.dependencies},'node_modules/example':{version:'1.2.3',resolved:'https://registry.npmjs.org/example/-/example-1.2.3.tgz',integrity:'sha512-'+'A'.repeat(86)+'=='}}};
+ await writeFile(join(writer,'package.json'),JSON.stringify(pkg));await writeFile(join(writer,'package-lock.json'),JSON.stringify(lock));
+ await publish("const fs=require('node:fs');if(!fs.existsSync('node_modules/example/package.json'))throw Error('missing locked dependency');");
+ info=await inspectUpdate(client,{fetchRemote:true});
+ await assert.rejects(applyUpdate(client,args(info),{installer:async()=>false}),/dependency installation failed/);
+ assert.equal(await git(client,'rev-parse','HEAD'),info.head);assert.equal(await readFile(join(client,'node_modules','old','sentinel'),'utf8'),'old runtime');
+ let calls=0;const installer=async (tree,options)=>{calls++;assert.notEqual(tree,client);assert.equal(options.locked,true);assert.equal(options.force,true);await mkdir(join(tree,'node_modules','example'),{recursive:true});await writeFile(join(tree,'node_modules','example','package.json'),JSON.stringify({version:'1.2.3'}));return true};
+ assert.equal((await applyUpdate(client,args(info),{installer})).dependenciesUpdated,true);assert.equal(calls,1);
+ // A new lock can change transitive requirements without an altered direct dependency.
+ lock.packages['node_modules/other']={version:'2.0.0',resolved:'https://registry.npmjs.org/other/-/other-2.0.0.tgz',integrity:'sha512-'+'B'.repeat(86)+'=='};
+ await writeFile(join(writer,'package-lock.json'),JSON.stringify(lock));await publish('// lock only');
+ info=await inspectUpdate(client,{fetchRemote:true});assert.equal((await applyUpdate(client,args(info),{installer})).dependenciesUpdated,true);assert.equal(calls,2);
+ // Unsafe lock URL must be rejected before installer or changing live state.
+ lock.packages['node_modules/other'].resolved='https://example.invalid/other.tgz';
+ await writeFile(join(writer,'package-lock.json'),JSON.stringify(lock));await publish('// bad registry');
+ info=await inspectUpdate(client,{fetchRemote:true});await assert.rejects(applyUpdate(client,args(info),{installer}),/npm lockfile contains unsupported/);assert.equal(calls,2);assert.equal(await git(client,'rev-parse','HEAD'),info.head);
+ lock.packages['node_modules/other'].resolved='https://registry.npmjs.org/other/-/other-2.0.0.tgz';
+ await writeFile(join(writer,'package-lock.json'),JSON.stringify(lock));await writeFile(join(writer,'package.json'),JSON.stringify({...pkg,overrides:{example:{other:'2.0.0'}}}));await publish('// nested override');
+ info=await inspectUpdate(client,{fetchRemote:true});await assert.rejects(applyUpdate(client,args(info),{installer}),/unsupported npm overrides/);assert.equal(calls,2);
+ await writeFile(join(writer,'package.json'),JSON.stringify(pkg));await rm(join(writer,'package-lock.json'));await publish('// removed lock');
+ info=await inspectUpdate(client,{fetchRemote:true});await assert.rejects(applyUpdate(client,args(info),{installer}),/verifiable lockfile/);assert.equal(calls,2);
+});
