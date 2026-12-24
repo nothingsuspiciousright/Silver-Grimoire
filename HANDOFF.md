@@ -1,5 +1,13 @@
 # ✧ Handoff — current development checkpoint
 
+## 24 December 2026 · Updater activity diagnostics
+
+Parent [f42d93e](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/f42d93ea7081de7a7009c82ae70db26e8adfb8be). Owner reported the generic active-operation refusal when trying to update after searching. The precise request on her phone is not known. The previous gate counted every HTTP request, including static assets and catalog reads.
+
+- `lib/request-activity.js` distinguishes a narrow allowlist of passive reads, cancellable exact search, and blocking work by default. The updater locks admission, cancels search and waits for its handler to settle (bounded refusal rather than forced update). Generation, imports, saves, exports and unrecognized operations still block. Backup/Starbridge and library-switch guards retain their existing conservative all-request counter.
+- Status and check report local operation labels/counts/elapsed seconds only, never URLs, story identifiers, credentials or request contents. Updater displays meaningful blockers, and explains search cancellation before applying. A held real save remains a refusal. A held search is cancelled and the request reaches Git validation in an isolated supervised checkout with no remote.
+- Local verification: 1,614 passed, 38 skipped, zero failures; final 12 targeted tests and six desktop/mobile browser checks passed. The device retest is still needed. No changes to persisted story data or main.
+
 ## 24 December 2026 · Scene Finder responsiveness and branch grouping
 
 Parent [78a7832e](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/78a7832e7d795693c1c5223da699bcb30d7ed349). Owner reported delayed UI and page reload after a library-wide search without matches in roughly 15,000 messages; refresh recovered. The exact phone stall is not independently reproduced.

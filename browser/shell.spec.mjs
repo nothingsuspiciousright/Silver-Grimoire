@@ -508,3 +508,18 @@ test('Scene Finder bounds chat pages and does not infer shared messages from inc
  await expect(groups.first().locator('.scene-group-title')).toHaveText('Chat story-40');
  await finder.getByRole('button',{name:'‹ Предыдущие',exact:true}).click();await expect(groups).toHaveCount(40);
 });
+
+test('updater names active work and explains safe search cancellation without bypassing a save',async({page})=>{
+ let blocking=true;
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'fixture',instance:'old',supervised:true,updating:false,operations:{blocking:[{label:'Автосохранение черновика',count:1,seconds:5}],searches:0,passive:1}}}));
+ await page.route('**/api/update/check',r=>r.fulfill({json:{version:'fixture',instance:'old',branch:'fixture',supervised:true,available:true,head:'a'.repeat(40),target:'b'.repeat(40),behind:1,operations:{blocking:blocking?[{label:'Автосохранение черновика',count:1,seconds:5}]:[],searches:1,passive:0}}}));
+ await page.route('**/api/update/apply',r=>r.fulfill({status:409,json:{error:'Обновление пока невозможно: Автосохранение черновика (5 с). Заверши операции и повтори.'}}));
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ const updater=page.locator('.updater-card');
+ await expect(updater.getByRole('status')).toContainText('Сейчас выполняется: Автосохранение черновика');
+ await updater.getByRole('button',{name:'Проверить обновления'}).click();await expect(updater.getByRole('status')).toContainText('Автосохранение черновика');
+ page.once('dialog',d=>d.accept());await updater.getByRole('button',{name:'Обновить и перезапустить'}).click();
+ await expect(updater.getByRole('status')).toContainText('Обновление пока невозможно: Автосохранение черновика');
+ blocking=false;await updater.getByRole('button',{name:'Проверить обновления'}).click();
+ await expect(updater.getByRole('status')).toContainText('Поиск будет остановлен перед обновлением.');
+});

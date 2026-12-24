@@ -54,6 +54,7 @@ test('release fault lab: crash with a durable checkpoint restores once, rejects 
  const stream=await l.req('/api/generate',request);assert.equal(stream.status,200);
  const pending=stream.text().catch(()=>null);
  await eventually(()=>l.calls===1,'one provider start');
+ const operations=(await l.json('/api/update/status')).operations;assert.ok(operations.blocking.some(x=>x.label==='Генерация ответа'));
  const running=await eventually(async()=>{const list=await l.vault(s);return list.find(x=>x.status==='streaming'&&x.chars>0)},'persisted streaming checkpoint');
  assert.equal(running.canRestore,false);
  await l.json('/api/stories/'+s.id,{revision:s.revision,op:'rename',title:'should not mutate'},409);

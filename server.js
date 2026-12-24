@@ -48,6 +48,7 @@ import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {createLibrary,LibraryError,MAX_BYTES} from './lib/library-store.js';
 import {routes,assertPublicAssets} from './lib/public-assets.js';
+import {createRequestActivity,activeOperationMessage} from './lib/request-activity.js';
 // Fail before listening, including during an isolated Updater candidate check.
 await assertPublicAssets();
 const port=Number(process.env.PORT||8787);
@@ -102,6 +103,7 @@ const supervised=!!supervisorSession&&supervisorPid===process.ppid;
 const starbridge=createStarbridge(selection.base,{version});
 let archiveBusy=false,archiveProgress=null;
 let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false;
+const requestActivity=createRequestActivity();
 function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>process.exit(75));setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
@@ -182,20 +184,24 @@ const server=createServer(async(req,res)=>{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
       if(url.pathname.endsWith('/status')){
        if(req.method!=='GET')throw new LibraryError('GET required',405);
-       json(res,200,{instance,version,supervised,updating});return;
+       json(res,200,{instance,version,supervised,updating,operations:requestActivity.summary()});return;
       }
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>4096)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(updating||checking)throw new LibraryError('Update operation already running',409);
       if(url.pathname.endsWith('/check')){
-       checking=true;try{json(res,200,{...await inspectUpdate(project,{fetchRemote:true}),version,instance,supervised})}finally{checking=false}return;
+       checking=true;try{json(res,200,{...await inspectUpdate(project,{fetchRemote:true}),version,instance,supervised,operations:requestActivity.summary()})}finally{checking=false}return;
       }
       if(!supervised)throw new LibraryError('Start Starlight using npm start or the updated BAT launcher',409);
       if(b?.consent!==true)throw new LibraryError('Explicit update confirmation required');
-      if(activeRequests)throw new LibraryError('An operation is still running. Finish generation, imports or saves and retry.',409);
+      const blocked=requestActivity.summary().blocking;
+      if(blocked.length)throw new LibraryError(activeOperationMessage(blocked),409);
+      // Lock admission before cancelling exact read-only searches, then let
+      // their handlers settle. Passive catalog/static reads are not saves.
       updating=true;
       try{
+       if(!await requestActivity.cancelSearches())throw new LibraryError('Останавливаю поиск по историям. Повтори обновление через несколько секунд.',409);
        const value=await applyUpdate(project,{expected:b.expected,target:b.target,session:supervisorSession,pid:supervisorPid});
        res.once('finish',restartUpdatedServer);res.once('close',restartUpdatedServer);
        if(!res.destroyed)json(res,200,{...value,instance,restarting:true});else restartUpdatedServer();
@@ -204,6 +210,8 @@ const server=createServer(async(req,res)=>{
     }
     if(updating){json(res,503,{error:'Starlight is updating; retry after restart'});return}
     activeRequests++;
+    const activity=requestActivity.begin(req.method,url.pathname,{staticAsset:routes.has(url.pathname)});
+    if(activity.controller){const cancel=()=>{if(!req.complete)req.destroy()};activity.controller.signal.addEventListener('abort',cancel,{once:true})}
     try{
     if(url.pathname==='/api/migration/audit'){
      const controller=new AbortController();let timer;
@@ -729,8 +737,8 @@ const server=createServer(async(req,res)=>{
         let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8192)throw new LibraryError('Request too large',413);chunks.push(chunk)}
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
         if(!body||typeof body.query!=='string'||['cursor','character','persona','story','role','field','mode','trash','sort'].some(k=>body[k]!=null&&typeof body[k]!=='string'))throw new LibraryError('Invalid search');
-        const controller=new AbortController();res.once('close',()=>controller.abort());const timer=setTimeout(()=>controller.abort(),30000);
-        try{const value=await (body.mode==='chats'?sceneFinder.chatSearch(body,controller.signal):sceneFinder.search(body,controller.signal));if(!res.destroyed)json(res,200,value)}finally{clearTimeout(timer)}return;
+        const controller=activity.controller??new AbortController();res.once('close',()=>controller.abort());const timer=setTimeout(()=>controller.abort(),30000);
+        try{controller.signal.throwIfAborted();const value=await (body.mode==='chats'?sceneFinder.chatSearch(body,controller.signal):sceneFinder.search(body,controller.signal));if(!res.destroyed)json(res,200,value)}finally{clearTimeout(timer)}return;
        }
        if(req.method==='GET'&&url.pathname==='/api/stories'){json(res,200,await narrative.list());return}
        if(req.method==='POST'&&valid&&p.length===5&&p[4]==='materialize'){
@@ -822,7 +830,7 @@ const server=createServer(async(req,res)=>{
     if(req.method!=='GET'||!route){res.writeHead(404);res.end('Not found');return}
     try{let data=await readFile(new URL('./public/'+route[0],import.meta.url));if(pathname==='/')data=Buffer.from(data.toString('utf8').replace('content="STARLIGHT_INSTANCE_PLACEHOLDER"','content="'+instance+'"').replace('content="STARLIGHT_DRAFT_SCOPE_PLACEHOLDER"','content="'+draftScope+'"').replace('content="STARBRIDGE_PENDING_PLACEHOLDER"','content="'+(await pendingStarbridgeBrowser(selection.base)?'1':'0')+'"'));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors "+(pathname==='/'?"'self'":"'none'")+"; frame-src 'self'; base-uri 'none'"});res.end(data)}
     catch{res.writeHead(500);res.end('Read error')}
-    }finally{activeRequests--}
+    }finally{activity.finish();activeRequests--}
 });
 // Large local ZIP uploads may take longer than the default five-minute limit.
 server.requestTimeout=3600000;

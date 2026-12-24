@@ -6,6 +6,13 @@ async function api(path,body,signal){
  const v=await r.json();if(!r.ok)throw Error(v.error||'Updater unavailable');return v;
 }
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function operationHint(value){
+ const groups=Array.isArray(value?.blocking)?value.blocking:[];
+ const names=groups.slice(0,6).map(x=>String(x.label??'')+(x.count>1?' ×'+x.count:'')+(x.seconds>=3?' ('+x.seconds+' с)':'')).filter(Boolean);
+ return names.length?'Сейчас выполняется: '+names.join(', ')+(groups.length>6?' и ещё '+(groups.length-6):'')+'.':
+  value?.searches?'Поиск будет остановлен перед обновлением.':'';
+}
+
 const handoffKey='starlight-updater-handoff-v1';
 // The marker is per browser tab, one-shot, and scoped to the exact new server.
 // Drain it on startup even though the home widgets now load in the background.
@@ -17,7 +24,7 @@ export function mountUpdater(host){
  const card=el('section','panel-card updater-card'),title=el('h3','panel-section','✧ Starlight Updater'),version=el('p','panel-note','Версия…'),status=el('p','panel-note','Проверка по твоей команде. Никаких фоновых загрузок.'),check=el('button','','Проверить обновления'),apply=el('button','','Обновить и перезапустить'),bar=el('div','library-bar');
  check.type=apply.type='button';apply.disabled=true;bar.append(check,apply);status.setAttribute('role','status');card.append(title,version,bar,status);host.append(card);
  let info=null,busy=false;
- api('status').then(v=>{version.textContent='Версия '+v.version+(v.supervised?'':' · требуется запуск через npm start / новый BAT');}).catch(e=>{version.textContent=e.message});
+ api('status').then(v=>{if(busy||info)return;version.textContent='Версия '+v.version+(v.supervised?'':' · требуется запуск через npm start / новый BAT');const hint=operationHint(v.operations);if(hint)status.textContent=hint;}).catch(e=>{if(!busy&&!info)version.textContent=e.message});
  check.onclick=async()=>{
   if(busy)return;busy=true;info=null;apply.disabled=check.disabled=true;status.textContent='Проверяю текущую ветку…';
   const loader=beginLoading('✧ Starlight Updater',{sky:'updater',detail:'Checking Git upstream…'});
@@ -25,7 +32,7 @@ export function mountUpdater(host){
    const v=await api('check',{});info=v;
    version.textContent='Версия '+v.version+' · '+v.branch+' · '+v.head.slice(0,7);
    status.textContent=v.blocked?v.blocked:v.available?('Доступно обновление · '+v.behind+' коммит(ов) · '+v.target.slice(0,7)):'Ты на актуальной версии';
-   if(!v.supervised)status.textContent+=' · Запусти новый launcher для автообновления.';
+   if(!v.supervised)status.textContent+=' · Запусти новый launcher для автообновления.';const hint=operationHint(v.operations);if(hint)status.textContent+=' · '+hint;
   }catch(e){status.textContent=e.message}
   finally{loader.end();busy=false;check.disabled=false;apply.disabled=!(info?.available&&!info.blocked&&info.supervised)}
  };
