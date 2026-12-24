@@ -137,3 +137,42 @@ test('time travel is opt-in per story; disabled requests omit both special instr
  await assert.rejects(memoryAction(disabled,{type:'temporal-travel',enabled:'true'},[],async()=>{}));
  assert.equal((await memoryAction(enabled,{type:'temporal-travel',enabled:false},[],async()=>{})).temporalTravelEnabled,false);
 });
+
+test('exact clock within an archived original wins over an earlier header; later dialogue is conditional',async()=>{
+ const before=ref(31,scene('Sat, 12 | Oct','17:00','Earlier scene.'));
+ const send='"I will meet you at the old station," said Jo.';
+ const reply='"We will leave only at eight," Eli said.';
+ const source=ref(32,scene('Sat, 12 | Oct','19:08','Eli poured tea.\n\n[MEANWHILE - Station office · 18:42]\n'+send+'\n\n[MEANWHILE - END]\n\n[LOCATION CHANGE - Eli’s house]\nAt 18:50 the message arrived.\n\n'+reply));
+ const later=ref(33,scene('Sat, 12 | Oct','21:00','LATER_OUTCOME_MUST_NOT_APPEAR.'));
+ const old=ref(34,scene('Tue, 15 | Oct','13:35','The traveler looked at the photo.'));
+ const played=ref(35,scene('Sat, 12 | Oct','18:42','The traveler rewound time.\n[DATE CHANGE - Sat, 12 | Oct]\n[TIMESKIP - Tue 13:38 ↩ Sat 18:42]\nThe traveler arrived.',[{op:'BRANCH',id:'changed'}]));
+ const rs=[before,source,later,old,played],refs=rs.map(x=>x._memoryRef),read=async q=>rs.find(r=>r._memoryRef.id===q.id);
+ let s=structuredClone(memory);
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:3},refs,read);
+ s=await memoryAction(s,{type:'draft-edit',id:s.draft.id,text:'A broad summary of an earlier day.'},refs,read);
+ s=await memoryAction(s,{type:'volume-apply',id:s.draft.id},refs,read);
+ const saved=JSON.stringify({rs,s}),p=compileScene(rs,s);
+ const refBlock=block(p);assert.ok(refBlock);
+ assert.match(refBlock.content,/source m2/);assert.match(refBlock.content,/Exact internal destination marker/);
+ assert.ok(refBlock.content.includes(send));assert.ok(refBlock.content.includes(reply));
+ assert.ok(refBlock.content.includes('At 18:50 the message arrived.'));
+ assert.ok(refBlock.content.indexOf(send)<refBlock.content.indexOf(reply));
+ assert.match(refBlock.content,/not events already completed in the new timeline/);
+ assert.match(refBlock.content,/If intervention occurs first, disregard subsequent old actions and dialogue/);
+ assert.doesNotMatch(refBlock.content,/LATER_OUTCOME_MUST_NOT_APPEAR/);
+ assert.equal(JSON.stringify({rs,s}),saved);assert.ok(p.memory.budgetAllocation.mandatory<=24000);
+});
+test('dialogue clocks, conflicting date changes and ambiguous internal anchors do not select later sources',()=>{
+ const earlier=ref(41,scene('Sat, 12 | Oct','18:00','Earlier scene.'));
+ const prior=ref(42,scene('Tue, 15 | Oct','13:35','The traveler looked at a photo.'));
+ const jump=ref(43,scene('Sat, 12 | Oct','18:42','The traveler rewound time.\n[DATE CHANGE - Sat, 12 | Oct]\n[TIMESKIP - Tue 13:38 ↩ Sat 18:42]\nThe traveler arrived.'));
+ const m='[MEANWHILE - Station office · 18:42]\nA source.';
+ for(const prose of ['"Meet at 18:42."','[DATE CHANGE - Sun, 13 | Oct]\n'+m,'[LOCATION CHANGE - Station · Sun, 13 | Oct · 18:42]\nConflict.',m+'\n[LOCATION CHANGE - Office · 18:42]\nDuplicate.', '\x60\x60\x60\n'+m+'\n\x60\x60\x60']){
+  const other=ref(44,scene('Sat, 12 | Oct','19:08',prose));
+  const r=temporalAnchor([earlier,other,prior,jump],'Continue.',estimate,1600);
+  assert.equal(r.source.id,earlier._memoryRef.id);assert.match(r.content,/Earlier baseline only/);
+ }
+ const a=ref(45,scene('Sat, 12 | Oct','19:08',m));
+ const b=ref(46,scene('Sat, 12 | Oct','19:40',m));
+ assert.equal(temporalAnchor([earlier,a,b,prior,jump],'Continue.',estimate,1600).source,null);
+});
