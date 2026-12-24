@@ -356,7 +356,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
 
    note(switches,'Экспериментальный смысловой поиск через локальные модели E5 и BGE. Требует включённого Умного контекста. При недоступности моделей работает обычная память. Без дополнительных API-запросов.');
    const temporalTravel=field(switches,'✧ Путешествия во времени',s.temporalTravelEnabled===true,'checkbox');
-   note(switches,'Только для этой истории. При откате модель получает правила остановки на прибытии и поиск исходной сцены. В выключенном режиме эти подсказки не отправляются.');
+   note(switches,'Только для этой истории. При откате модель получает правила остановки на прибытии, поиск исходной сцены и «Эффект бургера» — сверку событий по месту и времени. В выключенном режиме эти подсказки не отправляются.');
    const psycheControls=details(settings,'✧ Psyche · психологическая память');
    const psycheEnabled=field(psycheControls,'✧ Psyche · психологическая память',(global?.psycheEnabled??s.psycheEnabled)!==false,'checkbox');
    note(psycheControls,'Предлагает модели отмечать важные изменения в рекапах и возвращает значимые переживания, убеждения и открытые вопросы.');
