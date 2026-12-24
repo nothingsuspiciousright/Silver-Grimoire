@@ -369,3 +369,32 @@ test('switching a preset survives immediate close even if its editor cannot load
  await expect(pick).toHaveValue(b.id);
  expect((await (await page.request.get('/api/spectrum/shared')).json()).settings.preset).toBe(b.id);
 });
+
+test('Assistant inherits shared output and editing it preserves independent context and RP limit',async({page})=>{
+ await page.goto('/');
+ const headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const post=async(path,data)=>{const r=await page.request.post(path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()};
+ const shared=(await (await page.request.get('/api/spectrum/shared')).json()).settings??{};
+ await post('/api/spectrum/shared',{settings:{...shared,preset:null,context:100000,output:15000}});
+ const created=await post('/api/stories',{title:'Assistant Output '+randomUUID(),assistant:true});
+ const assistant=await post('/api/stories/'+created.id,{revision:created.revision,op:'spectrum',settings:{context:64000,output:4096}});
+ await page.evaluate(async id=>{const {openStory}=await import('/narrative.js');return openStory(id)},assistant.id);
+ const openPrompt=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт',exact:true}).click()};
+ const output=page.getByLabel('Резерв ответа / лимит генерации',{exact:true}),context=page.getByLabel('Контекст',{exact:true});
+ await openPrompt();await expect(output).toHaveValue('15000');await expect(context).toHaveValue('64000');
+ await output.fill('12000');
+ await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings.output).toBe(12000);
+ const unchangedAssistant=await (await page.request.get('/api/stories/'+assistant.id)).json();
+ expect(unchangedAssistant.revision).toBe(assistant.revision);expect(unchangedAssistant.spectrum.context).toBe(64000);
+ const saved=(await (await page.request.get('/api/spectrum/shared')).json()).settings;
+ expect(saved.context).toBe(100000);expect(saved.output).toBe(12000);
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
+ const rp=await post('/api/stories',{title:'RP Output '+randomUUID(),text:'Opening'});
+ await page.evaluate(async id=>{const {openStory}=await import('/narrative.js');return openStory(id)},rp.id);
+ await openPrompt();await expect(output).toHaveValue('12000');await expect(context).toHaveValue('100000');
+ await output.fill('16000');
+ await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings.output).toBe(16000);
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
+ await page.evaluate(async id=>{const {openStory}=await import('/narrative.js');return openStory(id)},assistant.id);
+ await openPrompt();await expect(output).toHaveValue('16000');await expect(context).toHaveValue('64000');
+});

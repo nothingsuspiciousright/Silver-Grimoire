@@ -92,7 +92,7 @@ export function mountSpectrum(parent){
   const n=++loading,[data,shared,format]=await Promise.all([api(),api('/shared'),api('/format')]);if(!live()||n!==loading)return;catalog=data.items;common=shared.settings;formatState=format;await render(selected);
  }
  async function render(selected){
-  const finish=panelPaint(body);body.replaceChildren();const state={...(story?.spectrum??{}),...(common??{}),...(story?.assistant?{context:story.spectrum?.context??100000,output:story.spectrum?.output??4096}:{})};
+  const finish=panelPaint(body);body.replaceChildren();const state={...(story?.spectrum??{}),...(common??{}),...(story?.assistant?{context:story.spectrum?.context??100000,output:common?.output??story.spectrum?.output??4096}:{})};
   body.append(el('h3','panel-section','✧ Spectrum · Prompt Manager'),el('p','panel-note','Импортированные пресеты сохраняются отдельными ревизиями. Инспектор использует последнюю сохранённую ревизию пресета.'));
   const presetBar=el('div','preset-transfer-bar');body.append(presetBar);
   const choose=choice(presetBar,'Пресет',[['','Встроенный минимальный'],...catalog.map(x=>[x.id,x.name])],selected??state.preset??'');
@@ -143,7 +143,7 @@ export function mountSpectrum(parent){
   const settings=el('section','panel-card');body.append(settings);
   const order=choice(settings,'Порядок пресета',[['100001','100001 · стандартный']],state.orderKey??'100001');order.parentElement.hidden=true;
   const context=field(settings,'Контекст',state.context??100000,'number'),output=field(settings,'Резерв ответа / лимит генерации',state.output??4096,'number');
-  settings.append(el('p','panel-note','Один лимит для резервирования контекста и HTTP-запроса (max_tokens / maxOutputTokens). Импортированный пресет не переопределяет эти значения.'));
+  settings.append(el('p','panel-note','Лимит ответа общий для RP и Assistant, для резервирования контекста и HTTP-запроса (max_tokens / maxOutputTokens). Контекст Assistant остаётся отдельным. Импортированный пресет не переопределяет эти значения.'));
   const scenario={value:state.scenario??''};
   const note=field(settings,'Author’s Note',state.note?.text??'','textarea'),enabled=field(settings,'Включить Author’s Note',state.note?.enabled??false,'checkbox'),depth=field(settings,'Глубина Author’s Note',state.note?.depth??4,'number'),noteRole=choice(settings,'Роль Author’s Note',[['system','system'],['user','user'],['assistant','assistant']],state.note?.role??'system'),freq=field(settings,'Частота Author’s Note',state.note?.frequency??1,'number');
   const notePosition=choice(settings,'Положение Author’s Note',[['depth','На глубине истории'],['before-main','Перед Main Prompt'],['after-main','После Main Prompt']],state.note?.position??'depth');
@@ -151,8 +151,8 @@ export function mountSpectrum(parent){
   const inspect=el('details','panel-card spectrum-inspector');body.append(inspect);inspect.append(el('summary','','Предпросмотр промпта · локально'));
   const result=el('div','spectrum-result');
   settings.append(el('p','panel-note','Пресет и общие параметры RP применяются ко всем RP-историям автоматически. Author’s Note (текст и все параметры) общий для RP-историй.'));
-  const localValue=v=>story?{...(story.assistant?{context:v.context,output:v.output}:{})}:null;
-  const globalValue=v=>{const {scenario,summary,note,...shared}=v;return story?.assistant?{...shared,context:common?.context??100000,output:common?.output??4096}:shared};
+  const localValue=v=>story?{...(story.assistant?{context:v.context}:{})}:null;
+  const globalValue=v=>{const {scenario,summary,note,...shared}=v;return story?.assistant?{...shared,context:common?.context??100000}:shared};
   // Do not silently promote an imported or legacy chat note when changing an
   // unrelated setting. Only an explicit note edit updates the shared note.
   let noteVersion=0,savedNoteVersion=0;

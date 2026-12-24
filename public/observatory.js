@@ -254,7 +254,7 @@ function requestValues(row){
  return result;
 }
 function currentValues(s,common){
- const p=selectedConnection(s.id),settings={...(s.spectrum??{}),...(!s.assistant?common??{}:{})};
+ const p=selectedConnection(s.id),settings={...(s.spectrum??{}),...(!s.assistant?common??{}:{output:common?.output??s.spectrum?.output??4096})};
  const v={Модель:p?.model??'ручной режим',Профиль:p?.name??'нет',Протокол:p?.selection?.protocol??'авто / ручной',Пресет:s.assistant?'Assistant':settings.preset??'встроенный',Контекст:settings.context??100000,'Резерв ответа':settings.output??4096,Сообщений:s.messages,Streaming:p?.stream!==false,Usage:p?.usage===true,Media:p?.media===true,'Prompt Post-Processing':p?.promptPostProcessing??'none'};
  for(const k of ['temperature','top_p','frequency_penalty','presence_penalty','reasoning'])v[k]=p?.[k]|| (p?.[k]===0?0:k==='reasoning'?'Auto · Provider Default':'не отправляется');
  return v;

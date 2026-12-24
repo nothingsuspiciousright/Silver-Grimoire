@@ -1281,3 +1281,31 @@ test('provider error after narrative bytes preserves recoverable text; explicit 
  await assert.rejects(vault.restore(entry.id,{revision:saved.revision,restoreLegacyCopyOnly:true}),e=>e.status===409);
  assert.equal(calls,2);
 });
+
+test('Assistant uses current shared response ceiling for preview and outgoing requests without changing its local context',async t=>{
+ const {id,n,s,story}=await setup(t);
+ let assistant=await n.create({title:'Assistant output fixture',assistant:true});
+ // Legacy assistants have a local saved 4096 limit and different context.
+ assistant=await n.mutate(assistant.id,{revision:assistant.revision,op:'spectrum',settings:{context:64000,output:4096}});
+ assert.equal((await s.preview({story:assistant.id,revision:assistant.revision,draft:'First'})).settings.output,4096);
+ await s.saveShared({settings:{context:100000,output:15000}});
+ const rp=await s.preview({story:story.id,revision:story.revision,draft:'RP'});
+ const plain=await s.preview({story:assistant.id,revision:assistant.revision,draft:'Question'});
+ assert.equal(rp.settings.context,100000);assert.equal(rp.settings.output,15000);
+ assert.equal(plain.settings.context,64000);assert.equal(plain.settings.output,15000);assert.equal(plain.budget.output,15000);
+ assert.equal(plain.settings.preset,null);assert.equal(plain.settings.recapOnly,false);
+ assert.equal((await s.preview({story:assistant.id,revision:assistant.revision,settings:{context:64000,output:4096},draft:'Old client'})).settings.output,15000);
+ const outgoing=[];
+ const generate=createGeneration(n,s,id,async(url,o)=>{outgoing.push(JSON.parse(o.body));return success()});
+ assistant=await generate({story:assistant.id,revision:assistant.revision,draft:'Question',connection:config},signal(),()=>{});
+ assert.equal(outgoing.at(-1).max_tokens,15000);
+ assert.equal((await n.snapshot(assistant.id)).spectrum.context,64000);
+ assert.equal((await s.shared()).context,100000);
+ await s.saveShared({settings:{...(await s.shared()),output:12000}});
+ assistant=await generate({story:assistant.id,revision:assistant.revision,draft:'Another',connection:config},signal(),()=>{});
+ assert.equal(outgoing.at(-1).max_tokens,12000);
+ assert.equal((await s.preview({story:story.id,revision:story.revision,draft:'RP again'})).settings.output,12000);
+ const fresh=await n.create({title:'Fresh Assistant',assistant:true});
+ const freshPreview=await s.preview({story:fresh.id,revision:fresh.revision,draft:'New'});
+ assert.equal(freshPreview.settings.context,100000);assert.equal(freshPreview.settings.output,12000);
+});
