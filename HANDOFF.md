@@ -1,5 +1,14 @@
 # ✧ Handoff — current development checkpoint
 
+## 24 December 2026 · Scene Finder responsiveness and branch grouping
+
+Parent [78a7832e](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/78a7832e7d795693c1c5223da699bcb30d7ed349). Owner reported delayed UI and page reload after a library-wide search without matches in roughly 15,000 messages; refresh recovered. The exact phone stall is not independently reproduced.
+
+- Cold normal searches no longer silently build a full persistent Bloom index. They scan all selected original text exactly, reuse eligible existing shards, and open a native immutable revision once per story per search request. Ordered prefetch has no persistent text cache. Explicit Index entire library continues to build/resume with cooperative yields and abort handling; overlarge blocks remain exact-searchable and are counted separately instead of truncating or claiming an index.
+- Actual localhost fixture, 100 synthetic chats / 15,000 lengthy messages: ordinary negative search before 6,370 ms in 5 requests, after 1,407 ms in 1 request; all 15,000 visited, zero errors. Concurrent identity request p95 31→20 ms, character stats 23→11 ms in those runs. Explicit index build 4,654 ms; warm negative search 127 ms. Single-run measurements on this environment, not phone timings. Mobile Chromium with real backend: search completed in 1,853 ms, character/persona panels opened in 77/79 ms, reload 114 ms. No provider calls.
+- Scene Finder now groups hits by actual branch ancestry in collapsible original-chat cards. Shared immutable row ID plus exact selected text/author identifies one result within the lineage; changed swipes, independent clones and distinct sources remain separate. Each alternate branch destination remains navigable with the revision guard. Group headers, hits and alternate destinations are rendered in bounded pages of 40. Cancel, close and between-request yields prevent a runaway cursor loop.
+- Tests: `test/scene-finder.test.js`, `test/astral-library-evidence.test.js` and four Scene Finder scenarios per browser profile in `browser/shell.spec.mjs`. Combined local suite 1,610 passed, 38 skipped, zero failed; eight browser checks passed. Need real owner retest on Android; do not claim the exact phone issue is closed from emulation alone.
+
 ## 24 December 2026 · Storage resilience, Starbridge and measured Android
 
 Working branch `experiment/silly-streaming`, parent [c77918f](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/c77918fa501eefa20a17d0e17b919c8fae106aee). Do not merge main or tag until release gates are accepted. The parent passed 1,591 local tests (38 skipped, zero failures). GitHub run [51595136445](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/51595136445) failed three times with empty step lists and log storage unavailable; this is not a confirmed test failure or a green CI result.

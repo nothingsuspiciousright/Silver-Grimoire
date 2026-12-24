@@ -880,23 +880,83 @@ export function mountSceneFinder(parent,close){
  const current=currentStory();if(!current){scope.options[1].disabled=true;scope.options[2].disabled=true}else if(!current.identity?.character)scope.options[2].disabled=true;
  const field=select('Область текста',[['all','Весь текст'],['prose','Повествование'],['recap','Только рекапы']]);filters.append(scope,character,persona,role,field);if(current)scope.value='current';
  fetch('/api/identity').then(r=>r.ok?r.json():{items:[]}).then(v=>{if(!root.isConnected)return;for(const x of v.items.filter(x=>['character','persona'].includes(x.kind))){const o=el('option','',x.name);o.value=x.id;(x.kind==='character'?character:persona).append(o)}}).catch(()=>{});
- let controller=null,cursor=null,request=null,seq=0,pages=[],page=0,total=0,visited=0,indexed=0,errors=0,complete=false;
- const search=button('Найти',()=>start()),buildIndex=button('✧ Index entire library',()=>start(true)),stop=button('Остановить',()=>{controller?.abort();stop.disabled=true;status.textContent='Останавливаю поиск…'}),more=button('Показать ещё',()=>advance()),prev=button('‹ Предыдущие',()=>{if(page>0){page--;paint()}}),next=button('Следующие ›',()=>{if(page+1<pages.length){page++;paint()}});
+ const PAGE_SIZE=40,groups=new Map();
+ let controller=null,cursor=null,request=null,seq=0,page=0,total=0,visited=0,indexed=0,unindexed=0,errors=0,complete=false,openGroup=null;
+ const search=button('Найти',()=>start()),buildIndex=button('✧ Index entire library',()=>start(true)),stop=button('Остановить',()=>{controller?.abort();stop.disabled=true;status.textContent='Останавливаю поиск…'}),more=button('Показать ещё',()=>advance()),prev=button('‹ Предыдущие',()=>{if(page>0){page--;paint()}}),next=button('Следующие ›',()=>{if((page+1)*PAGE_SIZE<groups.size){page++;paint()}});
  stop.disabled=more.disabled=true;nav.append(prev,next,more);
  root.append(query,filters,el('div','library-bar'),status,list,nav);root.children[2].append(search,buildIndex,stop);parent.append(root);
  const dialog=parent.closest('dialog'),cleanup=()=>{seq++;controller?.abort();observer.disconnect();dialog?.removeEventListener('close',cleanup)};
  const observer=new MutationObserver(()=>{if(!root.isConnected)cleanup()});observer.observe(parent,{childList:true,subtree:true});dialog?.addEventListener('close',cleanup,{once:true});
  function highlightedSnippet(hit){const p=el('p','scene-snippet'),h=hit.highlight;if(h&&Number.isInteger(h.start)&&Number.isInteger(h.length)&&h.start>=0&&h.length>0&&h.start+h.length<=hit.snippet.length)p.append(document.createTextNode(hit.snippet.slice(0,h.start)),el('mark','scene-match',hit.snippet.slice(h.start,h.start+h.length)),document.createTextNode(hit.snippet.slice(h.start+h.length)));else p.textContent=hit.snippet;return p}
- function paint(){list.replaceChildren();for(const hit of pages[page]??[]){const card=el('article','panel-card scene-hit');card.append(el('h3','',hit.title),el('p','panel-note',(hit.name||hit.role)+' · #'+(hit.index+1)+(hit.lazy?' · архив':'')),highlightedSnippet(hit),button('К сообщению',async()=>{try{const v=await(await api('/'+hit.story)).json();if(v.revision!==hit.revision&&!(hit.lazy&&v.lazy))throw Error('История изменилась. Повтори поиск.');if(await openStory(hit.story,hit.index,()=>root.isConnected&&(!dialog||dialog.open)))close()}catch(e){status.textContent=e.message}}));list.append(card)}
- prev.disabled=page<=0;next.disabled=page+1>=pages.length;more.disabled=!!controller||complete||!request;
- if(!request){status.textContent='';status.dataset.state='ready';list.append(el('p','panel-empty','Введи фразу, чтобы найти её в историях.'));return}if(request.mode==='index'){status.dataset.state=errors?'warning':'ready';status.textContent='✧ Astral Index · '+visited+' сообщений обработано · '+indexed+' индексировано или переиспользовано'+(errors?' · ошибок '+errors:'')+(complete?' · индекс готов':' · можно продолжить');return}if(complete&&!total)list.append(el('p','panel-empty',errors?'Совпадений в проверенных историях нет. Некоторые истории пропущены.':'Совпадений не найдено.'));status.dataset.state=errors?'warning':'ready';status.textContent='Найдено '+total+' сообщений · проверено '+visited+' · индекс '+indexed+(errors?' · пропущено повреждённых историй: '+errors:'')+(complete?' · поиск завершён':' · поиск можно продолжить')+(pages.length?' · порция '+(page+1)+'/'+pages.length:'');
+ // A shared immutable message is one result only within its lineage. Keep
+ // each branch destination: a different selected text has its own sharedKey.
+ // Without verified lineage metadata, do not guess from duplicate text.
+ function addHits(hits){let added=0;
+  for(const hit of hits){
+   const confirmedLineage=typeof hit.lineageId==='string'&&!!hit.lineageId,lineage=confirmedLineage?hit.lineageId:hit.story;
+   let group=groups.get(lineage);
+   if(!group){group={id:lineage,title:hit.lineageTitle||hit.title,rows:new Map(),page:0};groups.set(lineage,group)}
+   else if(hit.lineageTitle)group.title=hit.lineageTitle;
+   const occurrence=JSON.stringify([hit.story,hit.revision,hit.index]),key=confirmedLineage&&typeof hit.sharedKey==='string'&&hit.sharedKey?'shared:'+hit.sharedKey:'occurrence:'+occurrence;
+   let item=group.rows.get(key);
+   if(!item){item={primary:hit,occurrences:new Map()};group.rows.set(key,item);added++}
+   item.occurrences.set(occurrence,{story:hit.story,title:hit.title,revision:hit.revision,index:hit.index,lazy:hit.lazy});
+   if(hit.story===lineage&&item.primary.story!==lineage)item.primary=hit;
+  }
+  total+=added;return added;
  }
- async function advance(){if(controller||complete||!request)return;const ticket=++seq,c=new AbortController();controller=c;stop.disabled=false;more.disabled=true;status.dataset.state='loading';status.textContent='Ищу по историям…';let accumulated=[],failure='';
-  try{do{const r=await fetch('/api/stories/search',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...request,cursor,limit:40-accumulated.length}),signal:c.signal});const v=await r.json();if(!r.ok)throw Error(v.error||'Ошибка поиска');if(ticket!==seq||!root.isConnected)return;cursor=v.next;complete=!cursor;visited+=v.visited;indexed+=v.indexed??0;errors+=v.errors.length;accumulated.push(...v.hits);total+=v.hits.length;status.textContent=request.mode==='index'?'✧ Индексация библиотеки · '+visited+' сообщений':'Проверено '+visited+' сообщений · найдено '+total;
-  }while(!complete&&accumulated.length<40&&!c.signal.aborted);
+ async function jump(hit){try{const v=await(await api('/'+hit.story)).json();if(v.revision!==hit.revision&&!(hit.lazy&&v.lazy))throw Error('История изменилась. Повтори поиск.');if(await openStory(hit.story,hit.index,()=>root.isConnected&&(!dialog||dialog.open)))close()}catch(e){status.textContent=e.message}}
+ function hitCard(group,item){
+  const hit=item.primary,card=el('article','panel-card scene-hit'),where=hit.story===group.id?'Исходный чат':'Ветка: '+hit.title;
+  card.append(el('h3','',where),el('p','panel-note',(hit.name||hit.role)+' · #'+(hit.index+1)+(hit.lazy?' · архив':'')),highlightedSnippet(hit),button('К сообщению',()=>jump(hit)));
+  const alternates=[...item.occurrences.values()].filter(v=>v.story!==hit.story||v.revision!==hit.revision||v.index!==hit.index);
+  if(alternates.length){const details=el('details','scene-occurrences'),body=el('div','scene-occurrence-list');details.append(el('summary','','Другие места · '+alternates.length),body);let at=0;
+   function renderOccurrences(){
+    body.replaceChildren();for(const v of alternates.slice(at*PAGE_SIZE,(at+1)*PAGE_SIZE))body.append(button((v.story===group.id?'Исходный чат':v.title)+' · #'+(v.index+1),()=>jump(v)));
+    if(alternates.length>PAGE_SIZE){const bar=el('div','library-bar scene-group-nav'),before=button('‹ Места',()=>{at--;renderOccurrences()}),after=button('Места ›',()=>{at++;renderOccurrences()});before.disabled=!at;after.disabled=(at+1)*PAGE_SIZE>=alternates.length;bar.append(before,el('span','panel-note','Порция '+(at+1)+'/'+Math.ceil(alternates.length/PAGE_SIZE)),after);body.append(bar)}
+   }
+   details.addEventListener('toggle',()=>{if(!details.isConnected)return;if(details.open){for(const other of card.closest('.scene-group')?.querySelectorAll('.scene-occurrences[open]')??[])if(other!==details)other.open=false;renderOccurrences()}else body.replaceChildren()});card.append(details);
+  }
+  return card;
+ }
+ function renderGroup(group,body){
+  body.replaceChildren();const rows=[...group.rows.values()],pages=Math.ceil(rows.length/PAGE_SIZE);
+  group.page=Math.max(0,Math.min(group.page,pages-1));
+  for(const item of rows.slice(group.page*PAGE_SIZE,(group.page+1)*PAGE_SIZE))body.append(hitCard(group,item));
+  if(pages>1){const bar=el('div','library-bar scene-group-nav'),before=button('‹ Сообщения',()=>{group.page--;renderGroup(group,body)}),after=button('Сообщения ›',()=>{group.page++;renderGroup(group,body)});before.disabled=group.page===0;after.disabled=group.page+1>=pages;bar.append(before,el('span','panel-note','Порция '+(group.page+1)+'/'+pages),after);body.append(bar)}
+ }
+ function groupCard(group){
+  const details=el('details','panel-card scene-group'),summary=el('summary'),body=el('div','scene-group-body');summary.append(el('span','scene-group-title',group.title),el('span','scene-group-count',group.rows.size+' сообщ.'));details.append(summary,body);
+  details.open=openGroup===group.id;if(details.open)renderGroup(group,body);
+  // Only one expanded chat is mounted at a time. Navigation stays bounded
+  // even for a very large result set or many branches.
+  details.addEventListener('toggle',()=>{
+   if(!details.isConnected)return;
+   if(details.open){openGroup=group.id;for(const other of list.querySelectorAll('details.scene-group[open]'))if(other!==details)other.open=false;if(!body.hasChildNodes())renderGroup(group,body)}
+   else{if(openGroup===group.id)openGroup=null;body.replaceChildren()}
+  });return details;
+ }
+ function paint(){
+  list.replaceChildren();const groupPages=Math.ceil(groups.size/PAGE_SIZE);page=Math.max(0,Math.min(page,groupPages-1));for(const group of [...groups.values()].slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE))list.append(groupCard(group));
+  prev.disabled=page<=0;next.disabled=page+1>=groupPages;more.disabled=!!controller||complete||!request;
+  if(!request){status.textContent='';status.dataset.state='ready';list.append(el('p','panel-empty','Введи фразу, чтобы найти её в историях.'));return}
+  if(request.mode==='index'){status.dataset.state=errors?'warning':'ready';status.textContent='✧ Astral Index · '+visited+' сообщений обработано · '+indexed+' индексировано или переиспользовано'+(unindexed?' · без индекса '+unindexed+' (доступны поиску)':'')+(errors?' · ошибок '+errors:'')+(complete?' · индекс готов':' · можно продолжить');return}
+  if(complete&&!total)list.append(el('p','panel-empty',errors?'Совпадений в проверенных историях нет. Некоторые истории пропущены.':'Совпадений не найдено.'));
+  status.dataset.state=errors?'warning':'ready';status.textContent='Найдено '+total+' сообщений · чатов '+groups.size+' · проверено '+visited+' · индекс '+indexed+(errors?' · пропущено повреждённых историй: '+errors:'')+(complete?' · поиск завершён':' · поиск можно продолжить')+(groupPages>1?' · порция чатов '+(page+1)+'/'+groupPages:'');
+ }
+ async function advance(){if(controller||complete||!request)return;const ticket=++seq,c=new AbortController();controller=c;stop.disabled=false;more.disabled=true;status.dataset.state='loading';status.textContent='Ищу по историям…';let added=0,failure='';
+  try{do{
+   const before=cursor,r=await fetch('/api/stories/search',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...request,cursor,limit:PAGE_SIZE}),signal:c.signal});const v=await r.json();if(!r.ok)throw Error(v.error||'Ошибка поиска');if(ticket!==seq||!root.isConnected)return;
+   if(v.next&&v.next===before)throw Error('Поиск не продвинулся. Попробуй начать заново.');
+   cursor=v.next;complete=!cursor;visited+=v.visited;indexed+=v.indexed??0;unindexed+=v.unindexed??0;errors+=v.errors.length;added+=addHits(v.hits);status.textContent=request.mode==='index'?'✧ Индексация библиотеки · '+visited+' сообщений':'Проверено '+visited+' сообщений · найдено '+total;
+   // Cooperatively yield between cursor requests so closing the dialog, the
+   // Stop button and other UI work can take effect before the next page.
+   if(!complete&&added<PAGE_SIZE&&!c.signal.aborted)await new Promise(resolve=>setTimeout(resolve,25));
+  }while(!complete&&added<PAGE_SIZE&&!c.signal.aborted&&ticket===seq&&root.isConnected);
   }catch(e){if(ticket===seq&&!c.signal.aborted)failure=e.message}
-  finally{if(ticket===seq&&root.isConnected){if(accumulated.length){pages.push(accumulated);page=pages.length-1}controller=null;stop.disabled=true;paint();if(failure){status.dataset.state='error';status.textContent=failure+' · ранее найдено '+total;}else if(c.signal.aborted)status.textContent='Поиск остановлен · найдено '+total+' · можно продолжить'}}
+  finally{if(ticket===seq&&root.isConnected){controller=null;stop.disabled=true;paint();if(failure){status.dataset.state='error';status.textContent=failure+' · ранее найдено '+total;}else if(c.signal.aborted)status.textContent='Поиск остановлен · найдено '+total+' · можно продолжить'}}
  }
- function start(indexOnly=false){seq++;controller?.abort();controller=null;const q=query.value.trim();if(!q&&!indexOnly){status.textContent='Введи фразу для поиска';return}request={query:q,field:field.value,role:role.value,character:scope.value==='character'?current?.identity?.character??'':character.value,persona:persona.value,story:scope.value==='current'?current?.id??'':''};if(indexOnly)request={mode:'index',query:'',field:'all'};cursor=null;pages=[];page=total=visited=indexed=errors=0;complete=false;list.replaceChildren();advance()}
+ function start(indexOnly=false){seq++;controller?.abort();controller=null;const q=query.value.trim();if(!q&&!indexOnly){status.textContent='Введи фразу для поиска';return}request={query:q,field:field.value,role:role.value,character:scope.value==='character'?current?.identity?.character??'':character.value,persona:persona.value,story:scope.value==='current'?current?.id??'':''};if(indexOnly)request={mode:'index',query:'',field:'all'};cursor=null;groups.clear();openGroup=null;page=total=visited=indexed=unindexed=errors=0;complete=false;list.replaceChildren();advance()}
+
  query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();start()}};paint();
 }

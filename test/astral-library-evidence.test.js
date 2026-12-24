@@ -56,3 +56,24 @@ test('incremental fact index matches full rebuild on append, edit, rollback, ali
  assert.deepEqual(run(facts).incremental,{reusedRows:0,builtRows:2});
  assert.deepEqual(run(facts,entities,links,{...storage,story:'b'.repeat(32)}).incremental,{reusedRows:0,builtRows:2});
 });
+
+test('cold search never constructs a persistent index; oversized explicit shards stay searchable',async t=>{
+ const {readdir}=await import('node:fs/promises');const root=await mkdtemp(join(tmpdir(),'astral-library-cold-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const story={id:'b'.repeat(32),messages:65,revision:1};
+ const data=Array.from({length:65},(_,i)=>({mes:i===0?'x'.repeat(66000)+' silver lantern':i===64?'Golden key':'ordinary text'}));
+ let reads=0,loads=0;
+ const n={searchIndexKeys:async()=>['a','b'],searchSnapshot:async()=>{loads++;return {keys:['a','b'],async *rows(start,end,signal){for(let i=start;i<end;i++){signal?.throwIfAborted();reads++;yield {index:i,row:data[i],refId:String(i)}}}}}};
+ const idx=createLibraryIndex(root,n),collect=async(q,indexOnly=false,signal)=>{const out=[];for await(const row of idx.rows(story,signal,0,q,indexOnly))out.push(row);return out};
+ assert.equal((await collect('silver lantern')).length,65);assert.equal(loads,1);assert.equal(reads,65);assert.deepEqual(await readdir(root),[]);
+ const explicit=await collect('',true);assert.deepEqual(explicit.map(x=>[x.skipped,x.indexed,x.unindexed]),[[64,false,true],[1,true,false]]);
+ reads=0;const warm=await collect('silver lantern');assert.equal(reads,64);assert.ok(warm.some(x=>x.row?.mes.includes('silver lantern')));
+ reads=0;const gold=await collect('golden key');assert.equal(reads,65);assert.ok(gold.some(x=>x.row?.mes==='Golden key'));
+});
+
+test('cancelled explicit indexing does not publish a background partial index',async t=>{
+ const {readdir}=await import('node:fs/promises');const root=await mkdtemp(join(tmpdir(),'astral-library-cancel-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const story={id:'c'.repeat(32),messages:128,revision:1},controller=new AbortController();
+ const n={searchIndexKeys:async()=>['a','b'],async *searchRows(s,signal,start){for(let i=start;i<s.messages;i++)yield {index:i,row:{mes:'Ordinary text '+i}}}};
+ const it=createLibraryIndex(root,n).rows(story,controller.signal,0,'',true);assert.equal((await it.next()).value.indexed,true);
+ controller.abort();await it.return();assert.deepEqual(await readdir(root),[]);
+});

@@ -420,3 +420,91 @@ test('Awakening displays independent local model readiness below its switch',asy
  await expect(line).toHaveText(/E5 · недоступен.*BGE · готов/,{timeout:15000});
  expect(calls).toBeGreaterThan(1);
 });
+
+test('Scene Finder groups lineage across cursor pages and keeps alternate branch destinations',async({page})=>{
+ const rootId='a'.repeat(32),branchId='b'.repeat(32),branch2Id='c'.repeat(32),independentId='d'.repeat(32);
+ const hit=(story,title,index,sharedKey,snippet,lineageId=rootId,lineageTitle='Fixture Original')=>({story,title,revision:1,index,sharedKey,snippet,lineageId,lineageTitle,role:'assistant',name:'Narrator',highlight:{start:0,length:7}});
+ const first=Array.from({length:40},(_,i)=>hit(rootId,'Fixture Original',i,'key-'+i,'Fixture '+i));
+ const duplicate=hit(branchId,'Branch One',0,'key-0','Fixture 0');
+ const variant=hit(branchId,'Branch One',1,'changed-key','Fixture changed version');
+ const secondDuplicate=hit(branch2Id,'Branch Two',0,'key-0','Fixture 0');
+ const independent=hit(independentId,'Independent chat',0,'key-0','Fixture 0',independentId,'Independent chat');
+ let calls=[],jumped=[];
+ await page.route('**/api/stories/search',async route=>{
+  const {cursor,limit}=route.request().postDataJSON();calls.push({cursor,limit});
+  const payload=cursor==='page-2'?{hits:[duplicate,variant,independent],next:'page-3'}:cursor==='page-3'?{hits:[secondDuplicate],next:null}:{hits:first,next:'page-2'};
+  await route.fulfill({json:{...payload,visited:payload.hits.length,indexed:0,errors:[]}});
+ });
+ // A changed revision must still be refused rather than opening a stale result.
+ for(const id of [branchId,branch2Id])await page.route('**/api/stories/'+id,route=>{jumped.push(id);return route.fulfill({json:{revision:2}})});
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="search"]').click();
+ const finder=page.locator('.scene-finder'),groups=finder.locator('.scene-group');
+ await finder.getByLabel('Фраза Scene Finder').fill('Fixture');await finder.getByRole('button',{name:'Найти',exact:true}).click();
+ await expect(finder.locator('.library-status')).toContainText('Найдено 40 сообщений');
+ await expect(groups).toHaveCount(1);await expect(groups.first().locator('summary').first()).toContainText('Fixture Original');
+ await expect(groups.first().locator('.scene-hit')).toHaveCount(0);await groups.first().locator('summary').first().click();
+ await expect(groups.first().locator('.scene-hit')).toHaveCount(40);
+ await finder.getByRole('button',{name:'Показать ещё',exact:true}).click();
+ await expect(finder.locator('.library-status')).toContainText('Найдено 42 сообщений');
+ await expect(finder.locator('.library-status')).toContainText('поиск завершён');await expect(groups).toHaveCount(2);
+ expect(calls).toEqual([{cursor:null,limit:40},{cursor:'page-2',limit:40},{cursor:'page-3',limit:40}]);
+ const original=groups.filter({hasText:'Fixture Original'}),other=groups.filter({hasText:'Independent chat'});
+ await expect(original.locator('.scene-group-count')).toHaveText('41 сообщ.');await expect(other.locator('.scene-group-count')).toHaveText('1 сообщ.');
+ // Shared prefix appears once. Its branch destinations remain available.
+ await expect(original.locator('.scene-hit')).toHaveCount(40);
+ const shared=original.locator('.scene-hit').first();await expect(shared.locator('.scene-snippet')).toHaveText('Fixture 0');
+ await shared.locator('.scene-occurrences summary').click();
+ await expect(shared.getByRole('button',{name:'Branch One · #1'})).toBeVisible();
+ await expect(shared.getByRole('button',{name:'Branch Two · #1'})).toBeVisible();
+ await shared.getByRole('button',{name:'Branch Two · #1'}).click();
+ await expect(finder.locator('.library-status')).toContainText('История изменилась');expect(jumped).toEqual([branch2Id]);
+ await original.getByRole('button',{name:'Сообщения ›',exact:true}).click();
+ await expect(original.locator('.scene-hit')).toHaveCount(1);
+ await expect(original.locator('.scene-hit h3')).toHaveText('Ветка: Branch One');
+ await expect(original.locator('.scene-snippet')).toHaveText('Fixture changed version');
+ await original.getByRole('button',{name:'К сообщению',exact:true}).click();
+ await expect.poll(()=>jumped).toEqual([branch2Id,branchId]);
+ // The same text in an unrelated chat is not merged, and collapsed groups free the card DOM.
+ await other.locator('summary').first().click();await expect(original.locator('.scene-hit')).toHaveCount(0);
+ await expect(other.locator('.scene-snippet')).toHaveText('Fixture 0');
+ // New search clears prior grouping, deduplication and destination state.
+ calls=[];await finder.getByRole('button',{name:'Найти',exact:true}).click();await expect(groups).toHaveCount(1);await expect(finder.locator('.library-status')).toContainText('Найдено 40 сообщений');
+});
+
+test('Scene Finder negative search can stop between cursor pages; index reports exact-only blocks',async({page})=>{
+ let requests=0;
+ await page.route('**/api/stories/search',async route=>{
+  const {mode,cursor}=route.request().postDataJSON();requests++;
+  if(mode==='index')return route.fulfill({json:{hits:[],next:null,visited:64,indexed:0,unindexed:64,errors:[]}});
+  // Keep many negative pages available; Stop must cancel instead of holding UI indefinitely.
+  await new Promise(resolve=>setTimeout(resolve,100));
+  try{await route.fulfill({json:{hits:[],next:String(Number(cursor??0)+1),visited:300,indexed:0,errors:[]}})}catch{}
+ });
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="search"]').click();
+ const finder=page.locator('.scene-finder');
+ await finder.getByLabel('Фраза Scene Finder').fill('Missing fixture');await finder.getByRole('button',{name:'Найти',exact:true}).click();
+ await expect.poll(()=>requests).toBeGreaterThan(0);
+ await finder.getByRole('button',{name:'Остановить',exact:true}).click();
+ await expect(finder.locator('.library-status')).toContainText('Поиск остановлен');
+ const stopped=requests;await page.waitForTimeout(250);expect(requests).toBe(stopped);
+ await finder.getByRole('button',{name:'✧ Index entire library',exact:true}).click();
+ await expect(finder.locator('.library-status')).toContainText('без индекса 64 (доступны поиску)');
+ await expect(finder.locator('.library-status')).toContainText('индекс готов');
+});
+
+test('Scene Finder bounds chat pages and does not infer shared messages from incomplete metadata',async({page})=>{
+ const oldHit=(story,index)=>({story,title:'Chat '+story,revision:1,index,sharedKey:'unverified-key',snippet:'Same snippet',role:'assistant',name:'Narrator'});
+ const first=[oldHit('story-0',0),oldHit('story-0',1),...Array.from({length:38},(_,i)=>oldHit('story-'+(i+1),0))];
+ const last=[oldHit('story-39',0),oldHit('story-40',0),oldHit('story-41',0)];
+ await page.route('**/api/stories/search',route=>{const next=route.request().postDataJSON().cursor,items=next?last:first;return route.fulfill({json:{hits:items,next:next?null:'second',visited:items.length,indexed:0,errors:[]}})});
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="search"]').click();
+ const finder=page.locator('.scene-finder'),groups=finder.locator('.scene-group');
+ await finder.getByLabel('Фраза Scene Finder').fill('Same');await finder.getByRole('button',{name:'Найти',exact:true}).click();
+ await expect(finder.locator('.library-status')).toContainText('Найдено 40 сообщений');
+ await expect(groups).toHaveCount(39);await expect(groups.first().locator('.scene-group-count')).toHaveText('2 сообщ.');
+ await finder.getByRole('button',{name:'Показать ещё',exact:true}).click();await expect(finder.locator('.library-status')).toContainText('Найдено 43 сообщений · чатов 42');
+ await expect(groups).toHaveCount(40);
+ await finder.getByRole('button',{name:'Следующие ›',exact:true}).click();await expect(groups).toHaveCount(2);
+ await expect(groups.first().locator('.scene-group-title')).toHaveText('Chat story-40');
+ await finder.getByRole('button',{name:'‹ Предыдущие',exact:true}).click();await expect(groups).toHaveCount(40);
+});
