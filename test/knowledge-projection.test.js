@@ -87,7 +87,8 @@ test('epistemic guidance preserves per-detail restrictions, exact-beat causality
  assert.match(wire,/Knowing an event does not grant its details/);
  assert.match(wire,/At the exact beat an NPC speaks, acts, thinks or suspects/);
  assert.match(wire,/perception, prior disclosure, established abilities or deduction from personally accessible evidence/);
- assert.match(wire,/Never use later reveals in the same turn or invent offscreen knowledge acquisition/);
+ assert.match(wire,/Scene\/POV cuts \(MEANWHILE\) transfer no knowledge/);
+ assert.match(wire,/Later reveals never justify earlier awareness; never invent offscreen acquisition/);
  assert.match(wire,/Questions must not presuppose inaccessible facts; correct guesses remain unconfirmed/);
  assert.match(wire,/ask openly, or let an informed character disclose it naturally/);
  assert.match(wire,/HIDDEN · KNOWS: Evan, Rowan/);

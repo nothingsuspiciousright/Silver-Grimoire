@@ -1,4 +1,5 @@
 import {openLegacyArchive} from './fixtures.mjs';
+import {isolatedTest} from './isolated-server.mjs';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 test('import preset, save story settings and preview actual payload',async({page})=>{
@@ -370,7 +371,9 @@ test('switching a preset survives immediate close even if its editor cannot load
  expect((await (await page.request.get('/api/spectrum/shared')).json()).settings.preset).toBe(b.id);
 });
 
-test('Assistant inherits shared output and editing it preserves independent context and RP limit',async({page})=>{
+// This test changes the shared preset and response budget; isolate the server
+// so built-in generation options cannot leak into subsequent connection tests.
+isolatedTest('Assistant inherits shared output and editing it preserves independent context and RP limit',async({page})=>{
  await page.goto('/');
  const headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
  const post=async(path,data)=>{const r=await page.request.post(path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()};

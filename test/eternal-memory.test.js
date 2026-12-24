@@ -166,7 +166,8 @@ test('Eternal Doctrine is fixed generation guidance, outside the memory hand and
   assert.ok(audience.includes(AUDIENCE_NARRATIVE_RULES));
   assert.match(audience,/Audience restrictions override duplicates, recaps and links until actual disclosure or acquisition/);
   assert.match(audience,/At the exact beat an NPC speaks, acts, thinks or suspects/);
-  assert.match(audience,/Never use later reveals in the same turn or invent offscreen knowledge acquisition/);
+  assert.match(audience,/Scene\/POV cuts \(MEANWHILE\) transfer no knowledge/);
+  assert.match(audience,/Later reveals never justify earlier awareness; never invent offscreen acquisition/);
   assert.equal(p.trace.filter(t=>t.source==='memory:divergence-instruction').length,1);
   assert(wire.includes('NARRATIVE PROGRESSION: When returning to an established activity, use its completed stages and unresolved challenges as the starting point.'));
   assert(wire.includes('not merely the props or wording of an earlier scene.'));
