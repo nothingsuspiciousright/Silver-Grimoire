@@ -44,7 +44,7 @@ async function build(w,k){
   return r;
  });
  const refs=rows.map(r=>r._memoryRef),read=async ref=>rows.find(r=>r._memoryRef.id===ref.id&&r._memoryRef.hash===ref.hash);
- let s={...emptyMemory(),mode:'chronicle',recent:RECENT,budget:24000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
+ let s={...emptyMemory(),mode:'chronicle',recent:RECENT,budget:24000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts,entities:w.entities??[]};
  // Original selected rows remain addressable under compressed volumes.
  for(let from=1;from<=TOTAL-RECENT;from+=78){
   const to=Math.min(from+77,TOTAL-RECENT);
@@ -64,7 +64,7 @@ async function build(w,k){
 export async function runAbstentionLab({useTokenizer=true,embed=null,rerank=null,denseTimeout=120000,worlds=fixtures}={}){
  let tokenizer=null;if(useTokenizer)try{const e=await createLocalTokenizer().prepare('gemini-4-neon');if(e)tokenizer={estimate:s=>e.count(s)+6,memoize:true,method:e.name,name:e.name}}catch{}
  const results=[],safety=[];
- for(const w of worlds){const k=fixtures.findIndex(x=>x.id===w.id),{s,rows,chainIds,secret,knows}=await build(w,k),before=JSON.stringify(s);
+ for(const w of worlds){const k=w.language?Number(w.language==="ru"):fixtures.findIndex(x=>x.id===w.id),{s,rows,chainIds,secret,knows}=await build(w,k),before=JSON.stringify(s);
   for(const budget of [6000,24000])for(const [id,draft,expected,other] of w.queries){
    const input={rows,memory:{...s,budget},preset,persona:{name:w.player},settings,draft};
    const a=embed?await awaken(input,{enabled:true,embed,timeout:denseTimeout,bge:!!rerank,...(rerank?{rerank}:{})}):null;
@@ -85,5 +85,6 @@ export async function runAbstentionLab({useTokenizer=true,embed=null,rerank=null
  return {tokenizer:tokenizer?.name??'estimate',results,safety,summary:{queries:results.length,positive:positives.length,hit:positives.filter(r=>r.hit).length,negative:negatives.length,negativeClean:negatives.filter(r=>!r.chains.length).length,falseChainQueries:results.filter(r=>r.falseChains.length).length,extraChains:results.reduce((n,r)=>n+r.falseChains.length,0),otherTargets:results.filter(r=>r.other).length,otherHits:results.filter(r=>r.otherHit).length,blocked:results.filter(r=>r.blocked).length,overBudget:results.filter(r=>r.tokens>r.budget).length,privacyErrors:results.filter(r=>!r.privacy).length}};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- console.log(JSON.stringify(await runAbstentionLab({useTokenizer:!process.argv.includes('--estimate'),embed:process.argv.includes('--dense')?localE5:null,rerank:process.argv.includes('--bge')?localRerank:null}),null,2));
+ const worlds=process.argv.includes('--identity-holdout')?JSON.parse(readFileSync(new URL('./identity-holdout.json',import.meta.url),'utf8')):process.argv.includes('--identity')?JSON.parse(readFileSync(new URL('./identity-worlds.json',import.meta.url),'utf8')):fixtures;
+ console.log(JSON.stringify(await runAbstentionLab({worlds,useTokenizer:!process.argv.includes('--estimate'),embed:process.argv.includes('--dense')?localE5:null,rerank:process.argv.includes('--bge')?localRerank:null}),null,2));
 }

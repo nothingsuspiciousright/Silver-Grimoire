@@ -1,0 +1,230 @@
+[
+  {
+    "id": "ceramics-holdout",
+    "language": "en",
+    "player": "Ari",
+    "scene": "Ari was sorting letters in the upstairs bedroom.",
+    "entities": [
+      {
+        "id": "silas",
+        "en": "Silas Moor",
+        "ru": "Сайлас Мур",
+        "aliases_en": [
+          "Silas",
+          "Finch"
+        ],
+        "aliases_ru": [
+          "Сайлас",
+          "Зяблик"
+        ],
+        "canonicalByUser": true
+      },
+      {
+        "id": "simon",
+        "en": "Simon Moor",
+        "ru": "Саймон Мур",
+        "aliases_en": [
+          "Simon"
+        ],
+        "aliases_ru": [
+          "Саймон"
+        ],
+        "canonicalByUser": true
+      },
+      {
+        "id": "harrow",
+        "en": "Harrow Mill",
+        "ru": "Мельница Харроу",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      },
+      {
+        "id": "wren",
+        "en": "Wren Mill",
+        "ru": "Мельница Рена",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      },
+      {
+        "id": "alder",
+        "en": "Alder Mill",
+        "ru": "Мельница Олдера",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      }
+    ],
+    "chains": [
+      {
+        "id": "one",
+        "events": [
+          [
+            "one-a",
+            "The broken pressure gauge was discovered by Silas Moor at Harrow Mill on 2013-06-08."
+          ],
+          [
+            "one-b",
+            "On 2013-06-08, Silas Moor stopped the pottery line at Harrow Mill."
+          ],
+          [
+            "one-c",
+            "Orders for glazed bowls were delayed by Silas Moor at Harrow Mill on 2013-06-08."
+          ]
+        ]
+      },
+      {
+        "id": "two",
+        "events": [
+          [
+            "two-a",
+            "The loose valve was discovered by Simon Moor at Harrow Mill on 2013-06-08."
+          ],
+          [
+            "two-b",
+            "On 2013-06-08, Simon Moor stopped the pottery line at Harrow Mill."
+          ],
+          [
+            "two-c",
+            "Orders for glazed bowls were delayed by Simon Moor at Harrow Mill on 2013-06-08."
+          ]
+        ]
+      },
+      {
+        "id": "three",
+        "events": [
+          [
+            "three-a",
+            "The cracked wheel was discovered by Silas Moor at Wren Mill on 2013-06-08."
+          ],
+          [
+            "three-b",
+            "On 2013-06-08, Silas Moor stopped the pottery line at Wren Mill."
+          ],
+          [
+            "three-c",
+            "Orders for glazed bowls were delayed by Silas Moor at Wren Mill on 2013-06-08."
+          ]
+        ]
+      },
+      {
+        "id": "four",
+        "events": [
+          [
+            "four-a",
+            "The empty reservoir was discovered by Silas Moor at Harrow Mill on 2013-06-15."
+          ],
+          [
+            "four-b",
+            "On 2013-06-15, Silas Moor stopped the pottery line at Harrow Mill."
+          ],
+          [
+            "four-c",
+            "Orders for glazed bowls were delayed by Silas Moor at Harrow Mill on 2013-06-15."
+          ]
+        ]
+      }
+    ],
+    "other": [
+      [
+        "ribbon",
+        "Silas Moor purchased a silk ribbon at Wren Mill."
+      ],
+      [
+        "mail",
+        "Ari posted a letter to her cousin."
+      ],
+      [
+        "coal",
+        "The smith ran out of coal."
+      ],
+      [
+        "tea",
+        "Simon Moor brought tea to the gardener."
+      ],
+      [
+        "finch",
+        "A finch perched in the ash tree."
+      ],
+      [
+        "bread",
+        "The baker carried flour into the pantry."
+      ],
+      [
+        "ledger",
+        "The treasurer closed the old ledger."
+      ],
+      [
+        "rake",
+        "The gardener lent a rake to the steward."
+      ],
+      [
+        "rain",
+        "Rain filled a broken bucket."
+      ],
+      [
+        "bridge",
+        "The bridge was repainted green."
+      ],
+      [
+        "candle",
+        "The church bought candles."
+      ],
+      [
+        "tart",
+        "Ari ate a plum tart."
+      ]
+    ],
+    "queries": [
+      [
+        "p1",
+        "Why were the orders for pottery held up by Finch at Harrow Mill on 2013-06-08?",
+        "one",
+        null
+      ],
+      [
+        "p2",
+        "Что привело к задержке заказов Саймона Мура на мельнице Харроу 2013-06-08?",
+        "two",
+        null
+      ],
+      [
+        "p3",
+        "Did Silas Moor stop the production at Wren Mill because of rain?",
+        "three",
+        null
+      ],
+      [
+        "p4",
+        "Почему Зяблик остановил производство на мельнице Харроу 2013-06-15?",
+        "four",
+        null
+      ],
+      [
+        "n1",
+        "What caused Simon Moor to shut the Wren Mill pottery line on 2013-06-08?",
+        null,
+        null
+      ],
+      [
+        "n2",
+        "Why were bowls delayed by Finch at Alder Mill?",
+        null,
+        null
+      ],
+      [
+        "n3",
+        "Why did Silas Moor stop the line at Harrow Mill on 2013-06-22?",
+        null,
+        null
+      ],
+      [
+        "n4",
+        "What did Silas Moor purchase at Wren Mill?",
+        null,
+        "ribbon"
+      ]
+    ]
+  }
+]

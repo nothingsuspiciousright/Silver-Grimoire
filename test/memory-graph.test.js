@@ -122,3 +122,42 @@ test('single explicit question requires an independently relevant optional chain
  assert.equal(select('Why did the bridge fall and who arrived?', [hit('b',-2)]),null);
  assert.deepEqual([...select('Почему рухнула переправа?',[hit('b',-2)])],['graph:a']);
 });
+
+test('identity contrast only defers optional lookalike chains, not sparse causality or comparisons',()=>{
+ const entities=[
+  {id:'iris',en:'Iris Green',ru:'Ирис Грин',aliases_en:['Iris','Robin'],aliases_ru:['Ирис','Малиновка']},
+  {id:'rose',en:'Rose Green',ru:'Роза Грин',aliases_en:['Rose'],aliases_ru:['Роза']},
+  {id:'east',en:'East Gate',ru:'Восточные ворота',aliases_en:[],aliases_ru:[]},
+  {id:'west',en:'West Gate',ru:'Западные ворота',aliases_en:[],aliases_ru:[]}
+ ];
+ const facts=[
+  record('a',0,{text:'Iris Green found a broken pulley at East Gate on 2013-10-12.'}),
+  record('b',1,{text:'Iris Green closed the gate at East Gate on 2013-10-12.'}),
+  record('c',2,{text:'Rose Green found a broken pulley at East Gate on 2013-10-12.'}),
+  record('d',3,{text:'Rose Green closed the gate at East Gate on 2013-10-12.'}),
+  record('e',4,{text:'Iris Green found a broken pulley at West Gate on 2013-10-12.'}),
+  record('f',5,{text:'Iris Green closed the gate at West Gate on 2013-10-12.'}),
+  record('g',6,{text:'Iris Green found a broken pulley at East Gate on 2013-10-19.'}),
+  record('h',7,{text:'Iris Green closed the gate at East Gate on 2013-10-19.'}),
+  record('j',8,{text:'Rose Green heard the bell from the ferry.'}),
+  record('k',9,{text:'The courier missed the connection.'})
+ ];
+ const groups=planGraphRecall(memoryGraph(facts,[link('ab','a','b'),link('cd','c','d'),link('ef','e','f'),link('gh','g','h'),link('jk','j','k')])).groups;
+ const hits=facts.map((r,i)=>({id:r.id,digest:createHash('sha256').update(r.f.text).digest('hex'),score:8,rank:i+1,similarity:.83,view:'cross',foreground:true,crossScore:5}));
+ const select=(q,es=entities)=>focusedChainAdmission(groups,facts,{query:q,primary:q,entities:es,linguistic:{dense:{query:q,hits}}});
+ assert.deepEqual([...select('Why did Robin close East Gate on 2013-10-12?')],['graph:a','graph:j']);
+ assert.deepEqual([...select('Why did Iris Green close West Gate on 2013-10-12?')],['graph:e','graph:j']);
+ assert.deepEqual([...select('Почему Малиновка закрыла ворота в Восточные ворота 2013-10-19?')],['graph:g','graph:j']);
+ assert.deepEqual([...select('Why did Iris Green close East Gate on 2013-10-26?')],['graph:j']);
+ // Without a date there is no reason to discard the second occurrence.
+ assert.deepEqual([...select('Why did Iris Green close East Gate?')],['graph:a','graph:g','graph:j']);
+ // Both instances can be relevant in explicit comparison.
+ assert.equal(select('Why did Iris Green and Rose Green close East Gate?').size,5);
+ // Unknown/no longer validated aliases must not act as an identity veto.
+ assert(select('Why did Robin close East Gate?',entities.map(e=>({...e,aliases_en:[]}))).has('graph:c'));
+ // The shared nickname is ambiguous, so it cannot exclude either identity.
+ const ambiguous=entities.map(e=>e.id==='rose'?{...e,aliases_en:['Rose','Robin']}:e);
+ assert(select('Why did Robin close East Gate?',ambiguous).has('graph:c'));
+ // Sparse unrelated causal records remain eligible; name absence is not falsity.
+ assert(select('Why did Iris Green miss the connection?').has('graph:j'));
+});

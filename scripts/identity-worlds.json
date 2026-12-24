@@ -1,0 +1,526 @@
+[
+  {
+    "id": "harbor-identity",
+    "language": "en",
+    "player": "Elin",
+    "scene": "Elin put away her notebook and listened to rain on the inn roof.",
+    "entities": [
+      {
+        "id": "mara",
+        "en": "Mara Vale",
+        "ru": "Мара Вейл",
+        "aliases_en": [
+          "Mara",
+          "Kestrel"
+        ],
+        "aliases_ru": [
+          "Мара",
+          "Пустельга"
+        ],
+        "canonicalByUser": true
+      },
+      {
+        "id": "nora",
+        "en": "Nora Vale",
+        "ru": "Нора Вейл",
+        "aliases_en": [
+          "Nora"
+        ],
+        "aliases_ru": [
+          "Нора"
+        ],
+        "canonicalByUser": true
+      },
+      {
+        "id": "ida",
+        "en": "Ida Reed",
+        "ru": "Ида Рид",
+        "aliases_en": [
+          "Ida"
+        ],
+        "aliases_ru": [
+          "Ида"
+        ],
+        "canonicalByUser": true
+      },
+      {
+        "id": "larch",
+        "en": "Larchport",
+        "ru": "Ларчпорт",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      },
+      {
+        "id": "cedar",
+        "en": "Cedarwick",
+        "ru": "Сидарвик",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      },
+      {
+        "id": "elm",
+        "en": "Elmshore",
+        "ru": "Элмшор",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      }
+    ],
+    "chains": [
+      {
+        "id": "mara-larch",
+        "events": [
+          [
+            "mara-larch-a",
+            "On 2013-10-12, Mara Vale found a broken winch at the ferry dock in Larchport."
+          ],
+          [
+            "mara-larch-b",
+            "Mara Vale cancelled the ferry departure at Larchport on 2013-10-12."
+          ],
+          [
+            "mara-larch-c",
+            "Passengers of the cancelled Larchport ferry on 2013-10-12 were lodged at the inn by Mara Vale."
+          ]
+        ]
+      },
+      {
+        "id": "nora-larch",
+        "events": [
+          [
+            "nora-larch-a",
+            "On 2013-10-12, Nora Vale found a torn rope at the ferry dock in Larchport."
+          ],
+          [
+            "nora-larch-b",
+            "Nora Vale cancelled the ferry departure at Larchport on 2013-10-12."
+          ],
+          [
+            "nora-larch-c",
+            "Passengers of the cancelled Larchport ferry on 2013-10-12 were lodged at the inn by Nora Vale."
+          ]
+        ]
+      },
+      {
+        "id": "mara-cedar",
+        "events": [
+          [
+            "mara-cedar-a",
+            "On 2013-10-12, Mara Vale found a bent hinge at the ferry dock in Cedarwick."
+          ],
+          [
+            "mara-cedar-b",
+            "Mara Vale cancelled the ferry departure at Cedarwick on 2013-10-12."
+          ],
+          [
+            "mara-cedar-c",
+            "Passengers of the cancelled Cedarwick ferry on 2013-10-12 were lodged at the inn by Mara Vale."
+          ]
+        ]
+      },
+      {
+        "id": "mara-later",
+        "events": [
+          [
+            "mara-later-a",
+            "On 2013-10-19, Mara Vale found a flooded engine at the ferry dock in Larchport."
+          ],
+          [
+            "mara-later-b",
+            "Mara Vale cancelled the ferry departure at Larchport on 2013-10-19."
+          ],
+          [
+            "mara-later-c",
+            "Passengers of the cancelled Larchport ferry on 2013-10-19 were lodged at the inn by Mara Vale."
+          ]
+        ]
+      }
+    ],
+    "other": [
+      [
+        "tool",
+        "Ida Reed repaired a clock at Elmshore."
+      ],
+      [
+        "shop",
+        "Mara Vale bought linen in Cedarwick."
+      ],
+      [
+        "book",
+        "Nora Vale donated her old atlas to Larchport library."
+      ],
+      [
+        "letter",
+        "Elin wrote a letter to her aunt about the train delay."
+      ],
+      [
+        "rain",
+        "A leak appeared in the inn roof during a storm."
+      ],
+      [
+        "market",
+        "The market sold dried pears near the fountain."
+      ],
+      [
+        "lock",
+        "A locksmith replaced the lock on an empty cottage."
+      ],
+      [
+        "lamp",
+        "A new glass lamp arrived at the library."
+      ],
+      [
+        "bird",
+        "A kestrel nested on the watchtower."
+      ],
+      [
+        "coin",
+        "The mayor lost a silver coin in the square."
+      ],
+      [
+        "ship",
+        "The pilot inspected the empty ferry cabin."
+      ],
+      [
+        "garden",
+        "A gardener pruned the apple trees."
+      ]
+    ],
+    "queries": [
+      [
+        "p1",
+        "Why did Mara Vale cancel the ferry at Larchport on 2013-10-12?",
+        "mara-larch",
+        null
+      ],
+      [
+        "p2",
+        "Почему Пустельга прервала сообщение с островом в Ларчпорте 2013-10-12?",
+        "mara-larch",
+        null
+      ],
+      [
+        "p3",
+        "Why was Nora Vale unable to carry passengers across at Larchport?",
+        "nora-larch",
+        null
+      ],
+      [
+        "p4",
+        "Что сломалось у Мары Вейл в Сидарвике 2013-10-12?",
+        "mara-cedar",
+        null
+      ],
+      [
+        "p5",
+        "What prevented Kestrel from sailing from Larchport on 2013-10-19?",
+        "mara-later",
+        null
+      ],
+      [
+        "p6",
+        "Did Mara Vale cancel the Larchport ferry on 2013-10-12 because of a storm?",
+        "mara-larch",
+        null
+      ],
+      [
+        "n1",
+        "Why did Ida Reed cancel the Larchport ferry on 2013-10-12?",
+        null,
+        null
+      ],
+      [
+        "n2",
+        "Почему Мара Вейл отменила переправу в Элмшоре?",
+        null,
+        null
+      ],
+      [
+        "n3",
+        "Why did Kestrel cancel the Larchport ferry on 2013-10-26?",
+        null,
+        null
+      ],
+      [
+        "n4",
+        "Why did Nora Vale cancel the Cedarwick ferry?",
+        null,
+        null
+      ],
+      [
+        "n5",
+        "What did Ida Reed repair at Elmshore?",
+        null,
+        "tool"
+      ],
+      [
+        "n6",
+        "Что купила Мара Вейл в Сидарвике?",
+        null,
+        "shop"
+      ]
+    ]
+  },
+  {
+    "id": "theater-identity",
+    "language": "ru",
+    "player": "Лиза",
+    "scene": "Лиза закрыла альбом и поставила на стол чашку чая.",
+    "entities": [
+      {
+        "id": "vera",
+        "en": "Vera Orlova",
+        "ru": "Вера Орлова",
+        "aliases_en": [
+          "Vera",
+          "Lark"
+        ],
+        "aliases_ru": [
+          "Вера",
+          "Жаворонок"
+        ],
+        "canonicalByUser": true
+      },
+      {
+        "id": "lena",
+        "en": "Lena Orlova",
+        "ru": "Лена Орлова",
+        "aliases_en": [
+          "Lena"
+        ],
+        "aliases_ru": [
+          "Лена"
+        ],
+        "canonicalByUser": true
+      },
+      {
+        "id": "mila",
+        "en": "Mila",
+        "ru": "Мила",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      },
+      {
+        "id": "north",
+        "en": "North Hall",
+        "ru": "Северный зал",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      },
+      {
+        "id": "east",
+        "en": "East Hall",
+        "ru": "Восточный зал",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      },
+      {
+        "id": "west",
+        "en": "West Hall",
+        "ru": "Западный зал",
+        "aliases_en": [],
+        "aliases_ru": [],
+        "canonicalByUser": true
+      }
+    ],
+    "chains": [
+      {
+        "id": "vera-north",
+        "events": [
+          [
+            "vera-north-a",
+            "2013-11-04 Вера Орлова обнаружила трещину в декорации на площадке «Северный зал»."
+          ],
+          [
+            "vera-north-b",
+            "Вера Орлова отменила спектакль на площадке «Северный зал» 2013-11-04."
+          ],
+          [
+            "vera-north-c",
+            "Вера Орлова переселила зрителей отменённого спектакля на площадке «Северный зал» 2013-11-04 в фойе."
+          ]
+        ]
+      },
+      {
+        "id": "lena-north",
+        "events": [
+          [
+            "lena-north-a",
+            "2013-11-04 Лена Орлова обнаружила сломанный прожектор на площадке «Северный зал»."
+          ],
+          [
+            "lena-north-b",
+            "Лена Орлова отменила спектакль на площадке «Северный зал» 2013-11-04."
+          ],
+          [
+            "lena-north-c",
+            "Лена Орлова переселила зрителей отменённого спектакля на площадке «Северный зал» 2013-11-04 в фойе."
+          ]
+        ]
+      },
+      {
+        "id": "vera-east",
+        "events": [
+          [
+            "vera-east-a",
+            "2013-11-04 Вера Орлова обнаружила оборванный кабель на площадке «Восточный зал»."
+          ],
+          [
+            "vera-east-b",
+            "Вера Орлова отменила спектакль на площадке «Восточный зал» 2013-11-04."
+          ],
+          [
+            "vera-east-c",
+            "Вера Орлова переселила зрителей отменённого спектакля на площадке «Восточный зал» 2013-11-04 в фойе."
+          ]
+        ]
+      },
+      {
+        "id": "vera-later",
+        "events": [
+          [
+            "vera-later-a",
+            "2013-11-11 Вера Орлова обнаружила протечку крыши на площадке «Северный зал»."
+          ],
+          [
+            "vera-later-b",
+            "Вера Орлова отменила спектакль на площадке «Северный зал» 2013-11-11."
+          ],
+          [
+            "vera-later-c",
+            "Вера Орлова переселила зрителей отменённого спектакля на площадке «Северный зал» 2013-11-11 в фойе."
+          ]
+        ]
+      }
+    ],
+    "other": [
+      [
+        "scarf",
+        "Мила заштопала шарф в Западном зале."
+      ],
+      [
+        "ticket",
+        "Вера Орлова купила билеты на выставку в Восточном зале."
+      ],
+      [
+        "atlas",
+        "Лена Орлова положила новый атлас на полку."
+      ],
+      [
+        "letter",
+        "Лиза отнесла письмо на почту."
+      ],
+      [
+        "rain",
+        "Дождь стучал по крыше театра."
+      ],
+      [
+        "coins",
+        "Кассир пересчитал медные монеты."
+      ],
+      [
+        "chair",
+        "Мастер покрасил ножку стула."
+      ],
+      [
+        "lamp",
+        "В фойе поменяли старую лампу."
+      ],
+      [
+        "bird",
+        "Жаворонок запел за окном."
+      ],
+      [
+        "garden",
+        "Садовник посадил розы."
+      ],
+      [
+        "train",
+        "Поезд задержался у станции."
+      ],
+      [
+        "tea",
+        "Сторож заварил чёрный чай."
+      ]
+    ],
+    "queries": [
+      [
+        "p1",
+        "Почему Вера Орлова отменила спектакль на площадке Северный зал 2013-11-04?",
+        "vera-north",
+        null
+      ],
+      [
+        "p2",
+        "Why did Lark call off the performance in North Hall on 2013-11-04?",
+        "vera-north",
+        null
+      ],
+      [
+        "p3",
+        "What prevented Lena Orlova from staging a show in North Hall?",
+        "lena-north",
+        null
+      ],
+      [
+        "p4",
+        "What went wrong for Vera Orlova in East Hall on 2013-11-04?",
+        "vera-east",
+        null
+      ],
+      [
+        "p5",
+        "Из-за чего Жаворонок отменил постановку в Северном зале 2013-11-11?",
+        "vera-later",
+        null
+      ],
+      [
+        "p6",
+        "Почему Вера Орлова отменила спектакль из-за болезни в Северном зале 2013-11-04?",
+        "vera-north",
+        null
+      ],
+      [
+        "n1",
+        "Why did Mila cancel the performance in North Hall on 2013-11-04?",
+        null,
+        null
+      ],
+      [
+        "n2",
+        "Почему Вера Орлова отменила спектакль в Западном зале?",
+        null,
+        null
+      ],
+      [
+        "n3",
+        "Why did Lark call off the North Hall show on 2013-11-18?",
+        null,
+        null
+      ],
+      [
+        "n4",
+        "Why did Lena Orlova cancel the East Hall performance?",
+        null,
+        null
+      ],
+      [
+        "n5",
+        "What did Mila mend in West Hall?",
+        null,
+        "scarf"
+      ],
+      [
+        "n6",
+        "Что купила Вера Орлова в Восточном зале?",
+        null,
+        "ticket"
+      ]
+    ]
+  }
+]
