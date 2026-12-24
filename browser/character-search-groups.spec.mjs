@@ -116,3 +116,17 @@ test('real server recognizes imported branch families in both search panels with
  await expect(group.locator('.scene-occurrences summary')).toContainText('Другие места · 1');
  await group.locator('.scene-occurrences summary').click();await expect(group.locator('.scene-occurrence-list')).toContainText(branch.title);
 });
+
+test('Scene Finder error drawer downloads an original and shows text-free local inspection',async({page})=>{
+ const id='a'.repeat(32),raw='{"mes":"synthetic"}\n{"mes": broken\n';
+ await page.route('**/api/stories/search',r=>r.fulfill({json:{hits:[],next:null,visited:1,totalMessages:2,totalChats:1,indexed:0,errors:[{story:id,title:'Broken fictional archive',lazy:true,revision:null,reason:'Некорректная JSON-запись истории',fromMessage:2}]}}));
+ await page.route('**/api/stories/'+id+'/diagnostic-export?revision=archive',r=>{expect(r.request().headers()['x-starlight-import']).toBe('1');return r.fulfill({body:raw,contentType:'application/octet-stream'})});
+ await page.route('**/api/stories/'+id+'/diagnostic-check',r=>r.fulfill({json:{physicalLines:2,validRows:1,invalidRows:1,validAfterFirstError:0,issues:[{line:2,reason:'Нарушен синтаксис JSON'}]}}));
+ await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="search"]').click();
+ const finder=page.locator('.scene-finder');await finder.getByLabel('Фраза Scene Finder').fill('synthetic');await finder.getByRole('button',{name:'Найти',exact:true}).click();
+ const drawer=finder.locator('.scene-skipped');await drawer.locator('summary').click();
+ await drawer.getByRole('button',{name:'Проверить файл',exact:true}).click();await expect(drawer).toContainText('строка 2: Нарушен синтаксис JSON');
+ const downloadPromise=page.waitForEvent('download');await drawer.getByRole('button',{name:'Скачать оригинал',exact:true}).click();const download=await downloadPromise;
+ expect(download.suggestedFilename()).toBe('Broken fictional archive.diagnostic.jsonl');
+ const {readFile}=await import('node:fs/promises');expect(await readFile(await download.path(),'utf8')).toBe(raw);await expect(drawer).toContainText('История не изменена');
+});

@@ -794,6 +794,24 @@ const server=createServer(async(req,res)=>{
         if(!/^\d{1,10}$/.test(rev??'')||!/^\d{1,10}$/.test(arg??''))throw new LibraryError('Revision and base required');
         json(res,200,await narrative.delta(id,Number(arg),Number(rev)));return;
        }
+       if(req.method==='GET'&&valid&&p.length===5&&p[4]==='diagnostic-check'){
+        if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+        json(res,200,await narrative.inspectArchivedSource(id));return;
+       }
+       if(req.method==='GET'&&valid&&p.length===5&&p[4]==='diagnostic-export'){
+        if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+        const rev=url.searchParams.get('revision');
+        const headers={'Content-Type':'application/octet-stream','Cache-Control':'no-store','Content-Disposition':'attachment; filename="'+id+'.jsonl"','X-Content-Type-Options':'nosniff'};
+        if(rev==='archive'){
+         const {fd,bytes}=await narrative.openArchivedSource(id);
+         try{res.writeHead(200,{...headers,'Content-Length':bytes});await pipeline(fd.createReadStream(),res)}finally{await fd.close()}return;
+        }
+        if(!/^\d{1,10}$/.test(rev??''))throw new LibraryError('Revision required');
+        // Acquire the revision without snapshot() parsing its last row.
+        const iter=narrative.exportRows(id,Number(rev));const first=await iter.next();
+        async function* rows(){try{if(!first.done)yield first.value;yield* iter}finally{await iter.return()}}
+        res.writeHead(200,headers);await pipeline(Readable.from(rows()),res);return;
+       }
        if(req.method==='GET'&&valid&&p.length===5&&p[4]==='txt'){
          const rev=url.searchParams.get('revision');if(rev===null||!/^\d{1,10}$/.test(rev))throw new LibraryError('Revision required');
          await narrative.snapshot(id,Number(rev));res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Content-Disposition':'attachment; filename="'+id+'.txt"','X-Content-Type-Options':'nosniff'});
