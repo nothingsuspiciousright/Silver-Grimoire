@@ -746,3 +746,37 @@ test('Observatory copies the complete visible local context without a new previe
  expect(calls).toBe(0);
  await expect(card.locator('.obs-copy-feedback')).toContainText('Скопировано');
 });
+
+isolatedTest('saved audit receipt retry button uses local route without API credentials',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const title='Audit receipt '+randomUUID();
+ let story=await (await page.request.post(origin+'/api/stories',{headers,data:{title,text:'The bell rang.'}})).json();
+ story=await (await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}}})).json();
+ story=await (await page.request.post(origin+'/api/stories/'+story.id,{headers,data:{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',from:1,to:1,items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:'The bell rang.',text:'The bell rang.'}]}}})).json();
+ let offered=true,calls=0;
+ // The real server serves the action; simulate the status of a receipt
+ // already consumed by another local action before the click.
+ await page.route('**/api/chronicle?story=*',async route=>{
+  const r=await route.fetch(),v=await r.json();if(offered)v.evidence={...v.evidence,auditAwaitingConsent:true,auditReceipt:{available:true,count:1,revision:story.revision}};
+  await route.fulfill({response:r,json:v});
+ });
+ await page.route('**/api/evidence/extract',async route=>{
+  calls++;const body=route.request().postDataJSON();
+  expect(body).toEqual({story:story.id,revision:story.revision,auditOnly:true,auditReplay:true});
+  offered=false;await route.continue();
+ });
+ await page.reload();await openLegacyArchive(page);
+ await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const memory=page.locator('#panel-content .memory-view');
+ const retry=memory.getByRole('button',{name:'✦ Применить сохранённый вердикт · без API',exact:true});
+ await expect(retry).toBeVisible();
+ await retry.click();
+ await expect(memory.locator('.library-status')).toContainText('Сохранённого вердикта больше нет');
+ await expect(retry).toHaveCount(0);
+ expect(calls).toBe(1);
+ const saved=await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json();
+ expect(saved.memory.candidates).toHaveLength(1);expect(saved.memory.facts).toHaveLength(0);
+});

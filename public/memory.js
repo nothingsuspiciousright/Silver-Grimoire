@@ -250,7 +250,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  function paint(data,jobState,localOnly){
   const s=data.memory,pendingAudit=s.candidates.filter(c=>c.origin==='model'&&!c.auditRestored),pendingRecovery=pendingAudit.filter(c=>c.recoveryPending===true);nextAutomatic=null;quickAuditButton=null;quickAuditPending=0;quickAuditBlocked=false;quickAuditRecovery=null;body.replaceChildren();note(body,(story.title.replace(/(?:\s+·\s+(?:история|ветка))+$/u,'').trim()||story.title)+' · '+data.messages+' сообщений');if(mode==='summary'){renderSummary(data,s);return}
   if(data.migrationMemory){const m=data.migrationMemory,d=details(body,'✧ Migration · '+(m.state==='review'?'память восстановлена':'память отложена'));note(d,'Тома: '+(m.imported??0)+' · пропущено: '+(m.skipped??0)+' · кандидаты Evidence: '+(m.evidenceCandidates??0));note(d,'Эпохи: '+(m.epochsImported??0)+' · пропущено: '+(m.epochsSkipped??0));note(d,m.reason);for(const v of m.volumeIssues??[])note(d,'Том #'+(v.from??'?')+'–'+(v.to??'?')+' · '+v.reason);for(const e of m.epochIssues??[])note(d,'Эпоха #'+e.index+' · '+e.reason);if(m.evidenceDeferred)note(d,'Не преобразовано: '+Object.entries(m.evidenceDeferred).map(([k,v])=>k+' '+v).join(' · '));note(d,'Исходный экспорт сохранён. Проверь память перед включением.');}
-  const {plans,next:nextExtraction}=memoryExtractionPlans(data,localStorage,story.id);
+  const {plans,next:nextExtraction}=memoryExtractionPlans(data,localStorage,story.id),auditReceipt=jobState?.evidence?.auditReceipt??null;
   const isBook=mode==='palimpest';let shared=null,settings,automation=null,volumeControls=null,quickVolume=null,epochOffer=null,activeEpochControls=null,epochReview=null,enableAutoEpoch=null,evidenceOffers=[],recoveryOffer=null,evidenceAutomation=()=>false,auditorSetting=()=> 'manual',dashboard=null,dashboardActions=null,prepareButton=null,extractButton=null,reviewButton=null,reviewShortcut=null,quarantineReview=null;
   if(isBook){
    settings=section(body,'✧ Источник памяти');const source=select(settings,'Режим',[['off','Выключена'],['chronicle','Chronicle'],['palimpest','Ручная книга памяти']],s.mode),recent=field(settings,'Защищённые последние сообщения',s.recent,'number'),budget=field(settings,'Бюджет памяти (оценка)',s.budget,'number');
@@ -271,6 +271,23 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    serverAuditHeld=jobState?.evidence?.auditAwaitingConsent===true;
    remoteStatus=jobState?.evidence?.busy?{busy:true,text:memoryProgressText(jobState.evidence.stage,jobState.evidence.state,jobState.evidence.characters??0)}:jobState?.busy?{busy:true,text:'сжатие памяти на сервере'}:null;
    dashboardActions=el('div','chronicle-actions');dashboard.append(dashboardActions);
+   if(auditReceipt){
+    note(dashboard,auditReceipt.damaged?'Сохранённый вердикт повреждён; ни одна запись не будет подтверждена автоматически.':'✧ Сохранён уже оплаченный вердикт · '+auditReceipt.count+' записей · можно применить повторно без API.');
+    const localReceiptAction=discard=>run(async()=>{
+     if(discard&&!confirm('Удалить только сохранённый результат аудита? Кандидаты и оригиналы останутся, но для нового вердикта может понадобиться платный запрос.'))return;
+     const expected={...story};operation={text:discard?'удаление сохранённого вердикта':'локальная проверка сохранённого вердикта · без API',stopping:false};syncOverview();
+     const r=await fetch('/api/evidence/extract',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:expected.id,revision:expected.revision,auditOnly:true,...(discard?{auditReplayDiscard:true}:{auditReplay:true})})});
+     const v=await r.json();if(!r.ok)throw Error(v.error||'Локальное восстановление не удалось');
+     if(!same()||currentStory()?.revision!==expected.revision)return;
+     if(v.revision!==expected.revision)story=await adoptMemoryRevision(expected,v.revision);
+     if(v.auditStatus==='completed'){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;}
+     await load(false,true);
+     status.textContent=discard?'✧ Сохранённый вердикт удалён. Кандидаты остались.':v.auditStatus==='no-receipt'?'✧ Сохранённого вердикта больше нет.':'✧ Применено локально: '+(v.auditReplayApplied??0)+' · осталось '+(v.auditReplayPending??0)+(v.auditReplayPending?' · '+(v.report?.results?.find(r=>r.status==='error')?.reason??'решения сохранены для повторной проверки'):'');
+    },{singleAudit:true,localRecaps:true});
+    if(auditReceipt.available){const b=button(dashboardActions,'✦ Применить сохранённый вердикт · без API',localReceiptAction(false));b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';}
+    const discard=button(dashboardActions,'Удалить сохранённый вердикт',localReceiptAction(true));discard.dataset.memoryCheckpoint='true';discard.dataset.memoryManual='true';
+   }
+
    if(live){dashboard.append(live.root);live.restore(jobState?.job)}
    const pending=pendingAudit.length;
    const archived=s.volumes.reduce((n,v)=>n+(v.source?.length??0),0);
@@ -280,6 +297,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    else if(jobState?.error)overview.textContent='Не удалось получить состояние генерации. Обнови статус.';
    else if(remoteStatus?.busy)overview.textContent='Состояние памяти обновляется. Для проверки дождись окончания операции.';
    else if(jobState?.job?.orphan||s.chronicleStatus?.state==='stale-draft'||s.chronicleStatus?.state==='stale')overview.textContent='Источники изменились. Требуется проверка архива.';
+   else if(auditReceipt)overview.textContent='✧ Уже оплаченный вердикт сохранён локально · новый запрос не нужен для его применения.';
    else if(pendingRecovery.length)overview.textContent='✧ Astral Recovery · осталось '+pendingRecovery.length+' записей · продолжи восстановление по оригиналам.';
    else if(pending)overview.textContent=needsAuditConsent()?'✧ Следующий этап — аудит · ожидает разрешения · осталось '+pending+' записей. Запрос сейчас не выполняется.':'✧ Следующий этап — аудит · осталось '+pending+' записей памяти.';
    else if(nextExtraction)overview.textContent='Том сохранён. Дополнительные факты ещё не извлечены.';
@@ -628,7 +646,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    button(createEvidence,'Создать кандидата',()=>{try{const c=collect();action({type:'evidence-batch',from:c.message,to:c.message,items:[c],origin:'manual'})()}catch(e){status.textContent=e.message}});
    const auditorPanel=details(evidence,'✧ Astral Auditor · '+s.facts.length+' verified','auditor');
    note(auditorPanel,'Independent semantic review uses compact recaps plus exact cited excerpts. Large batches are split locally, with no automatic paid retry. Quarantined and rejected records never enter the prompt. Exact duplicate Genesis assertions can be consolidated; historical Anima stays in storage.');
-   if(shared&&pendingAudit.length&&!pendingRecovery.length&&auditorSetting()!=='manual'){
+   if(auditReceipt)note(auditorPanel,'Сначала примени сохранённый вердикт в панели памяти. Новый платный аудит заблокирован, пока он сохранён.');
+   if(!auditReceipt&&shared&&pendingAudit.length&&!pendingRecovery.length&&auditorSetting()!=='manual'){
     const awaitingConsent=needsAuditConsent(),autoOffer=automaticAuditOffer(s,{awaitingConsent});
     if(awaitingConsent)note(auditorPanel,'Следующий платный запрос только с твоего разрешения. Все полученные решения уже сохранены; оставшиеся кандидаты не потеряны.');
     const executeAudit=async(automated,shortcut=false)=>{
@@ -670,7 +689,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    button(ledger,'Экспорт журнала и доказательств',run(async()=>{const full=await fullExport(data),m=full.memory;if(same())download({story:full.story,revision:full.revision,kind:'astral-ledger',facts:m.facts,candidates:m.candidates,quarantine:m.evidenceQuarantine,log:m.evidenceAuditLog,report:m.evidenceReport,checks:m.evidenceChecks})}));
    const quarantined=sortQuarantineNewest(s.evidenceQuarantine??[]);
    const recoveryPending=pendingRecovery,recoverable=quarantined.filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima','unclassified'].includes(c.kind)||c.kind==='entity'&&c.nominaProof));
-   if(shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
+   if(!auditReceipt&&shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
     const recover=run(async()=>{
      const connection=chronicleConnection(shared.profile.value,story.id);
      if(!connection){revealStatus(true);throw Error('Выбери профиль API для Хроники.')}
@@ -792,7 +811,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(data.pagedCollections)mountRemoteMemoryPages(auditLog,{story:data.story,revision:data.revision,collection:'evidenceAuditLog',count:auditCount},async offset=>{const r=await fetch('/api/stories/'+data.story+'/memory-page?revision='+data.revision+'&collection=evidenceAuditLog&offset='+offset+'&limit=40',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()},renderAudit,{current:()=>same()&&auditLog.isConnected&&currentStory()?.revision===data.revision});else mountMemoryPages(auditLog,s.evidenceAuditLog??[],renderAudit);
    const list=details(evidence,'Кандидаты · '+s.candidates.length,'candidates'),selected=[];note(list,'Сначала свежие события · от последних сообщений к первым.');
    const psychePending=s.candidates.filter(c=>c.origin==='model'&&c.kind==='anima'&&c.slot?.startsWith('condition:psyche:'));
-   if(shared&&psychePending.length&&s.mode==='chronicle'&&!s.memoryPaused&&s.evidenceConfig?.anima!==false){
+   if(!auditReceipt&&shared&&psychePending.length&&s.mode==='chronicle'&&!s.memoryPaused&&s.evidenceConfig?.anima!==false){
     const repair=button(list,'✦ Автоматически найти доказательства Anima · '+psychePending.length,run(async()=>{
      const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Выбери профиль API для Хроники.');
      if(!confirm('Проверить психологические Anima ('+psychePending.length+') по оригиналам одним запросом аудита? Запрос расходует квоту; повтор только вручную. Если источник не подтверждает запись, она не попадёт в проверенную память.'))return;

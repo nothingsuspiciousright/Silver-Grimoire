@@ -469,7 +469,7 @@ const server=createServer(async(req,res)=>{
       if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid request');
       const evidence=url.pathname==='/api/evidence/extract';
       res.on('close',()=>controller.abort());timer=setTimeout(()=>controller.abort(new Error('Timeout')),evidence?1200000:180000);
-      const service=evidence?extractEvidence:generateMemory,connection=await credentials.resolve(body.connection);
+      const service=evidence?extractEvidence:generateMemory,localReceipt=evidence&&(body.auditReplay===true||body.auditReplayDiscard===true),connection=localReceipt?undefined:await credentials.resolve(body.connection);
       const streaming=evidence&&body.progress===true;
       if(streaming){res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.flushHeaders()}
       const emit=e=>{if(streaming&&!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(e)+'\n')};
