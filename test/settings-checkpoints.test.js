@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkpointHistory,pushCheckpoint,captureFormat,restoreFormat} from '../public/settings-checkpoints.js';
+import {checkpointHistory,pushCheckpoint,captureFormat,restoreFormat,globalizeCheckpoint,collectLegacyCheckpoint,checkpointKey} from '../public/settings-checkpoints.js';
 import {formatDefaults,formatScope} from '../public/roleplay-format.js';
 
 test('a legacy checkpoint is read without a write, three manual slots rotate independently of restore',()=>{
@@ -42,4 +42,19 @@ test('old and partial checkpoints leave absent built-ins absent, including minim
  const patched=restoreFormat({...record,format:partial},config,new Map());
  assert.deepEqual(patched.states[key],{format:false,reminder:null});
  assert.deepEqual(patched.texts,{format:'only',reminder:'stay'});
+});
+
+test('legacy checkpoints migrate only global settings, newest three and safety slot, without changing originals',()=>{
+ const scope='a'.repeat(64),story='b'.repeat(32),globalScope=formatScope('p',1),localScope=formatScope('q',1);
+ const fixture=n=>({createdAt:new Date(2026,0,n).toISOString(),schema:1,scope,story,shared:{preset:'p'},chronicle:{budget:20000},local:{preset:'q'},memory:{mode:'chronicle'},regex:{enabled:true},presets:[{id:'p'},{id:'q'}],format:{texts:{format:'global'},orders:{[globalScope]:{states:{}},[localScope]:{states:{}}}},browser:{profile:null,values:{'starlight-appearance-v1':'global','starlight-story-appearance-v1':'local',['starlight-memory-aux:'+story+':chronicle']:'local'},magicPrefs:null}});
+ // The selected global preset's real prompt order is included.
+ const old=fixture(1);for(const p of old.presets)p.preset={prompt_order:[{character_id:1}]};
+ const copy=structuredClone(old),m=globalizeCheckpoint(old,scope);
+ assert.equal(checkpointKey(scope),scope+':global');assert.equal(m.schema,2);assert.equal(m.story,undefined);assert.equal(m.local,undefined);assert.equal(m.memory,undefined);assert.deepEqual(m.presets.map(p=>p.id),['p']);assert.deepEqual(Object.keys(m.format.orders),[globalScope]);assert.deepEqual(m.browser.values,{'starlight-appearance-v1':'global'});assert.deepEqual(old,copy);
+ const make=n=>{const v=fixture(n);for(const p of v.presets)p.preset={prompt_order:[{character_id:1}]};return v};
+ const first=collectLegacyCheckpoint(null,{saved:make(1),older:[make(2)],previous:make(1)},scope);
+ const second=collectLegacyCheckpoint(first,{saved:make(4),older:[make(3)],previous:make(5)},scope);
+ assert.deepEqual(checkpointHistory(second).map(v=>new Date(v.createdAt).getDate()),[4,3,2]);
+ assert.equal(new Date(second.previous.createdAt).getDate(),5);
+ assert.equal(globalizeCheckpoint({...old,scope:'other'},scope),null);
 });

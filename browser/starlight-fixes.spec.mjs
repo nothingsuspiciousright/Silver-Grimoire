@@ -204,57 +204,79 @@ test('local approval moves the original into facts and lets the user correct a r
  expect(requests).toEqual([]);
 });
 
-test('three manual checkpoints survive reload and an old snapshot restores without adding built-ins',async({page})=>{
+test('three global checkpoints survive reload, migrate legacy safely and restore across stories',async({page})=>{
  await openChat(page);
  const story=await page.evaluate(async()=>(await import('/narrative.js')).currentStory().id);
  const headers={Origin:new URL(page.url()).origin,'X-Starlight-Import':'1'};
  const api='/api/spectrum/format',config=async()=>(await page.request.get(api)).json(),initial=await config();
+ const second=await (await page.request.post('/api/stories',{headers,data:{title:'Checkpoint other story',text:'Other content'}})).json();
  const checkpoint=page.locator('#panel details.settings-checkpoint'),entries=checkpoint.locator('.checkpoint-entry');
  const save=checkpoint.getByRole('button',{name:'✧ Сохранить сейчас',exact:true});
- const open=async()=>{
-  await page.locator('.header-actions [data-panel="settings"]').click();
-  await checkpoint.locator('summary').click();
- };
- // Read only this synthetic story in the isolated Playwright context.
- const snapshot=(legacy=false)=>page.evaluate(async({story,legacy})=>{
-  const scope=document.querySelector('meta[name="starlight-draft-scope"]').content,key=scope+':'+story;
-  const db=await new Promise((ok,fail)=>{
-   const q=indexedDB.open('starlight-settings-checkpoints',1);q.onsuccess=()=>ok(q.result);q.onerror=()=>fail(q.error);
-  });
+ const open=async()=>{await page.locator('.header-actions [data-panel="settings"]').click();await checkpoint.locator('summary').click()};
+ const snapshot=(convert=false)=>page.evaluate(async({story,convert})=>{
+  const scope=document.querySelector('meta[name="starlight-draft-scope"]').content,key=scope+':global',legacyKey=scope+':'+story;
+  const db=await new Promise((ok,fail)=>{const q=indexedDB.open('starlight-settings-checkpoints',1);q.onsuccess=()=>ok(q.result);q.onerror=()=>fail(q.error)});
   try{return await new Promise((ok,fail)=>{
-   const t=db.transaction('checkpoints',legacy?'readwrite':'readonly'),store=t.objectStore('checkpoints'),read=store.get(key);
-   let result;
-   read.onsuccess=()=>{
+   const t=db.transaction('checkpoints',convert?'readwrite':'readonly'),store=t.objectStore('checkpoints'),read=store.get(key),old=store.get(legacyKey);
+   let result,legacy;read.onsuccess=()=>{
     result=read.result;
-    if(legacy){
-     // Model a pre-update record with a pre-existing safety copy.
-     delete result.saved.format;result={saved:result.saved,previous:result.saved};store.put(result,key);
+    if(convert){
+     const value={...result.saved,schema:1,story,local:{preset:null,scenario:'DO NOT MOVE'},memory:{mode:'chronicle'}};
+     delete value.format;
+     value.browser.values['starlight-story-appearance-v1']='{"old":"snapshot"}';
+     legacy={saved:value,previous:value};store.put(legacy,legacyKey);store.delete(key);
     }
    };
-   t.oncomplete=()=>ok(result);t.onabort=()=>fail(t.error);
+   old.onsuccess=()=>{if(!convert)legacy=old.result};
+   t.oncomplete=()=>ok({result,legacy});t.onabort=()=>fail(t.error);
   })}finally{db.close()}
- },{story,legacy});
+ },{story,convert});
  try{
   await open();await save.click();await expect(entries).toHaveCount(1);
   const old=await snapshot(true);
-  await page.reload();await page.evaluate(async id=>(await import('/narrative.js')).openStory(id),story);
+  await page.reload();await page.evaluate(async id=>(await import('/narrative.js')).openStory(id),second.id);
+  await page.evaluate(()=>localStorage.setItem('starlight-story-appearance-v1','{"live":"preserve"}'));
   await open();await expect(entries).toHaveCount(2);
+  const migrated=(await snapshot()).result;
+  expect(migrated.saved.schema).toBe(2);expect(migrated.saved.story).toBeUndefined();expect(migrated.saved.local).toBeUndefined();expect(migrated.saved.browser.values['starlight-story-appearance-v1']).toBeUndefined();
   await save.click();await expect(entries).toHaveCount(3);
   await save.click();await expect(entries).toHaveCount(4);
-  const before=await snapshot();expect(before.older[1]).toEqual(old.saved);expect(before.previous).toEqual(old.previous);
+  const before=(await snapshot()).result;
+  expect(before.older[1]).toEqual(migrated.saved);expect(before.previous).toEqual(migrated.previous);
   const scopes=Object.keys(before.saved.format.orders);expect(scopes.length).toBeGreaterThan(0);
+  const storyBefore=await (await page.request.get('/api/stories/'+second.id)).json();
   page.once('dialog',d=>d.accept());
   await Promise.all([page.waitForEvent('load'),entries.nth(2).getByRole('button').click()]);
   const restored=await config();
   for(const scope of scopes)expect(restored.states[scope]).toEqual({format:null,reminder:null});
   const after=await snapshot();
-  expect(after.saved).toEqual(before.saved);expect(after.older).toEqual(before.older);
-  expect(after.previous.format).toEqual(before.saved.format);
+  expect(after.result.saved).toEqual(before.saved);expect(after.result.older).toEqual(before.older);
+  expect(after.result.previous.format).toEqual(before.saved.format);
+  expect(after.legacy).toEqual(old.legacy);
+  expect(await page.evaluate(()=>localStorage.getItem('starlight-story-appearance-v1'))).toBe('{"live":"preserve"}');
+  expect(await (await page.request.get('/api/stories/'+second.id)).json()).toEqual(storyBefore);
  }finally{
-  const cur=await config();
-  if(cur.revision!==initial.revision){
-   const response=await page.request.post(api,{headers,data:{revision:cur.revision,texts:initial.texts,positions:initial.positions,states:initial.states}});
-   expect(response.ok()).toBe(true);
-  }
+  const cur=await config();if(cur.revision!==initial.revision)expect((await page.request.post(api,{headers,data:{revision:cur.revision,texts:initial.texts,positions:initial.positions,states:initial.states}})).ok()).toBe(true);
  }
+});
+
+test('global settings checkpoint can be saved on the home page and restores shared configuration',async({page})=>{
+ await page.goto('/');
+ expect(await page.evaluate(async()=>(await import('/narrative.js')).currentStory())).toBeNull();
+ const headers={Origin:new URL(page.url()).origin,'X-Starlight-Import':'1'},api='/api/spectrum/shared';
+ const shared=async()=>(await (await page.request.get(api)).json()).settings;
+ const original=await shared();
+ const set=async(settings,expected=undefined)=>{const data=expected===undefined?{settings}:{checkpointRestore:true,settings,expected};expect((await page.request.post(api,{headers,data})).ok()).toBe(true)};
+ const checkpoint=page.locator('#panel details.settings-checkpoint');
+ try{
+  await set({...original,context:64000,output:4000});
+  const target=await shared();
+  await page.locator('.header-actions [data-panel="settings"]').click();await checkpoint.locator('summary').click();
+  const save=checkpoint.getByRole('button',{name:'✧ Сохранить сейчас',exact:true});await expect(save).toBeEnabled();await save.click();
+  await expect(checkpoint.locator('.checkpoint-entry')).toHaveCount(1);
+  await set({...target,context:32000,output:2000});
+  page.once('dialog',d=>d.accept());await Promise.all([page.waitForEvent('load'),checkpoint.getByRole('button',{name:'Восстановить',exact:true}).click()]);
+  expect(await shared()).toEqual(target);
+  expect(await page.evaluate(async()=>(await import('/narrative.js')).currentStory())).toBeNull();
+ }finally{await set(original,await shared())}
 });

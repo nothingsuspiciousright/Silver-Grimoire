@@ -115,3 +115,10 @@ test('actual network disconnect preserves encrypted progress and retry resumes w
  assert.equal(await applyPendingStarbridge(dst),true);assert.deepEqual(await readFile(join(dst,'payload.bin')),await readFile(join(src,'payload.bin')));
  await assert.rejects(readFile(part),{code:'ENOENT'});
 });
+
+test('Starbridge remaps global settings checkpoint key and all retained snapshot scopes',async t=>{
+ const {root,src,dst}=await setup(t),scope=hash(src),next=hash(dst),snapshot={scope,schema:2,shared:null},archive=join(root,'global.starlight'),k=key();
+ await packStarbridge(src,archive,k,{...empty,checkpoints:[[scope+':global',{saved:snapshot,older:[snapshot],previous:snapshot}]]},{version});
+ const stage=join(root,'global-stage'),value=await unpackStarbridge(archive,k,stage,dst,{version});
+ assert.deepEqual(value.browser.checkpoints,[[next+':global',{saved:{...snapshot,scope:next},older:[{...snapshot,scope:next}],previous:{...snapshot,scope:next}}]]);
+});

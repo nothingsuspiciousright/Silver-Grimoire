@@ -184,3 +184,16 @@ test('time travel switch is local, defaults off, survives restart and shared set
  assert.equal((await reopened.snapshot(a.id)).messages,1);
  assert.equal((await reopened.snapshot(b.id)).revision,b.revision);
 });
+
+test('global checkpoint can restore an initially absent Chronicle configuration without editing story revisions',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'checkpoint-shared-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root)),story=await n.create({title:'Keep',text:'Original'});
+ const before=await n.snapshot(story.id);
+ await n.chronicleSettings.save({revision:0,settings});
+ await assert.rejects(n.chronicleSettings.save({revision:1,settings:null}));
+ const cleared=await n.chronicleSettings.save({revision:1,settings:null,checkpointRestore:true});
+ assert.equal(cleared.revision,2);assert.equal(cleared.settings,null);
+ assert.deepEqual(await createNarrative(root,createLibrary(root)).chronicleSettings.get(),cleared);
+ assert.deepEqual(await n.snapshot(story.id),before);
+ await assert.rejects(n.chronicleSettings.save({revision:1,settings}),e=>e.status===409);
+});

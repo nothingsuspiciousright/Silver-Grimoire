@@ -22,7 +22,7 @@ Changes are listed for the development preview. A release number and the promoti
 - Background generation and saved responses, immediate explicit stop, Recovery Vault for interrupted fragments, and guarded Continue/swipe behavior.
 - SillyTavern-style JSONL, V2 card and preset import, supported prompt macros/STscript, regex and model connection options. The compatibility scope is documented in [the comparison guide](docs/silly-compatibility.md).
 - Observatory and Prompt View explain downloadable and copyable diagnostic reports, distinguish recorded requests from current previews and identify reports that may contain private story material.
-- Backup Manager and Starbridge preserve local state and support guarded migrations. Updater checks active operations and avoids replacing a running writer.
+- Settings Checkpoint now keeps three library-wide snapshots and a separate pre-restore safety copy, available even from home; existing per-story snapshots are preserved while their shared settings are projected into the new history. Restoring never writes individual story revisions. Backup Manager and Starbridge preserve local state and support guarded migrations. Updater checks active operations and avoids replacing a running writer.
 
 ### Installation and documentation
 

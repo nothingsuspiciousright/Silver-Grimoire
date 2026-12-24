@@ -326,3 +326,15 @@ test('switch preset commits independently of the editor and applies on the very 
  await assert.rejects(s.saveShared({selectPreset:'bad id'}));assert.equal((await s.shared()).preset,b.id);
  await s.saveShared({selectPreset:null});assert.equal((await swipe()).versions.preset,null);
 });
+
+test('checkpoint restore of shared preset settings is guarded, removes absent notes and never edits stories',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'checkpoint-spectrum-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),n=createNarrative(root,createLibrary(root),identity),s=createSpectrum(root,n,identity),a=await n.create({title:'Keep',text:'Original'}),before=await n.snapshot(a.id);
+ const original=await s.saveShared({settings:{context:64000,output:4000}});
+ const later=await s.saveShared({settings:{context:32000,output:2000,note:{text:'Later note',enabled:true}}});
+ await assert.rejects(s.saveShared({checkpointRestore:true,expected:original,settings:null}),e=>e.status===409);
+ assert.deepEqual(await s.saveShared({checkpointRestore:true,expected:later,settings:original}),original);
+ assert.equal(Object.hasOwn(await s.shared(),'note'),false);
+ assert.equal(await s.saveShared({checkpointRestore:true,expected:original,settings:null}),null);
+ assert.equal(await s.shared(),null);assert.deepEqual(await n.snapshot(a.id),before);
+});

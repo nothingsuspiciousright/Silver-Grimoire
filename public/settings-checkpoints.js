@@ -7,6 +7,28 @@ export function pushCheckpoint(record,value){
  return {...record,saved:value,older:checkpointHistory(record).slice(0,2),previous:record?.previous??null};
 }
 
+// Browser-global preferences only. Per-story appearance and memory profile
+// keys are intentionally not rolled back by a library checkpoint.
+export const checkpointKeys=Object.freeze(['starlight-workspace-v1','starlight-appearance-v1','starlight-theme-profiles-v1','starlight-quick-replies-enabled','starlight-recent-message-limit','starlight-poetic-streaming-v1','starlight-reading-mode','starlight-atmosphere-v1','starlight-soundscape-v1','starlight-summary-settings-v1','starlight-home-guardian-v1']);
+export const checkpointKey=scope=>scope+':global';
+export function globalizeCheckpoint(value,scope){
+ if(value?.schema!==1||value.scope!==scope||!Object.hasOwn(value,'shared')||!Object.hasOwn(value,'chronicle')||!value.regex||!value.browser||!Array.isArray(value.presets)||!Number.isFinite(Date.parse(value.createdAt)))return null;
+ const {createdAt,shared,chronicle,regex}=value,presets=value.presets.filter(p=>p.id===shared?.preset);
+ const record={schema:2,createdAt,scope,shared,chronicle,regex,presets,browser:{...value.browser,values:Object.fromEntries(Object.entries(value.browser.values??{}).filter(([k])=>checkpointKeys.includes(k)))}};
+ if(value.format){
+  const wanted=scopes(record);
+  record.format={texts:{...value.format.texts},orders:Object.fromEntries(Object.entries(value.format.orders??{}).filter(([k])=>wanted.has(k)))};
+ }
+ return record;
+}
+export function collectLegacyCheckpoint(acc,legacy,scope){
+ const all=[...checkpointHistory(acc),...checkpointHistory(legacy).map(v=>globalizeCheckpoint(v,scope)).filter(Boolean)];
+ all.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
+ const unique=all.filter((v,i)=>all.findIndex(x=>JSON.stringify(x)===JSON.stringify(v))===i).slice(0,3);
+ const previous=globalizeCheckpoint(legacy?.previous,scope);
+ return {saved:unique[0]??null,older:unique.slice(1),previous:previous&&(!acc?.previous||Date.parse(previous.createdAt)>Date.parse(acc.previous.createdAt))?previous:acc?.previous??null};
+}
+
 // Snapshot all orders of the presets included in this checkpoint. The minimal
 // preset is a separate scope, only included when selected.
 function scopes(record){
