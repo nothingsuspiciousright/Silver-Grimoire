@@ -31,8 +31,12 @@
   "author": "nothingsuspiciousright",
   "dependencies": {
     "chevrotain": "11.2.0",
-    "moment": "2.30.1",
+    "moment": "2.31.0",
     "undici": "6.29.2",
-    "droll": "0.2.1"
+    "droll": "0.2.1",
+    "lodash-es": "4.18.1"
+  },
+  "overrides": {
+    "lodash-es": "4.18.1"
   }
 }

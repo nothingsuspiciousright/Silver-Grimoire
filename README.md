@@ -107,7 +107,7 @@ The [offline release laboratory](docs/release-laboratory.md) (24 December 2026) 
 | Cross-layer correctness | Seven reproduced issues across timelines, ECHO, macros and recovery repaired; 335/335 available local Node tests and 12 targeted browser checks passed after integration | Local checkout subset, not the entire CI suite. |
 | ST compatibility | 20 selected direct reference-server matches; 30 successful simulated protocol configurations | Distinct earlier direct comparison and latest offline simulator; not actual provider billing or universal parity. |
 
-Reproduce with `npm test`, `node scripts/release-stress-lab.mjs --dense --strict 1000 3000 10000`, and the commands in the lab report. The [SillyTavern differential harness](docs/silly-compatibility.md#воспроизведение) uses a pinned upstream checkout and local fixture server.
+Install the pinned optional tokenizer pack with `npm run tokenizer:install` before reproducing the full test suite. Reproduce with `npm test`, `node scripts/release-stress-lab.mjs --dense --strict 1000 3000 10000`, and the commands in the lab report. The [SillyTavern differential harness](docs/silly-compatibility.md#воспроизведение) uses a pinned upstream checkout and local fixture server.
 
 ### Known limits and release priorities
 
@@ -126,6 +126,8 @@ Reproduce with `npm test`, `node scripts/release-stress-lab.mjs --dense --strict
 - [Memory Era](docs/MEMORY-ERA.md) · [Psyche design](docs/ETERNAL-MEMORY-PSYCHE.md) · [Memory release gate](docs/memory-release-gate.md) — detailed historical specifications; later implementation supersedes earlier milestones.
 - [Identity and Worlds](docs/IDENTITY-WORLDS.md) · [Narrative Foundations](docs/NARRATIVE-FOUNDATIONS.md) · [Celestial Manuscript](docs/CELESTIAL-MANUSCRIPT.md) · [Mobile-first policy](docs/MOBILE-FIRST.md).
 - [Roadmap](ROADMAP.md) · [Core requirements](docs/CORE-REQUIREMENTS.md) · [Development roadmap](docs/DEVELOPMENT-ROADMAP.md) · [Historical TODO](TODO.md) — planned and historical items, not a feature checklist for the current build.
+
+For the development preview changes and limitations, see the [changelog](CHANGELOG.md).
 
 ## Credits and license
 

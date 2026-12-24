@@ -1,8 +1,8 @@
 # ✧ Chronicle · Linguistic Intelligence — first native increment
 
-Source: [Sola Chronicle pinned private edition](https://github.com/nothingsuspiciousright/Recap-Chronicle/tree/4cbba23d8fb5f75e9aedc7a367a42735bf58f853). The 534 files total 145,005,866 bytes; manifest records 178,461 Russian and 147,982 English terms, 59,905 Russian and 117,791 English synsets, and 23,146 ILI mappings matched by sense key. The combined resources are for local personal noncommercial use; see original THIRD_PARTY_LICENSES.md and included notices, especially unresolved RuWordNet terms. Do not redistribute.
+Source: [Sola Chronicle pinned private edition](https://github.com/nothingsuspiciousright/Recap-Chronicle/tree/4cbba23d8fb5f75e9aedc7a367a42735bf58f853). The 534 files total 145,005,866 bytes; manifest records 178,461 Russian and 147,982 English terms, 59,905 Russian and 117,791 English synsets, and 23,146 ILI mappings matched by sense key. The pinned source was originally assembled as a private-use package. The original notices remain unchanged for verification. See the [current resource attribution and license clarification](../THIRD_PARTY_NOTICES.md#linguistic-resource-clarification-24-december-2026), including the official CC BY-SA 4.0 statement and the retained ambiguity concerning the 2021 SQLite export.
 
-## Install from an existing local Chronicle checkout
+## Install from an existing local Chronicle checkout (historical first increment)
 
 From the Constellations project directory, with Node.js 22+:
 
@@ -10,7 +10,7 @@ From the Constellations project directory, with Node.js 22+:
 npm run linguistic:install -- "/path/to/Recap-Chronicle"
 ```
 
-On Windows use the actual checkout path, e.g. `D:\\Sola\\Recap-Chronicle`. The source must contain the pinned resource files. The installer reads each file, checks exact size and Git blob hash against the pinned tree, stages the copy and publishes only after all 534 checks pass. It never uses the network, edits the original, or overwrites an existing installed pack. The target `linguistic-local/` is gitignored, outside the web root and normal story backups. No resources are transferred to GitHub by this increment. A fresh machine requires separate local installation.
+On Windows use the actual checkout path, e.g. `D:\\Sola\\Recap-Chronicle`. The source must contain the pinned resource files. The installer reads each file, checks exact size and Git blob hash against the pinned tree, stages the copy and publishes only after all 534 checks pass. It never uses the network, edits the original, or overwrites an existing installed pack. The target `linguistic-local/` is gitignored, outside the web root and normal story backups. This was the original local-install workflow; subsequent previews also include a verified bundled pack. The optional local installation route retains its original verification behavior.
 
 ## Native runtime
 
