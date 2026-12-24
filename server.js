@@ -1,5 +1,5 @@
 import {importArchive} from './lib/archive-import.js';
-import {startAwakeningModels} from './lib/awakening-models.js';
+import {startAwakeningModels,createAwakeningStatus} from './lib/awakening-models.js';
 import {createQuickReplyStore} from './lib/quick-reply-store.js';
 import {runScriptPreview} from './lib/stscript-service.js';
 import {createScriptDialogs} from './lib/stscript-dialog.js';
@@ -63,12 +63,13 @@ const library=createLibrary(root),identity=createIdentity(root),narrative=create
 const sceneFinder=createSceneFinder(narrative,root),luminance=createLuminance(root,narrative);
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
 // Local model services follow the persisted shared switch, not story revisions.
+const awakeningReadiness=createAwakeningStatus();
 let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve();
 function syncAwakening(settings){
  const desired=settings?.awakeningEnabled??(process.env.STARLIGHT_AWAKENING==='1');
  const task=awakeningQueue.catch(()=>{}).then(async()=>{
   if(desired===awakeningDesired)return;
-  awakeningDesired=desired;
+  awakeningDesired=desired;awakeningReadiness.invalidate();
   if(!desired){awakeningModels?.stop();awakeningModels=null;return;}
   try{awakeningModels=await startAwakeningModels({enabled:true});}catch{awakeningModels=null;awakeningDesired=false;}
  });
@@ -403,6 +404,10 @@ const server=createServer(async(req,res)=>{
       if(!b||typeof b!=='object'||Array.isArray(b))throw new LibraryError('Invalid request');
       json(res,200,await probeExplicitCache(await credentials.resolve(b)));
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:e instanceof LibraryError?e.message:'Cache probe unavailable'})}return;
+    }
+    if(url.pathname==='/api/awakening/status'){
+     if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
+     json(res,200,await awakeningReadiness.read());return;
     }
     if(url.pathname==='/api/models/health'){
      try{

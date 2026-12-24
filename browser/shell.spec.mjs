@@ -387,3 +387,24 @@ test('Lyric of the Stars presentation preference is independent and persists',as
  await page.reload();await page.locator('.header-actions [data-panel="settings"]').click();
  await expect(checkbox).toBeChecked();await checkbox.uncheck();await expect(checkbox).not.toBeChecked();
 });
+
+test('Awakening displays independent local model readiness below its switch',async({page})=>{
+ let calls=0,state={e5:'ready',bge:'loading'};
+ const actual=await page.request.get('/api/awakening/status',{headers:{'X-Starlight-Import':'1'}});expect(actual.ok()).toBeTruthy();expect(await actual.json()).toEqual(expect.objectContaining({e5:expect.any(String),bge:expect.any(String)}));
+ await page.route('**/api/awakening/status',r=>{calls++;return r.fulfill({json:state})});
+ await page.goto('/');await openLegacyArchive(page);
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Awakening readiness fixture');
+ await page.locator('#narrative-text').fill('The harbor was quiet.');
+ await page.locator('#narrative-confirm').click();
+ await expect(page.locator('.message .body')).toHaveText('The harbor was quiet.');
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const line=page.locator('.awakening-readiness');
+ await expect(line).toHaveText(/E5 · готов.*BGE · загрузка/);
+ const order=await line.evaluate(e=>e.previousElementSibling?.textContent);expect(order).toContain('Astral Awakening');
+ expect(calls).toBeGreaterThan(0);
+ state={e5:'unavailable',bge:'ready'};
+ await expect(line).toHaveText(/E5 · недоступен.*BGE · готов/,{timeout:15000});
+ expect(calls).toBeGreaterThan(1);
+});

@@ -2088,3 +2088,5 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 .memory-ending-label{font:10px/1.5 var(--ui-font);letter-spacing:.12em;color:var(--muted);margin-bottom:5px}
 .memory-ending-source{margin:0;max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:11px/1.6 monospace;color:var(--ink);user-select:text}
 body[data-theme=light] .memory-ending-star,body[data-theme=light] .manuscript-memory-ending[open]>.memory-ending-star{text-shadow:none}
+
+#panel .chronicle-native .awakening-readiness{font-size:10px;line-height:1.35;margin:-2px 0 7px;opacity:.88}

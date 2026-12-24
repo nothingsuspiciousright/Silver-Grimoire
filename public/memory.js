@@ -72,7 +72,23 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  function remotePoll(){clearTimeout(remoteTimer);remoteTimer=null;if(remoteStatus?.busy&&!busy&&same())remoteTimer=setTimeout(()=>{remoteTimer=null;if(!busy&&same())run(()=>load(true))()},2000)}
  if(!story||story.assistant){note(body,'Открой рабочую RP-историю. Для Assistant сюжетная память не используется.');return}
  const same=()=>!disposed&&root.isConnected&&currentStory()?.id===story.id;
- const dialog=parent.closest('dialog'),observer=new MutationObserver(()=>{if(!root.isConnected||dialog&&!dialog.open){closeChronicleSettings?.();disposed=true;seq++;clearTimeout(remoteTimer);clearTimeout(autoTimer);streamController?.abort();live?.dispose();observer.disconnect()}});observer.observe(parent,{childList:true});if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+ let awakeningStatus=null,awakeningStatusNode=null,awakeningTimer=null,awakeningPending=false;
+ const readinessLabels={ready:'готов',loading:'загрузка',unavailable:'недоступен',timeout:'не отвечает',incompatible:'ошибка модели',disabled:'отключён',checking:'проверка…',unknown:'нет данных'};
+ function drawAwakeningStatus(){if(awakeningStatusNode?.isConnected){const v=awakeningStatus??{e5:'checking',bge:'checking'};awakeningStatusNode.textContent='E5 · '+(readinessLabels[v.e5]??readinessLabels.unknown)+'   /   BGE · '+(readinessLabels[v.bge]??readinessLabels.unknown);}}
+ async function refreshAwakeningStatus(){
+  clearTimeout(awakeningTimer);awakeningTimer=null;
+  if(background||!same()||!awakeningStatusNode?.isConnected||awakeningPending)return;
+  awakeningPending=true;
+  try{const r=await fetch('/api/awakening/status',{headers:{'X-Starlight-Import':'1'},signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('status');awakeningStatus=await r.json();}
+  catch{awakeningStatus={e5:'unknown',bge:'unknown'};}
+  finally{awakeningPending=false;if(same()&&awakeningStatusNode?.isConnected){drawAwakeningStatus();const settled=awakeningStatus?.e5==='ready'&&['ready','disabled'].includes(awakeningStatus?.bge);awakeningTimer=setTimeout(refreshAwakeningStatus,settled?30000:8000);}}
+ }
+ function showAwakeningStatus(host){
+  if(background)return;
+  awakeningStatusNode=el('p','panel-note awakening-readiness');awakeningStatusNode.setAttribute('role','status');awakeningStatusNode.setAttribute('aria-live','polite');host.append(awakeningStatusNode);drawAwakeningStatus();
+  if(!awakeningPending&&!awakeningTimer)void refreshAwakeningStatus();
+ }
+ const dialog=parent.closest('dialog'),observer=new MutationObserver(()=>{if(!root.isConnected||dialog&&!dialog.open){closeChronicleSettings?.();disposed=true;seq++;clearTimeout(remoteTimer);clearTimeout(autoTimer);clearTimeout(awakeningTimer);streamController?.abort();live?.dispose();observer.disconnect()}});observer.observe(parent,{childList:true});if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
  async function reviseVolume(op,draftId,extra={}){
   const expected={...story};
   const r=await fetch('/api/chronicle',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op,story:expected.id,revision:expected.revision,draftId,...extra})});
@@ -315,6 +331,9 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const living=field(switches,'Умный контекст',global?.livingEnabled??(s.stableConfig?.living===true),'checkbox');
    note(switches,'Подбирает воспоминания для текущей сцены. В спокойных сценах бюджет памяти может снижаться, а при необходимости автоматически растёт до заданного лимита в Memory Foundation, если хватает контекста модели.');
    const awakening=field(switches,'✧ Astral Awakening',global?.awakeningEnabled??(s.stableConfig?.awakening===true),'checkbox');
+   showAwakeningStatus(switches);
+   awakening.addEventListener('change',()=>{if(!background){clearTimeout(awakeningTimer);awakeningStatus=null;drawAwakeningStatus();awakeningTimer=setTimeout(()=>{void sharedSettingsQueue.catch(()=>{}).then(refreshAwakeningStatus)},900)}});
+
    note(switches,'Экспериментальный смысловой поиск через локальные модели E5 и BGE. Требует включённого Умного контекста. При недоступности моделей работает обычная память. Без дополнительных API-запросов.');
    const psycheControls=details(settings,'✧ Psyche · психологическая память');
    const psycheEnabled=field(psycheControls,'✧ Psyche · психологическая память',(global?.psycheEnabled??s.psycheEnabled)!==false,'checkbox');

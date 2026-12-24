@@ -12,3 +12,24 @@ test('Awakening launches only missing local listeners and owns only its own proc
  const disabled=await startAwakeningModels({...opts,enabled:false});disabled.stop();assert.equal(calls.length,1);
  const noBge=await startAwakeningModels({...opts,bge:false});noBge.stop();assert.equal(calls.length,1);
 });
+
+test('Awakening readiness verifies the two actual loopback inference contracts and coalesces checks',async()=>{
+ const {createAwakeningStatus}=await import('../lib/awakening-models.js');
+ let now=1000,phase='mixed',calls=[];
+ const fetcher=async(url,opts)=>{
+  calls.push({url,method:opts.method??'GET',body:opts.body});
+  if(url.endsWith('/health'))return new Response('{}',{status:phase==='loading'&&url.includes('18766')?503:200});
+  if(url.endsWith('/v1/embeddings'))return Response.json({data:[{index:0,embedding:phase==='bad-e5'?[1]:[1,...Array(383).fill(0)]}]});
+  return Response.json({results:[{index:0,relevance_score:phase==='mixed'?'invalid':4.5}]});
+ };
+ const service=createAwakeningStatus({fetcher,clock:()=>now,bgeEnabled:()=>true});
+ const [a,b]=await Promise.all([service.read(),service.read()]);assert.deepEqual(a,b);assert.equal(a.e5,'ready');assert.equal(a.bge,'incompatible');assert.equal(calls.length,4);
+ assert(calls.every(x=>x.url.startsWith('http://127.0.0.1:')));
+ assert(calls.filter(x=>x.body).every(x=>x.body.includes('readiness probe')));
+ phase='ready';await service.read();assert.equal(calls.length,4);
+ service.invalidate();const ready=await service.read();assert.equal(ready.bge,'ready');assert.equal(calls.length,8);
+ now+=31000;phase='loading';const loading=await service.read();assert.equal(loading.bge,'loading');assert.equal(calls.length,11);
+ now+=7000;phase='bad-e5';const bad=await service.read();assert.equal(bad.e5,'incompatible');assert.equal(bad.bge,'ready');
+ const disabled=createAwakeningStatus({fetcher,bgeEnabled:()=>false});const d=await disabled.read();assert.equal(d.bge,'disabled');
+ const offline=createAwakeningStatus({fetcher:async()=>{throw Error('offline')}});assert.equal((await offline.read()).e5,'unavailable');
+});
