@@ -13,3 +13,21 @@ test('legacy collected ids survive; new letters gain dates and separate drafts',
  const prior=globalThis.localStorage;Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)}});
  try{assert.deepEqual(collected(),[1,2]);assert.equal(letterRecord(1).received,null);assert(rememberLetter(3));assert(letterRecord(3).received);assert(patchLetter(1,{draft:'One',favorite:true}));assert.equal(letterRecord(2).draft,'');assert.equal(letterRecord(1).draft,'One');assert.equal(patchLetter(30,{draft:'unfound'}),false);assert.deepEqual(collected(),[1,2,3]);}finally{if(prior===undefined)delete globalThis.localStorage;else Object.defineProperty(globalThis,'localStorage',{configurable:true,value:prior})}
 });
+
+test('Doll has a distinct bounded epistolary preset; old V prompt is unchanged',()=>{
+ const v=letterMessages(1,[],'Hello'),d=letterMessages(1,[],'Hello','doll');
+ assert.equal(v[0].content,LETTER_PRESET);assert.match(d[0].content,/Doll from Bloodborne/);
+ assert.match(d[0].content,/written by V/);assert(d[0].content.includes(letters[0].body));
+ assert.equal(d.at(-1).content,'Hello');assert.throws(()=>letterMessages(1,[],'Hello','wrong'));
+});
+test('guardian correspondence keeps existing V history and shared collection independent',()=>{
+ const db=new Map([['starlight-v-letters-v1','[1]']]);const before=globalThis.localStorage;
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)}});
+ try{
+  const turns=[{role:'user',text:'To V'},{role:'assistant',text:'From V'}];
+  assert(patchLetter(1,{draft:'V draft',favorite:true,turns}));assert(patchLetter(1,{draft:'Doll draft',turns:[{role:'user',text:'To Doll'},{role:'assistant',text:'From Doll'}]},'doll'));
+  assert.equal(letterRecord(1).draft,'V draft');assert.deepEqual(letterRecord(1).turns,turns);
+  assert.equal(letterRecord(1,'doll').draft,'Doll draft');assert.equal(letterRecord(1,'doll').turns[1].text,'From Doll');
+  assert(letterRecord(1,'doll').favorite);assert.deepEqual(collected(),[1]);
+ }finally{if(before===undefined)delete globalThis.localStorage;else Object.defineProperty(globalThis,'localStorage',{configurable:true,value:before})}
+});

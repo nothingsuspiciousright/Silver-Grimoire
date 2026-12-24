@@ -153,3 +153,47 @@ test('Gentle Wonders letter opens locally, collection persists, title is nonbloc
  // Explicit reduced-motion configurations legitimately omit the chapter.
  if(await page.locator('.wonder-chapter').count()){await expect(page.locator('.wonder-chapter')).toContainText('A quiet chapter');await page.evaluate(()=>document.dispatchEvent(new PointerEvent('pointerdown')));await expect(page.locator('.wonder-chapter')).toHaveCount(0)}
 });
+
+test('first home guardian choice, moonlit Doll, persistent preference and return to V',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-gentle-wonders-v1',JSON.stringify({letters:false})));
+ await page.goto('/');
+ await expect(page.locator('.home-guardian-choice')).toBeVisible();
+ await page.locator('.guardian-choice[data-guardian=doll]').click();
+ await expect(page.locator('.demo-author')).toHaveText('Кукла');
+ await expect(page.locator('.guardian-dream-greeting')).toContainText('С возвращением в сон, добрый охотник');
+ await expect(page.locator('.guardian-dream-header')).toContainText('САД БЕЛЫХ ЦВЕТОВ');
+ await expect(page.locator('.guardian-petal')).toHaveCount(12);
+ await expect(page.locator('.demo-winter-header')).not.toHaveClass(/header-weather-snow/);
+ await expect(page.locator('.home-guardian-choice')).toHaveCount(0);
+ await page.reload();await expect(page.locator('.demo-author')).toHaveText('Кукла');
+ await page.emulateMedia({reducedMotion:'reduce'});await expect(page.locator('.guardian-petal').first()).toBeHidden();
+ await settings(page);await page.getByLabel('Хранитель Гримуара',{exact:true}).selectOption('v');
+ await close(page);await expect(page.locator('.demo-author')).toHaveText('Ви');await expect(page.locator('.demo-poem')).toBeVisible();
+ await page.reload();await expect(page.locator('.demo-author')).toHaveText('Ви');await expect(page.locator('.home-guardian-choice')).toHaveCount(0);
+});
+test('Doll welcome keeps V collectible letter unchanged',async({page})=>{
+ await page.addInitScript(()=>{localStorage.setItem('starlight-home-guardian-v1','doll');localStorage.setItem('starlight-v-fortune-v1',JSON.stringify({pending:1,lastAttempt:Date.now()}))});
+ await page.goto('/');await expect(page.locator('.guardian-dream-greeting')).toBeVisible();const letter=page.locator('.wonder-letter-scene');
+ await expect(letter).toBeVisible();await letter.getByRole('button',{name:'Открыть письмо от Ви'}).click();
+ await expect(letter.locator('.wonder-signature')).toHaveText('V.');await expect(page.locator('.guardian-dream-greeting')).toBeVisible();
+});
+
+test('live letter uses the chosen guardian without mixing earlier V correspondence',async({page})=>{
+ await page.addInitScript(()=>{
+  localStorage.setItem('starlight-home-guardian-v1','doll');
+  localStorage.setItem('starlight-gentle-wonders-v1',JSON.stringify({letters:false}));
+  localStorage.setItem('starlight-v-letters-v1','[1]');
+  localStorage.setItem('starlight-v-correspondence-v1',JSON.stringify({1:{draft:'Old V draft',turns:[{role:'user',text:'Old V question'},{role:'assistant',text:'Old V answer'}]}}));
+  localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',keyless:true}],selected:'fixture',stories:{}}));
+ });
+ let request=null;
+ await page.route('**/api/luminance/letters/reply',async route=>{request=route.request().postDataJSON();await route.fulfill({json:{text:'Welcome, dear hunter.',model:'mock'}})});
+ await page.goto('/');
+ await page.evaluate(async()=>{const {mountCorrespondence}=await import('/v-correspondence.js');const host=document.createElement('div');host.id='guardian-correspondence-test';document.querySelector('.demo-text').append(host);mountCorrespondence(host)});
+ const panel=page.locator('#guardian-correspondence-test');await expect(panel).toContainText('Doll’s Correspondence');
+ await panel.locator('.v-letter-card-open').click();await panel.getByRole('button',{name:'Ответить',exact:true}).click();
+ await panel.getByLabel('Ответ Кукле').fill('Hello Doll');await panel.getByRole('button',{name:'Отправить письмо'}).click();
+ await expect(panel).toContainText('Welcome, dear hunter.');expect(request.guardian).toBe('doll');expect(request.history).toEqual([]);
+ const records=await page.evaluate(async()=>{const {letterRecord}=await import('/v-letter-storage.js');return [letterRecord(1),letterRecord(1,'doll')]});
+ expect(records[0].draft).toBe('Old V draft');expect(records[0].turns[1].text).toBe('Old V answer');expect(records[1].turns[1].text).toBe('Welcome, dear hunter.');
+});

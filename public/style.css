@@ -2117,3 +2117,22 @@ body[data-theme=light] .memory-ending-star,body[data-theme=light] .manuscript-me
 #panel .chronicle-simple{margin:10px 0;display:grid;gap:5px}
 #panel .chronicle-simple[hidden],#panel .chronicle-simple [hidden],#panel .chronicle-native[data-chronicle-view=simple] .memory-live,#panel .chronicle-native[data-chronicle-view=simple] .chronicle-technical-toggle,#panel .chronicle-native[data-chronicle-view=simple] .celestial-memory-switches>.panel-note,#panel .chronicle-native[data-chronicle-view=simple] .memory-body>[hidden],#panel .chronicle-native[data-chronicle-view=simple] .chronicle-dashboard>[hidden]{display:none!important}
 #panel .chronicle-simple-run{min-height:44px;width:100%}
+
+/* The two guardians share the Grimoire shell; only the welcome scene changes. */
+.home-guardian-choice{margin:15px auto 0;max-width:480px;padding:10px 0 0;border-top:1px solid var(--line)}
+.guardian-choice-heading{margin:2px 0 9px;font:15px/1.4 Georgia,serif;color:var(--ink)}
+.guardian-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.guardian-choice{display:grid;gap:5px;min-height:54px;padding:9px 5px;background:var(--control-glass);color:var(--ink);border:1px solid var(--line);border-radius:var(--round)}
+.guardian-choice strong{font:normal 16px Georgia,serif}.guardian-choice small,.guardian-choice-note{font-size:11px;color:var(--muted)}
+.guardian-choice-note{display:block;margin-top:8px}.guardian-settings select{max-width:100%}
+.guardian-dream-header{position:relative;isolation:isolate;background:linear-gradient(155deg,#606a7b23,transparent 55%,#cbd4cf14)}
+.guardian-dream-header>strong,.guardian-dream-header>small,.guardian-dream-header>.demo-header-atmosphere{position:relative;z-index:1}
+.guardian-dream-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.guardian-moon{position:absolute;right:9%;top:-13px;width:56px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 38% 35%,#faf9ebca,#cad0d38c 60%,#e2e6e633);box-shadow:0 0 24px #e0e6eb42,0 0 55px #c8cade22;opacity:.68}
+.guardian-mist{position:absolute;inset:40% -15% -32%;background:radial-gradient(ellipse at 40% 70%,#e2e5e83b,transparent 65%),radial-gradient(ellipse at 80% 65%,#d8e6dd2a,transparent 65%);filter:blur(9px)}
+.guardian-petal{position:absolute;left:var(--petal-left);top:-15%;display:block;width:var(--petal-size);height:calc(var(--petal-size)*1.65);border-radius:85% 15% 75% 30%;background:linear-gradient(140deg,#fffef0dd,#e4e7db9c 55%,#b1b7b44d);box-shadow:0 0 4px #f8f7e451;opacity:0;animation:guardian-petal-fall var(--petal-duration) var(--petal-delay) linear infinite;animation-play-state:paused}
+.guardian-dream-header[data-header-current=true] .guardian-petal{animation-play-state:running}
+@keyframes guardian-petal-fall{0%{transform:translate(0,0) rotate(-25deg);opacity:0}15%{opacity:.64}55%{transform:translate(var(--petal-drift),65px) rotate(105deg);opacity:.58}90%{opacity:.42}100%{transform:translate(calc(var(--petal-drift)*-.5),150px) rotate(230deg);opacity:0}}
+.guardian-dream-greeting{font:italic 1.1em/1.6 Georgia,serif;color:var(--ink);text-align:center;border:0;margin:20px 0}
+body[data-motion=off] .guardian-petal,body[data-weather-effects=off] .guardian-petal,body[data-weather-mode=still] .guardian-petal,body[data-reading=book] .guardian-petal{display:none}
+@media(prefers-reduced-motion:reduce){.guardian-petal{display:none}}

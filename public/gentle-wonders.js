@@ -49,11 +49,11 @@ export function gentleFortune(random,owned=[],state={},now=Date.now()){
  return {letter:null,state:{...next,misses:misses+1}};
 }
 export function paper(letter){const p=el('div','wonder-paper');p.append(el('div','wonder-paper-star','✧'),el('p','','My dear,'),el('p','',letter.body),el('p','wonder-signature','V.'));p.lang='en';return p}
-export function mountWinterLetter(root,{random=Math.random,now=Date.now()}={}){
+export function mountWinterLetter(root,{random=Math.random,now=Date.now(),preserveWelcome=false}={}){
  const host=root.querySelector('.demo-text');if(!host||!wonderPrefs().letters||host.querySelector('.wonder-letter-scene'))return null;
  const draw=gentleFortune(random,collected(),letterFortune(),now);if(!saveLetterFortune(draw.state))return null;const letter=draw.letter;if(!letter)return null;
  // Preserve the author and weather header, replacing only the welcome prose.
- for(const n of [...host.children])if(n.matches('p,blockquote'))n.remove();
+ if(!preserveWelcome)for(const n of [...host.children])if(n.matches('p,blockquote'))n.remove();
  const scene=el('section','wonder-letter-scene');scene.append(el('p','wonder-letter-action',scenes[(letter.id-1)%scenes.length]));
  const env=button('',()=>open(),'wonder-envelope');env.setAttribute('aria-label','Открыть письмо от Ви');env.append(el('span','wonder-envelope-fold'),el('span','wonder-envelope-flap'),el('span','wonder-envelope-seal','V'),el('span','wonder-envelope-to','For you.'));
  const hint=el('small','wonder-letter-hint','Коснись серебряной печати'),sheet=paper(letter),result=el('small','wonder-letter-hint');sheet.hidden=true;scene.append(env,hint,sheet,result);host.append(scene);

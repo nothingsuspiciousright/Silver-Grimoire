@@ -5,14 +5,14 @@ function write(key,value){try{localStorage.setItem(key,JSON.stringify(value));re
 export function collected(){const a=read(ARCHIVE,[]);return Array.isArray(a)?[...new Set(a.filter(id=>letters.some(x=>x.id===id)))]:[]}
 function entries(){const d=read(DETAILS,{});return d&&typeof d==='object'&&!Array.isArray(d)?d:{}}
 function record(id){const d=entries()[id];return d&&typeof d==='object'&&!Array.isArray(d)?d:{}}
-export function letterRecord(id){
- const d=record(id),raw=Array.isArray(d.turns)?d.turns:[],turns=[];
+export function letterRecord(id,guardian='v'){
+ const base=record(id),d=guardian==='doll'?base.doll??{}:base,raw=Array.isArray(d.turns)?d.turns:[],turns=[];
  for(let i=0;i+1<raw.length;i+=2){const a=raw[i],b=raw[i+1];if(a?.role!=='user'||b?.role!=='assistant'||typeof a.text!=='string'||typeof b.text!=='string'||a.text.length>LETTER_MAX_INPUT||b.text.length>LETTER_MAX_REPLY)break;turns.push(a,b)}
- return {received:typeof d.received==='string'?d.received:null,favorite:d.favorite===true,draft:typeof d.draft==='string'?d.draft.slice(0,LETTER_MAX_INPUT):'',turns};
+ return {received:typeof base.received==='string'?base.received:null,favorite:base.favorite===true,draft:typeof d.draft==='string'?d.draft.slice(0,LETTER_MAX_INPUT):'',turns};
 }
-export function patchLetter(id,patch){
+export function patchLetter(id,patch,guardian='v'){
  if(!collected().includes(id))return false;
- const d=entries();d[id]={...record(id),...patch};return write(DETAILS,d);
+ const d=entries(),base=record(id);if(guardian==='doll'){const {draft,turns}=patch;d[id]={...base,doll:{...base.doll,...(draft!==undefined?{draft}:{}),...(turns!==undefined?{turns}:{})}}}else d[id]={...base,...patch};return write(DETAILS,d);
 }
 export function rememberLetter(id){
  const ids=collected();if(ids.includes(id))return true;
