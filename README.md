@@ -35,6 +35,12 @@ Starlight makes narrative continuity a responsibility of the application as well
 
 Starlight separates **what happened**, **what is true now**, **what someone knows**, and **what matters to this particular scene**.
 
+**Memory is more than retrieval.** A conventional RAG-style retrieval layer can find text that resembles the current scene, but similarity alone does not establish whether that text describes a current fact, a past state, a character's belief, a private conversation, or an abandoned timeline. Silver Grimoire treats retrieval as a way to find evidence, not as a verdict about what is true.
+
+Each reviewed memory has a narrative context: its source and selected revision, its place in the timeline, current or historical status, established audience, and relevant connections to other records. If a character once held a key and later handed it over, both events remain meaningful; the former possession is history, the latter is the current state, and neither proves who witnessed the transfer. The compiler can retrieve the old state when the story calls for it without presenting it as present reality.
+
+Local semantic search, verified evidence and the stateful memory layers work together within a shared context budget. See the [reproducible offline comparison and causal-link ablation](https://github.com/nothingsuspiciousright/Silver-Grimoire/blob/d103768dced89682264726aad0cc6ba2c83e1ad8/benchmarks/memory-comparison-2026-12-24/README.md) for measured trade-offs, initial misses and the subsequent historical-state repair. These tests assess delivered evidence, not guaranteed reasoning by a language model.
+
 | Layer | Responsibility |
 | --- | --- |
 | Chronicle | Source-bound volumes of past scenes; searchable archive instead of ever-growing raw prompt history. |
