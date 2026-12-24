@@ -396,6 +396,29 @@ const atmospherePatterns={
  sirocco:/песчан[а-яё]*\s+(?:бур[а-яё]*|ветер|дымк[а-яё]*)|песок в воздухе|sandstorm|sand wind|sirocco/iu,
  stars:/зв[её]здн[а-яё]*\s+(?:ноч[а-яё]*|неб[а-яё]*)|мерцани[а-яё]*\s+зв[её]зд|starry (?:night|sky)|twinkling stars|starlit sky/iu
 };
+// Moon Garden combines the guardian's visual with narrative season and light.
+// Date/season are story fields, not the reader's device date or location name.
+const gardenSummer=/(?:^|[^\p{L}])(?:лето|лета|летом|летн[а-яё]*|summer(?:time)?|май|мая|мае|майск[а-яё]*|июн[а-яё]*|июл[а-яё]*|авг[а-яё]*|june|jun|july|jul|august|aug)(?![\p{L}])/iu;
+const gardenMay=/(?:^|[^\p{L}])(?:may)(?![\p{L}])/iu;
+const gardenDate=/(?:^|[^\d])(?:\d{4}[-/.]0?[5-8][-/.]\d{1,2}|\d{1,2}\.0?[5-8](?:\.\d{2,4})?)(?![\d])/u;
+const gardenMoon=/(?:^|[^\p{L}])(?:лун(?:а|ы|е|у|ой|ою)|лунн[а-яё]*|месяц\s+в\s+небе|лунный\s+серп|moon|moonlight|moonlit|lunar\s+(?:glow|light|night|halo)|crescent\s+moon)(?![\p{L}])|[☾☽🌙🌕🌖🌗🌘🌒🌓🌔]/iu;
+const gardenNight=/(?:^|[^\p{L}])(?:ночь|ночи|ночью|ночн[а-яё]*|полуноч[а-яё]*|вечер[а-яё]*|сумер[а-яё]*|закат[а-яё]*|после\s+заката|night(?:time|fall)?|midnight|evening|twilight|dusk|sunset|after\s+dark|blue\s+hour)(?![\p{L}])/iu;
+const gardenNoMoon=/(?:^|[^\p{L}])(?:безлун[а-яё]*|новолуни[а-яё]*|moonless|new\s+moon|(?:без|нет|no|without)\s+(?:[\p{L}-]+\s+){0,2}(?:луны|лунн[а-яё]*\s+свет[а-яё]*|moon(?:light)?)|лун[а-яё]*\s+(?:не\s+видно|скрыт[а-яё]*|скрылась|за\s+тучами)|moon\s+(?:is\s+)?(?:hidden|not\s+visible|obscured|behind\s+(?:the\s+)?clouds))(?![\p{L}])/iu;
+function moonGardenCue(fields,{daytime,night,twilight,clockNight,clockTwilight,explicitSun,weather}){
+ const inputs=fields.filter(([k])=>['date','season','time','time_of_day','weather','atmosphere','ambience','ambient','sensory_palette','senses','effect','effects'].includes(k.toLowerCase())).map(([k,v])=>[k.toLowerCase(),displaySpaces(v).normalize('NFC').slice(0,1000)]);
+ const hasSeason=inputs.some(([k,v])=>gardenSummer.test(v)||(['date','season'].includes(k)&&(gardenMay.test(v)||gardenDate.test(v)))||/\b(?:in|during|late|early) may\b|\bmay (?:night|evening|dusk|twilight)\b/iu.test(v));
+ if(!hasSeason||daytime||explicitSun)return false;
+ const palette=inputs.filter(([k])=>!['date','season'].includes(k)).map(([,v])=>v);
+ if(palette.some(v=>gardenNoMoon.test(v)))return false;
+ const explicit=palette.some(v=>gardenMoon.test(v));
+ const festivalNight=fields.some(([k,v])=>k.toLowerCase()==='location'&&/(?:^|[^\p{L}])(?:ханами|hanami|ярмарк[а-яё]*|праздник[а-яё]*|фестивал[а-яё]*|festival[s]?|fair|fairs|night\s+market)(?![\p{L}])/iu.test(displaySpaces(v))&&gardenNight.test(displaySpaces(v)));
+ const dim=night||twilight||clockNight||clockTwilight||palette.some(v=>gardenNight.test(v))||festivalNight;
+ // Do not invent moonlight in an explicitly rainy/snowy or clouded scene.
+ // Actual moon wording may coexist with precipitation; that layer remains eligible.
+ const obscured=['rain','snow'].includes(weather)||palette.some(v=>/плотн[а-яё]*\s+туч[а-яё]*|сплошн[а-яё]*\s+облачност[а-яё]*|пасмурно|гроза|overcast|thunderstorm|heavy\s+clouds/iu.test(v));
+ return explicit||(dim&&!obscured);
+}
+
 export function headerEffects(fields){
  if(!Array.isArray(fields))return [];
  const relevant=new Set(['weather','atmosphere','location','ambience','ambient','sensory_palette','senses','effect','effects']);
@@ -414,6 +437,7 @@ export function headerEffects(fields){
  const clockTwilight=!daytime&&hour!==null&&(hour<7||hour>=18);
  const explicitSun=fields.some(([k,v])=>relevant.has(k.toLowerCase())&&k.toLowerCase()!=='location'&&/(?:^|[^\p{L}])(?:солнечно|солнечн[а-яё]*\s+(?:луч[а-яё]*|свет[а-яё]*|сияни[а-яё]*|блик[а-яё]*|день|погода|утро)|луч[а-яё]*\s+солнца|(?:закатн[а-яё]*|рассветн[а-яё]*|вечерн[а-яё]*|утренн[а-яё]*)\s+солнце|солнце\s+(?:светит|сияет|пригревает|взошло|восходит|пробивается|выглянуло|выглядывает|садится)|sunny|sunlight|sunbeams?|sunrays?|sun rays?|(?:morning|evening|setting|rising) sun|sun\s+(?:shines|shining|rises|rose|breaks through|is setting|sets))(?![\p{L}])/iu.test(displaySpaces(v)));
  const solar=!night&&!clockNight&&!times.some(v=>solarAbsent.some(re=>re.test(v)))&&!solarFields.includes(-1)&&((twilight||clockTwilight)?explicitSun:solarFields.includes(1));
+ const garden=moonGardenCue(fields,{daytime,night,twilight,clockNight,clockTwilight,explicitSun,weather});
  const marineContext=values.join(' · ');
  // Unqualified shores and beach textures are intentional visual cues. Explicit
  // inland, desert or underwater context takes precedence over ambiguous sand.
@@ -421,10 +445,10 @@ export function headerEffects(fields){
  const underwater=values.some(v=>atmospherePatterns.abyss.test(v));
  const explicitSurf=values.some(v=>atmospherePatterns.surf.test(v));
  const shorePalette=/(?:^|[^\p{L}\p{N}])(?:берег[а-яё]*|прибреж[а-яё]*|побереж[а-яё]*|пляж[а-яё]*|песок|песк[а-яё]+|водоросл[а-яё]*|мокр[а-яё]*\s+(?:кам[её]н[а-яё]*|камн[а-яё]*|гальк[а-яё]*)|shore|shores|shoreline|coast|coastal|beach|beaches|sand|seaweed|kelp|wet\s+(?:stones?|rocks?|pebbles|shingle))(?![\p{L}\p{N}])/iu.test(marineContext);
- const matches=k=>k==='surf'?!underwater&&(explicitSurf||(!inland&&shorePalette)):values.some(v=>atmospherePatterns[k]?.test(v));
+ const matches=k=>k==='moongarden'?garden:k==='moonveil'&&garden?false:k==='surf'?!underwater&&(explicitSurf||(!inland&&shorePalette)):values.some(v=>atmospherePatterns[k]?.test(v));
  const old=k=>values.some(v=>originalWeatherRegex[k]?.test(v));
  const out=[];const add=k=>{if(k&&!out.includes(k)&&out.length<2)out.push(k)};
- const specific=['tempest','rainveil','aurora','sirocco','ashen','abyss','surf','moonveil','stars','sylph'].find(matches);
+ const specific=['tempest','rainveil','aurora','sirocco','ashen','abyss','surf','moongarden','moonveil','stars','sylph'].find(matches);
  const stopped=values.some(v=>/огонь погас|кост[её]р потух|fire went out|flames died|extinguished/iu.test(v));
  const melted=values.some(v=>/иней растаял|иней исчез|frost melted|frost vanished/iu.test(v));
  // "зол..." used to match golden objects as well as ash; match only actual ash forms.
@@ -435,8 +459,9 @@ export function headerEffects(fields){
  const meteor=values.some(v=>/зв[её]здопад|метеорн[а-яё]*\s+(?:дожд|поток)|падающ[а-яё]*\s+зв[её]зд|starfall|shooting stars?|falling stars?|meteor shower|🌠/iu.test(v));
  if(meteor)add('starfall');
  if(weather&&(weather!=='sun'||solar)&&!(weather==='rain'&&['tempest','rainveil'].some(k=>out.includes(k)))&&!(weather==='embers'&&matches('ashen'))&&!(weather==='starfall'&&matches('stars')&&!meteor)&&!(weather==='fog'&&['sirocco','ashen'].some(k=>out.includes(k))))add(weather);
+ if(garden)add('moongarden');
  for(const k of ['surf','vesper','dust','arcana','rosarium','sylph','moonveil','stars','aurora','abyss','rainveil','tempest','ashen','sirocco'])if(matches(k)&&!(k==='rainveil'&&out.includes('tempest'))&&!(k==='vesper'&&out.includes('embers')))add(k);
- for(const k of ['leaves','petals','fireflies','sun','vhs'])if((k==='sun'?solar:old(k))&&!(k==='petals'&&out.includes('rosarium')))add(k);
+ for(const k of ['leaves','petals','fireflies','sun','vhs'])if((k==='sun'?solar:old(k))&&!(k==='petals'&&(out.includes('rosarium')||out.includes('moongarden'))))add(k);
  if(!out.length&&values.some(headerStarfall))add('starfall');
  return out;
 }

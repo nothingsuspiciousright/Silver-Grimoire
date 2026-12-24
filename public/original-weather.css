@@ -335,3 +335,16 @@ body[data-motion="off"] .composer-frost-layer{transition:none}
 .composer-frost-preview .composer-frost-icon svg{width:27px;height:27px}
 .composer-frost-preview .composer-frost-icon:last-child{color:var(--ink)}
 .composer-frost-preview .panel-note{margin:0}
+
+/* Moon Garden reuses the guardian's moon, mist and petal shapes; story
+   travel scales with the actual header and only one live layer is mounted. */
+.original-weather-layer [data-effect=moongarden]{background:linear-gradient(155deg,#606a7b23,transparent 55%,#cbd4cf14)}
+.original-weather-layer .guardian-petal{animation-name:moon-garden-fall;animation-play-state:running}
+body:not([data-motion=off]) .atmosphere-weather-sample .guardian-petal{display:block}
+@keyframes moon-garden-fall{
+ 0%{transform:translate(0,0) rotate(-25deg);opacity:0}
+ 15%{opacity:.64}
+ 55%{transform:translate(var(--petal-drift),calc(var(--weather-travel,150px)*.43)) rotate(105deg);opacity:.58}
+ 90%{opacity:.42}
+ 100%{transform:translate(calc(var(--petal-drift)*-.5),var(--weather-travel,150px)) rotate(230deg);opacity:0}
+}

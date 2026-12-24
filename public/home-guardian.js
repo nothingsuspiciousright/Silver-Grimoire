@@ -1,3 +1,4 @@
+import {createMoonGardenLayer} from './moon-garden.js';
 // The home guardian is a local presentation preference, not a story persona.
 const KEY='starlight-home-guardian-v1';
 const valid=v=>v==='v'||v==='doll';
@@ -36,16 +37,7 @@ export function paintGuardian(root,guardian=getGuardian()){
  header.querySelector('.demo-header-time').textContent='Лунная ночь';
  header.querySelector('.demo-header-weather').textContent='☾ Лепестки в тишине';
  header.querySelector('.demo-header-atmosphere').textContent='✧ Бледная луна · белые цветы · серебряный туман';
- const layer=el('div','guardian-dream-layer');layer.setAttribute('aria-hidden','true');
- layer.append(el('span','guardian-moon'),el('span','guardian-mist'));
- for(let i=0;i<12;i++){
-  const p=el('span','guardian-petal');
-  p.style.setProperty('--petal-left',((i*37+7)%97)+'%');
-  p.style.setProperty('--petal-size',(4+(i*5)%7)+'px');
-  p.style.setProperty('--petal-delay',(-i*1.73)+'s');
-  p.style.setProperty('--petal-duration',(10+(i*3)%9)+'s');
-  p.style.setProperty('--petal-drift',((i%2?-1:1)*(16+i*3))+'px');layer.append(p);
- }
+ const layer=createMoonGardenLayer();
  header.prepend(layer);
  for(const n of [...host.children])if(n.matches('p,blockquote'))n.remove();
  const opening=el('p','opening');opening.append(el('span','drop-cap','Б'),document.createTextNode('елые цветы тихо склонялись под луной. Кукла стояла у каменной ограды, сложив руки на переднике. Услышав шаги, она повернулась к тебе и чуть наклонила голову.'));

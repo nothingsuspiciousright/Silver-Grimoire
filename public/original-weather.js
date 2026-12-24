@@ -1,7 +1,8 @@
 // Adapted from ST-weather-effects-extension @ 9587be9edfc1b98df83397f4bfa9d43eebb7fe1c.
 // Original visual algorithms, one visible header, bounded particles.
 import {createCinematicWeather,cinematicKinds} from './cinematic-weather.js';
-const imported=new Set(['fireflies','embers','sun','petals','leaves','frost','starfall','vhs','snow','fog','rain']);
+import {createMoonGardenLayer,drawMoonGardenStill} from './moon-garden.js';
+const imported=new Set(['fireflies','embers','sun','petals','leaves','frost','starfall','vhs','snow','fog','rain','moongarden']);
 const atmospheric=new Set(cinematicKinds);
 export const weatherEffectKinds=Object.freeze([...imported,...atmospheric]);
 let host=null,activeMount=null,kind='',smokeSprites=null;
@@ -92,6 +93,7 @@ function createWeatherMount(node,kinds,canAnimate){
   const draws=[];
   for(const k of kinds){
    const sub=document.createElement('div');sub.className='atmosphere-sublayer';sub.dataset.effect=k;layer.append(sub);
+   if(k==='moongarden'){sub.append(createMoonGardenLayer());continue}
    if(atmospheric.has(k)){const cinematic=createCinematicWeather(sub,k,w,h,{light:document.body.dataset.theme==='light'});if(cinematic)draws.push(cinematic);else atmosphereParticles(sub,k);continue}
    if(k==='rain'){sub.classList.add('legacy-rain-layer');continue}
    if(['petals','leaves','starfall','snow'].includes(k)){particles(sub,k,w,h);continue}
@@ -126,6 +128,7 @@ function stillRandom(seed){let x=seed>>>0||1;return()=>{x^=x<<13;x^=x>>>17;x^=x<
 
 const petalShape="M15,0 C8,8 2,16 8,25 C11,29 15,30 15,26 C15,30 19,29 22,25 C28,16 22,8 15,0 Z",leafShape="M32,2 L36,15 L39,13 L36,24 L52,10 L47,22 L51,22 L41,31 L61,27 L49,36 L52,39 L39,40 L52,50 L39,46 L35,44 L33,46 C33,53 35,58 37,62 L34,62 C32,57 31,52 31,46 L29,44 L25,46 L12,50 L25,40 L12,39 L15,36 L3,27 L23,31 L13,22 L17,22 L12,10 L28,24 L25,13 L28,15 Z",leafVeins="M32,44 L32,10 M32,37 L49,14 M32,37 L15,14 M32,40 L56,29 M32,40 L8,29 M32,42 L48,48 M32,42 L16,48";
 function legacyStill(ctx,k,w,h,random){
+ if(k==='moongarden'){drawMoonGardenStill(ctx,w,h,random);return}
  // Match the pre-ST silver, angled rain stillframe (Dec 9).
  if(k==='rain'){for(let i=0;i<40;i++){const x=random()*w,y=random()*h,z=random(),len=5+14*z;ctx.strokeStyle='rgba(180,207,236,'+(.2+z*.45)+')';ctx.lineWidth=.55+z*.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-len*.22,y+len);ctx.stroke()}return}
  const tune=legacyWeatherTuning(k,w,h);
