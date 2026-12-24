@@ -61,7 +61,9 @@ const quickReplies=createQuickReplyStore(root);
 const backups=createBackupManager(selection,root);
 const drafts=createDraftStore(root),draftScope=createHash('sha256').update(root).digest('hex');
 const library=createLibrary(root),identity=createIdentity(root),narrative=createNarrative(root,library,identity);
-const sceneFinder=createSceneFinder(narrative,root),luminance=createLuminance(root,narrative);
+let archiveBusy=false,archiveProgress=null;
+let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false,sceneIndexRequests=0,sceneIndexReady=false;
+const sceneFinder=createSceneFinder(narrative,root,{canRun:()=>sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting}),luminance=createLuminance(root,narrative);
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
 // Local model services follow the persisted shared switch, not story revisions.
 const awakeningReadiness=createAwakeningStatus();
@@ -77,7 +79,11 @@ function syncAwakening(settings){
  awakeningQueue=task;return task;
 }
 process.once('exit',()=>awakeningModels?.stop());
-for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{awakeningModels?.stop();process.exit(code)});
+for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{
+ sceneIndexReady=false;awakeningModels?.stop();
+ const deadline=setTimeout(()=>process.exit(code),1500);deadline.unref();
+ Promise.resolve(sceneFinder.flushBackground?.()).finally(()=>{clearTimeout(deadline);process.exit(code)});
+});
 try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
 const spectrum=createRoleplaySpectrum(root,narrative,identity);
 const scriptDialogs=createScriptDialogs();
@@ -101,13 +107,17 @@ const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
 const starbridge=createStarbridge(selection.base,{version});
-let archiveBusy=false,archiveProgress=null;
-let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false;
 const requestActivity=createRequestActivity();
-function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>process.exit(75));setTimeout(()=>process.exit(75),8000).unref()}
+function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>{Promise.resolve(sceneFinder.flushBackground?.()).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
+    // Foreground HTTP work always wins over optional derived index maintenance.
+    sceneIndexRequests++;sceneFinder.pauseBackground?.();let sceneIndexFinished=false;
+    const finishSceneIndexRequest=()=>{if(sceneIndexFinished)return;sceneIndexFinished=true;sceneIndexRequests--;if(!sceneIndexRequests)sceneFinder.resumeBackground?.()};
+    res.once('finish',finishSceneIndexRequest);res.once('close',finishSceneIndexRequest);
     const url=new URL(req.url,'http://'+host);
+    // Maintenance requires any pre-admission derived-cache write to settle.
+    if(req.method==='POST'&&/^(?:\/api\/(?:backup|starbridge|update|migration)\/)/.test(url.pathname))await sceneFinder.waitForBackground?.();
     // Browser documents pin their server instance at HTML load. A stale tab
     // must not read or mutate a different library after a supervised restart.
     const browserFetch=req.headers['sec-fetch-dest']==='empty'||['cors','same-origin'].includes(req.headers['sec-fetch-mode']);
@@ -738,7 +748,7 @@ const server=createServer(async(req,res)=>{
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
         if(!body||typeof body.query!=='string'||['cursor','character','persona','story','role','field','mode','trash','sort'].some(k=>body[k]!=null&&typeof body[k]!=='string'))throw new LibraryError('Invalid search');
         const controller=activity.controller??new AbortController();res.once('close',()=>controller.abort());const timer=setTimeout(()=>controller.abort(),30000);
-        try{controller.signal.throwIfAborted();const value=await (body.mode==='chats'?sceneFinder.chatSearch(body,controller.signal):sceneFinder.search(body,controller.signal));if(!res.destroyed)json(res,200,value)}finally{clearTimeout(timer)}return;
+        try{controller.signal.throwIfAborted();if(body.mode==='index')await sceneFinder.waitForBackground?.();const value=await (body.mode==='chats'?sceneFinder.chatSearch(body,controller.signal):sceneFinder.search(body,controller.signal));if(!res.destroyed)json(res,200,value)}finally{clearTimeout(timer)}return;
        }
        if(req.method==='GET'&&url.pathname==='/api/stories'){json(res,200,await narrative.list());return}
        if(req.method==='POST'&&valid&&p.length===5&&p[4]==='materialize'){
@@ -830,8 +840,8 @@ const server=createServer(async(req,res)=>{
     if(req.method!=='GET'||!route){res.writeHead(404);res.end('Not found');return}
     try{let data=await readFile(new URL('./public/'+route[0],import.meta.url));if(pathname==='/')data=Buffer.from(data.toString('utf8').replace('content="STARLIGHT_INSTANCE_PLACEHOLDER"','content="'+instance+'"').replace('content="STARLIGHT_DRAFT_SCOPE_PLACEHOLDER"','content="'+draftScope+'"').replace('content="STARBRIDGE_PENDING_PLACEHOLDER"','content="'+(await pendingStarbridgeBrowser(selection.base)?'1':'0')+'"'));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors "+(pathname==='/'?"'self'":"'none'")+"; frame-src 'self'; base-uri 'none'"});res.end(data)}
     catch{res.writeHead(500);res.end('Read error')}
-    }finally{activity.finish();activeRequests--}
+    }finally{activity.finish();activeRequests--;if(!sceneIndexRequests)sceneFinder.resumeBackground?.()}
 });
 // Large local ZIP uploads may take longer than the default five-minute limit.
 server.requestTimeout=3600000;
-server.listen(port,'127.0.0.1',()=>{const url='http://127.0.0.1:'+port;console.log('First Light: '+url);const opener=browserLaunch({platform:process.platform,env:process.env,args:process.argv.slice(2),url});if(opener){try{const child=spawn(opener.command,opener.args,{detached:true,stdio:'ignore'});child.on('error',()=>console.log('Open the URL manually: '+url));child.unref()}catch{console.log('Open the URL manually: '+url)}}});
+server.listen(port,'127.0.0.1',()=>{sceneIndexReady=true;sceneFinder.resumeBackground?.();const url='http://127.0.0.1:'+port;console.log('First Light: '+url);const opener=browserLaunch({platform:process.platform,env:process.env,args:process.argv.slice(2),url});if(opener){try{const child=spawn(opener.command,opener.args,{detached:true,stdio:'ignore'});child.on('error',()=>console.log('Open the URL manually: '+url));child.unref()}catch{console.log('Open the URL manually: '+url)}}});

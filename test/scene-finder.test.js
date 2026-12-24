@@ -99,3 +99,47 @@ test('15000 cold negative messages are scanned exactly without a hidden full ind
  assert.equal(visited,15000);assert.equal(reads,15000);assert.ok(snapshots>=30&&snapshots<100);
  assert.deepEqual(await readdir(root),[]);
 });
+
+test('imported numbered branches share a verified opening, not merely a title; both search modes group',async t=>{
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const {createLibrary}=await import('../lib/library-store.js'),{createNarrative}=await import('../lib/narrative-store.js'),{createIdentity}=await import('../lib/identity-store.js');
+ const root=await mkdtemp(join(tmpdir(),'scene-imported-family-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),n=createNarrative(root,createLibrary(root),identity);
+ const a=await identity.save({kind:'character',payload:{name:'Fixture A'}}),b=await identity.save({kind:'character',payload:{name:'Fixture B'}});
+ const title='Fixture - 2020-02-01@00h00m00s000ms',common='A fictional traveler saw a lantern by the window.';
+ const make=async(title,character,opening=common,ending='A second lantern.')=>{
+  let s=await n.create({title,text:opening,binding:{character}});return n.mutate(s.id,{revision:s.revision,op:'append',text:ending});
+ };
+ const parent=await make(title,a.id),p3=await make(title+' - Branch #3',a.id),p4=await make(title+' - Branch #4',a.id,common,'A changed lantern.');
+ const other=await make(title+' - Branch #7',a.id,'An unrelated lantern appeared at some other place.');
+ const otherCharacter=await make(title+' - Branch #8',b.id),nativeClone=await n.mutate(parent.id,{revision:parent.revision,op:'clone',title:title+' - Branch #99'});
+ const f=createSceneFinder(n,root);const all=[];let cursor=null;do{const page=await f.search({query:'lantern',limit:1,cursor});assert.equal(page.totalMessages,12);assert.equal(page.totalChats,6);all.push(...page.hits);cursor=page.next}while(cursor);
+ const per=id=>all.filter(x=>x.story===id).sort((a,b)=>a.index-b.index);
+ assert.equal(per(parent.id)[0].lineageId,parent.id);assert.equal(per(p3.id)[0].lineageId,parent.id);assert.equal(per(p4.id)[0].lineageId,parent.id);
+ assert.equal(per(p3.id)[0].lineageTitle,title);assert.equal(per(parent.id)[0].sharedKey,per(p3.id)[0].sharedKey);assert.equal(per(p3.id)[0].sharedKey,per(p4.id)[0].sharedKey);
+ assert.equal(per(parent.id)[1].sharedKey,per(p3.id)[1].sharedKey);assert.notEqual(per(p3.id)[1].sharedKey,per(p4.id)[1].sharedKey);
+ for(const s of [other,otherCharacter,nativeClone])assert.equal(per(s.id)[0].lineageId,s.id);
+ const found=[];cursor=null;do{const page=await f.chatSearch({character:a.id,query:'lantern',limit:1,cursor});found.push(...page.stories);cursor=page.next}while(cursor);
+ assert.equal(found.length,5);assert.equal(found.find(x=>x.id===p4.id).lineageId,parent.id);
+ assert.equal(found.find(x=>x.id===other.id).lineageId,other.id);assert.equal(found.find(x=>x.id===nativeClone.id).lineageId,nativeClone.id);
+});
+
+test('missing imported original gets a stable virtual lineage only when explicit branches share the opening',async()=>{
+ const rows=['a','b','c'].map((id,i)=>({id,title:'Fixture - Branch #'+(i+1),revision:0,messages:1,identity:{character:'fixture'},updatedAt:'2026-01-01'}));
+ const finder=createSceneFinder({list:async()=>({stories:rows,warnings:0}),async *searchRows(s){yield {index:0,row:{name:'Narrator',mes:s.id==='c'?'Another independent lantern opening.':'A matching fictional lantern opening.'}}}});
+ const result=await finder.search({query:'lantern'});
+ assert.equal(result.hits.find(x=>x.story==='a').lineageId,result.hits.find(x=>x.story==='b').lineageId);
+ assert.match(result.hits[0].lineageId,/^imported:/);assert.equal(result.hits.find(x=>x.story==='c').lineageId,'c');
+});
+
+test('search reports localized bounded read failure reasons without exposing raw exceptions',async()=>{
+ const stories=[{id:'a',title:'First fixture',messages:3,revision:0,updatedAt:'2026-01-03'},{id:'b',title:'Second fixture',messages:2,revision:0,updatedAt:'2026-01-02'},{id:'c',title:'Third fixture',messages:1,revision:0,updatedAt:'2026-01-01'}];
+ const finder=createSceneFinder({list:async()=>({stories,warnings:0}),async *searchRows(s){
+  if(s.id==='a'){yield {index:0,row:{mes:'ordinary text'}};throw new SyntaxError('secret raw fragment must not appear')}
+  if(s.id==='b')throw Object.assign(Error('private/path'),{code:'ENOENT'});
+  throw Error('Object checksum mismatch')
+ }});
+ const result=await finder.search({query:'absent'});assert.equal(result.totalMessages,6);assert.equal(result.totalChats,3);assert.equal(result.visited,1);
+ assert.deepEqual(result.errors.map(x=>[x.reason,x.fromMessage]),[['Некорректная JSON-запись истории',2],['Не найден файл или ревизия истории',1],['Контрольная сумма исходных данных не совпала',1]]);
+ assert.doesNotMatch(JSON.stringify(result),/secret raw fragment|private\/path/);
+});

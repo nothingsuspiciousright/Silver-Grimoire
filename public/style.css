@@ -2098,3 +2098,12 @@ body>.memory-copy-fallback,#message-itemization .memory-copy-fallback{position:f
 body[data-theme=light] .memory-ending-star,body[data-theme=light] .manuscript-memory-ending[open]>.memory-ending-star{text-shadow:none}
 
 #panel .chronicle-native .awakening-readiness{font-size:10px;line-height:1.35;margin:-2px 0 7px;opacity:.88}
+
+/* Search-only families: one disclosure per verified chat lineage. */
+#panel .character-chat-family{min-width:0;border:1px solid color-mix(in srgb,var(--accent) 29%,transparent);border-radius:10px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 6%,transparent),transparent 65%)}
+.character-chat-family-summary{padding:10px;cursor:pointer;overflow-wrap:anywhere;color:var(--ink)}
+.character-chat-family-title{font-size:.95em}
+.character-chat-family-count{margin-left:8px;font-size:.75em;color:var(--muted);white-space:nowrap}
+.character-chat-family-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:7px 0 0;font-size:.83em;line-height:1.45;font-weight:300;color:var(--muted)}
+.character-chat-family-rows{display:grid;gap:8px;min-width:0;padding:0 8px 8px}
+.character-chat-family-nav .panel-note{margin:0}
