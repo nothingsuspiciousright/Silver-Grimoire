@@ -7,7 +7,11 @@
 - Original Git blob: `e58ac4196840864cb2c1c34d8ae5c1db660f4cb7`
 - SHA-256: `01f99f4871c3458d3ac2eb5cc9dc94ab57ea456fcf3273642d1d74cdf6dc1573`
 
-Original header: **Moonlit Echoes 月下回聲**, author **Rivelle** (https://bio.site/rivelle); Optimized Version v2 (Snug fit, restored FX); Silver Control Polish; Starlight Echo Tarot — Celestial Arcana Edition. Original credits and comments are preserved. This private repository's archived reference is not a new license or a claim of authorship. Check permissions before any public redistribution of the reference or reuse of third-party assets.
+Identification in the archived stylesheet’s own file header (not the application’s scene header): **Moonlit Echoes 月下回聲**, author **Rivelle** (https://bio.site/rivelle); Optimized Version v2 (Snug fit, restored FX); Silver Control Polish; Starlight Echo Tarot — Celestial Arcana Edition. Original credits and comments are preserved. The archived reference is not a new license or a claim of authorship. Check permissions before any public redistribution of the reference or reuse of third-party assets.
+
+## Original Grimoire scene header
+
+The Silver Grimoire scene header (`mobile_header`) is an original project visual design. Its structured narrative content (location, time, date, weather, atmosphere and related metadata) is inspired by the Sola preset. Its visual layout, typography and header treatment are not attributed to Rivelle. Credits to Moonlit Echoes / Starlight Echo Tarot apply to the archived stylesheet and the specific adapted visual components identified in the native source, not to the original Grimoire scene header.
 
 ## Design direction
 

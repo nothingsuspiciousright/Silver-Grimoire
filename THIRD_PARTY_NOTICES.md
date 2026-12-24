@@ -6,7 +6,8 @@ Starlight Constellations' original project code is licensed under GNU AGPL versi
 - **Chevrotain** — [upstream project](https://github.com/Chevrotain/chevrotain), Apache-2.0. Used by the optional upstream parser integration where installed. Preserve its license and applicable notices.
 - **seedrandom 3.0.5** — Copyright 2019 David Bau, MIT; the full original license is retained in [lib/vendor/seedrandom.cjs](lib/vendor/seedrandom.cjs).
 - **Linguistic data** — retain individual source licenses and notices in `linguistic-bundled/`, including its `licenses/` directory. They are not relicensed by the project license.
-- **Moonlit Echoes / Starlight Echo Tarot reference stylesheet** — original author Rivelle. See [design reference credits](design/reference/README.md). Redistribution permission has not been verified; do not treat this third-party reference as AGPL-licensed by Starlight. It is not a runtime dependency.
+- **Moonlit Echoes / Starlight Echo Tarot reference stylesheet** — original author [Rivelle](https://bio.site/rivelle). See [design reference credits](design/reference/README.md) and the component-specific source notices for adaptations. Redistribution permission has not been verified; do not treat the third-party reference as AGPL-licensed by Starlight. The archived stylesheet itself is not a runtime dependency.
+- **Silver Grimoire scene header** — original project visual design; Sola inspired its structured scene content, not its visual design. This is distinct from the credited Moonlit Echoes / Starlight Echo Tarot components.
 - **Other reference projects** — retain credits in README and source-specific documentation; inspiration is not a grant of permission to copy code.
 
 This is a starting notice register, not a completed third-party rights audit. Verify the license and provenance of each imported component before distribution, and preserve required notices and corresponding source under the applicable licenses.
