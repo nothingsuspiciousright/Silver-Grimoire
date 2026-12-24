@@ -77,6 +77,7 @@ test('Old ledgers authenticate excluded lines too. New ledgers store the selecte
  assert.deepEqual(prior.records.map(r=>r.kind),['unresolved','private']);
  assert.equal(prior.records[0].text,'Who broke the seal?');
  assert.equal(prior.spoken[0].message,2);
+ assert.deepEqual(prior.recoveredVolumes,['archive']);
  assert.deepEqual(prior.records[1].confirmedKnows,[]);
  assert.equal(JSON.stringify(v),original);
  v.psyche.records[0].text='Forged player thought.';
@@ -85,7 +86,12 @@ test('Old ledgers authenticate excluded lines too. New ledgers store the selecte
  v.psyche=await collectVolumePsyche(source,reader(rs),recapEnvelope);
  assert.equal(v.psyche.schema,9);
  assert.equal(v.psyche.records.length,2);
- assert.deepEqual(checked(),prior);
+ // The legacy ledger's projection records a source-backed recovery. A fresh
+ // curated ledger authenticates the same records without recovering again.
+ const {recoveredVolumes,...expected}=prior;
+ const fresh=checked();
+ assert.equal(fresh.recoveredVolumes,undefined);
+ assert.deepEqual(fresh,expected);
  v.psyche.records.pop();
  assert.deepEqual(checked().invalidVolumes,['archive']);
 });

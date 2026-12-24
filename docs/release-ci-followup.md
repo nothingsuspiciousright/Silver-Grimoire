@@ -45,3 +45,32 @@ Other remaining areas: Veil candidate restriction and audience evidence, graph l
 These do not invalidate the ordinary generation branch-routing results. They show that auxiliary request routing and question lifecycles need the same validated branch semantics.
 
 See also [the repeated direct SillyTavern audit](release-direct-compatibility.md). The approval of a stable release remains open; no stable tag, main update or production code was included in this test/documentation increment.
+
+## Final 16 first-party failures (baseline d9fc203f)
+
+GitHub Actions run [51471245681](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/51471245681) reproduced the previously identified 16 remaining Node failures. It reported 1,488 successes, 16 failures, 35 skips, no TODO. All 16 were then investigated against the exact source snapshot.
+
+One was a production defect: **Veil public-to-restricted repair** was permitted to add a holder to an already nonempty proposed audience. Correction can establish an entirely unspecified audience from exact independent original proof, but it can only narrow a nonempty proposed audience. The audit instruction and enforcement now agree. The positive existing unspecified-audience repair and negative invented/missing-source proofs remain tested.
+
+The other 15 assertions had not been updated to the stronger current contracts. Rather than suppressing them, the fixtures and assertions now exercise:
+
+- reviewed graph links with current source rows, relation quotations, endpoint fingerprints, actual review actions, and missing, edited, reversed, or unsigned source rejection;
+- Chronos and Eclipse with real original permission quotations, active source positions, no inferred/backdated acquisition, and independent historic audiences;
+- Palimpsest with explicit earlier object references, the actual source, same timeline, correct holder and no transfer of awareness;
+- legacy Psyche schema and ledger authentication before source-only recovery, exact recovered records, immutable original, and rejection when the saved ledger is forged;
+- Living Composer with a genuinely non-fitting Foundation record, a fitting scene-independent backfill control, exact deduplication, and genuine mandatory-budget overflow that blocks instead of widening the budget;
+- the actual wire-depth recap cutoff (including submitted draft versus saved user message), independent archive protection, and the current separate annotation and character-knowledge instructions.
+
+Local integration of these changes ran the full `npm test` (Node 24, pinned SillyTavern submodule and verified tokenizer pack installed): **1,504 passed, zero failed, 35 skipped, zero TODO out of 1,539**. The syntax checks and bundled-file verification also completed. The configured production memory budget, source and privacy proof requirements, and cache depth were not weakened. This is a local result; the final GitHub Actions run must independently confirm Node 22 and the full browser suite.
+
+The 35 default-suite skips are gated original macro engine/CST cases, not hidden memory regressions. The separate required engine checks were run too: original native macro/STscript suite **180/180**, installed original CST adapter **3/3**, no skips in either. The pinned router installation verified; module graph audit reported 550 files, 1,530 static edges, zero errors and zero cycles.
+
+### Browser-order failures
+
+The six previous mobile-only failures were reproducible by deliberately seeding the shared test server with a prior preset whose history marker was missing and a Chronicle global protected-tail setting of 8. The four real-provider cases made no upstream call because Prompt Inspector correctly blocked missing history; the two catalog cases correctly failed with HTTP 400 because their tiny volume-draft fixture was inside the inherited protected tail. This was test server state contamination, not a fixable model/provider defect or a reason to bypass compiler safeguards.
+
+Only these six real-server tests now opt into an isolated Playwright baseURL fixture. Each starts the real production server against a fresh disposable library on a dynamically allocated loopback port, then terminates the child and removes temporary data even on failure. Existing UI, provider, exact result and timeout assertions remain unchanged. The intentionally contaminated shared server is not modified by the isolated test cases. This is test harness isolation, not a production change.
+
+Contamination-seeded verification with the original macro engine: **8/8 desktop and 8/8 Pixel 7 emulation** (the six previously failing cases plus seed and shared-state postcheck in each run); no temporary isolated library roots remained. The full GitHub browser suite still needs confirmation after publication.
+
+After integrating the storage-fault repairs and installing the optional CST parser, the full local `npm test` was repeated: **1,514 passed / 0 failed / 33 skipped / 0 TODO of 1,547** (the eight new storage regressions and two now-enabled CST cases). All bundled-file and syntax checks finished successfully.

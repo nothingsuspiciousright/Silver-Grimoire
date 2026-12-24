@@ -130,17 +130,21 @@ test('later Anima state proof must be primary prose and reanchors the evidence b
 });
 
 test('Veil restricts a candidate without granting new names and revalidates original proof',async()=>{
+ const quote='Ada privately told Bea about the missing seal.';
+ const localRead=async r=>({mes:r.id==='one'?quote+' Cara waited.':'An unrelated scene.'});
  let s={...emptyMemory(),mode:'chronicle'};
- s=await memoryAction(s,{type:'evidence-batch',origin:'model',from:1,to:1,items:[candidate(1,'A secret was whispered.','A secret was whispered.',{knows:['A','B']})]},refs,read);
- const c=s.candidates[0],d={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Restricted',privacy:'restricted',confirmedKnows:['A'],permissionProof:[{name:'A',message:1,quote:'A secret was whispered.'}]};
- let q=await memoryAction(s,{type:'evidence-audit',items:[{...d,confirmedKnows:['C'],permissionProof:[{name:'C',message:1,quote:c.quote}]}]},refs,read);
+ s=await memoryAction(s,{type:'evidence-batch',origin:'model',from:1,to:1,items:[candidate(1,quote,'A secret was whispered.',{knows:['Ada','Bea']})]},refs,localRead);
+ const c=s.candidates[0],d={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Restricted',privacy:'restricted',confirmedKnows:['Ada'],permissionProof:[{name:'Ada',message:1,quote}]};
+ let q=await memoryAction(s,{type:'evidence-audit',items:[{...d,confirmedKnows:['Cara'],permissionProof:[{name:'Cara',message:1,quote:c.quote}]}]},refs,localRead);
  assert.equal(q.facts.length,0);
- q=await memoryAction(s,{type:'evidence-audit',items:[d]},refs,read);
- assert.equal(q.facts[0].hidden,true);assert.deepEqual(q.facts[0].knows,['A']);assert.deepEqual(q.facts[0].unconfirmedKnows,['B']);
+ q=await memoryAction(s,{type:'evidence-audit',items:[d]},refs,localRead);
+ assert.equal(q.facts[0].hidden,true);assert.deepEqual(q.facts[0].knows,['Ada']);assert.deepEqual(q.facts[0].unconfirmedKnows,['Bea']);
  const {evidenceRowMap,verifyEvidenceBundle}=await import('../lib/evidence-sources.js');
- const map=evidenceRowMap([{mes:(await read(refs[0])).mes,_memoryRef:refs[0]}]);
+ const map=evidenceRowMap([{mes:(await localRead(refs[0])).mes,_memoryRef:refs[0]}]);
  assert(verifyEvidenceBundle(q.facts[0],map));
  assert.equal(verifyEvidenceBundle({...q.facts[0],permissionProof:[{...q.facts[0].permissionProof[0],quote:'not present'}]},map),null);
+ const unproved=await memoryAction(s,{type:'evidence-audit',items:[{...d,permissionProof:[{name:'Ada',message:1,quote:'fabricated quote'}]}]},refs,localRead);
+ assert.equal(unproved.facts.length,0);
 });
 test('private Anima closure keeps separate audiences and suppresses older same-audience and public states',async()=>{
  const {evidenceProjection}=await import('../lib/evidence-core.js');
@@ -291,10 +295,11 @@ test('automatic graph links require two unchanged approved public events and ori
 test('cross-batch graph audit shortlists verified older events and binds the link to both fact versions',async()=>{
  const {buildAuditInput}=await import('../lib/evidence-service.js');
  const {activeLinks}=await import('../lib/stable-memory.js');
+ const {evidenceRowMap}=await import('../lib/evidence-sources.js');
  const refs=[{id:'old',hash:'a'},{id:'other',hash:'b'},{id:'new',hash:'c'}];
  const proof='Because the sapphire compass broke, the western bridge collapsed.';
  const rows=[{mes:'<ru>The sapphire compass broke.</ru><en>The sapphire compass broke.</en>'},{mes:'A rose was planted.'},{mes:'<ru>'+proof+'</ru><en>The western bridge collapsed.</en>'}].map((r,i)=>({...r,_memoryRef:refs[i]}));
- const read=async ref=>rows[refs.findIndex(r=>r.id===ref.id)];
+ const rowMap=evidenceRowMap(rows),read=async ref=>rows[refs.findIndex(r=>r.id===ref.id)];
  let s={...emptyMemory(),mode:'chronicle',stableConfig:{enabled:true,living:true}};
  s=await memoryAction(s,{type:'evidence-batch',origin:'model',from:1,to:2,items:[candidate(1,'The sapphire compass broke.','The sapphire compass broke.'),candidate(2,'A rose was planted.','A rose was planted.')]},refs,read);
  s=await memoryAction(s,{type:'evidence-audit',items:s.candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'public',reason:'Verified'}))},refs,read);
@@ -307,8 +312,11 @@ test('cross-batch graph audit shortlists verified older events and binds the lin
  assert.equal(parseAuditResponse(JSON.stringify({decisions:[item]}),[c.id],[old.id])[0].graphLink.from,old.id);
  assert.equal(parseAuditResponse(JSON.stringify({decisions:[item]}),[c.id])[0].graphLink,undefined);
  const next=await memoryAction(s,{type:'evidence-audit',items:[item]},refs,read);
- assert.equal(next.memoryLinks.length,1);assert.equal(activeLinks(next,next.facts).length,1);
- assert.equal(activeLinks(next,next.facts.map(f=>f.id===old.id?{...f,text:'Different assertion'}:f)).length,0);
+ assert.equal(next.memoryLinks.length,1);assert.equal(activeLinks(next,next.facts,rowMap).length,1);
+ assert.equal(activeLinks(next,next.facts).length,0,'missing timeline proof fails closed');
+ const changedRows=rows.map((r,i)=>i===2?{...r,mes:'The western bridge collapsed.'}:r);
+ assert.equal(activeLinks(next,next.facts,evidenceRowMap(changedRows)).length,0,'relation quote must remain in original prose');
+ assert.equal(activeLinks(next,next.facts.map(f=>f.id===old.id?{...f,text:'Different assertion'}:f),rowMap).length,0);
  const bad=await memoryAction(s,{type:'evidence-audit',items:[{...item,graphLink:{...item.graphLink,fromFingerprint:'stale'}}]},refs,read);
  assert.equal(bad.memoryLinks.length,0);assert.equal(bad.facts.length,3);
  const stale={...s,facts:s.facts.map(f=>f.id===old.id?{...f,source:{...f.source,hash:'stale'}}:f)};

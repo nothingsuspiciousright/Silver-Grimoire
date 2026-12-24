@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {composeLivingFacts,balanceLivingMemory,livingFoundation,homeostaticRecords,compactLifecycle,compactVeilRecords} from '../lib/eternal-memory.js';
 import {emptyMemory,projectMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
+import {compile,defaultPreset} from '../lib/spectrum-core.js';
 
 test('living composer preserves protected records, swaps relevant history, and leaves storage unchanged',()=>{
  const rows=Array.from({length:8},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
@@ -77,7 +78,9 @@ test('foundation stays bounded and independent of scene, and public overflow rem
  const measure=s=>s.length, rows=Array.from({length:75},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
  const fact=(i,text,extra={})=>({id:'f'+i,kind:'genesis',category:'world',scope:'current',text,quote:'Source '+i,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
  const facts=Array.from({length:65},(_,i)=>fact(i,'Historical law '+i+' '+('ordinary charter '.repeat(22))));
- facts[64]=fact(64,'Crimson sapphire lighthouse '+('harbor '.repeat(45)));
+ // The target must genuinely overflow the residual Foundation budget. A
+ // shorter record can legitimately backfill after several larger records.
+ facts[64]=fact(64,'Crimson sapphire lighthouse '+('harbor '.repeat(70)));
  facts.push(fact(65,'Restricted secret remains exact',{hidden:true,knows:['Raven'],category:'secret'}),fact(66,'The letter remains unopened',{kind:'anima',category:'object',slot:'object:letter'}));
  const s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
  const before=structuredClone(s),options={adaptiveMandatoryBudget:true};
@@ -92,7 +95,19 @@ test('foundation stays bounded and independent of scene, and public overflow rem
  }
  assert.deepEqual(a.evidence.foundation.selectedIds,b.evidence.foundation.selectedIds);
  assert(a.evidence.composer.selectedIds.includes('f64'));
+ assert(!b.evidence.composer.selectedIds.includes('f64'));
+ assert.match(a.blocks.map(x=>x.content).join('\n'),/Crimson sapphire lighthouse/);
+ assert.doesNotMatch(b.blocks.map(x=>x.content).join('\n'),/Crimson sapphire lighthouse/);
  assert.deepEqual(s,before);
+ // A shorter later law fits in the same residual space, independent of cue.
+ const shortFacts=structuredClone(facts);shortFacts[64]=fact(64,'Crimson sapphire lighthouse '+('harbor '.repeat(45)));
+ const short={...s,facts:shortFacts},shortBefore=structuredClone(short);
+ const x=projectMemory(short,rows,'','crimson sapphire lighthouse',null,measure,null,options);
+ const y=projectMemory(short,rows,'','unrelated garden',null,measure,null,options);
+ assert(x.evidence.foundation.selectedIds.includes('f64'));
+ assert.deepEqual(x.evidence.foundation.selectedIds,y.evidence.foundation.selectedIds);
+ assert(x.evidence.foundation.tokens<=3000);assert(y.evidence.foundation.tokens<=3000);
+ assert.deepEqual(short,shortBefore);
 });
 test('foundation can evolve with independently supported records without mutating the ledger',()=>{
  const mk=(id,index,support=[])=>({id,index,line:id+' '+('x'.repeat(140)),f:{kind:'genesis',scope:'current',category:'world',text:id,support}});
@@ -128,7 +143,9 @@ test('living layers share a bounded projection as repeated history grows, while 
  const fact=(i,text,extra={})=>({id:'f'+i,kind:'genesis',category:'world',scope:'current',text,quote:'Source '+i,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
  const common=Array.from({length:120},(_,i)=>fact(i,'Ancient charter is binding. '+('fixed principle '.repeat(20))));
  const facts=[...common,fact(120,'A secret remains known only to Raven.',{category:'secret',hidden:true,knows:['Raven']}),fact(121,'The sealed letter remains unopened.',{kind:'anima',category:'object',slot:'object:letter'}),...Array.from({length:30},(_,i)=>fact(122+i,'A historic scene '+i+' '+('past events '.repeat(30)),{category:'event'}))];
- const s={...emptyMemory(),mode:'chronicle',recent:1,budget:6000,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
+ // Keep a 6000-character synthetic budget for the verified-memory projection.
+ // World Pulse's mandatory instruction block is independently checked below.
+ const s={...emptyMemory(),mode:'chronicle',recent:1,budget:6000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
  const before=structuredClone(s),p=projectMemory(s,rows,'','sealed letter',null,measure,null,{adaptiveMandatoryBudget:true});
  assert.equal(p.evidence.homeostasis.exactDuplicates,119);
  assert(p.evidence.foundation.tokens<=900);assert(p.tokens<=6000);assert.equal(p.evidence.homeostasis.overflow,0);
@@ -136,6 +153,51 @@ test('living layers share a bounded projection as repeated history grows, while 
  assert.equal(content.split('Ancient charter is binding.').length-1,1);
  assert.match(content,/HIDDEN · KNOWS: Raven/);assert.match(content,/The sealed letter remains unopened/);
  assert(p.evidence.composer.deferred>0);assert.deepEqual(s,before);
+ // The default-enabled World Pulse now has real mandatory guidance. At the
+ // same character-unit budget the genuine overflow must be reported and
+ // generation blocked, with original facts unchanged and no auto-expansion.
+ const integrated={...s,worldPulseEnabled:true},integratedBefore=structuredClone(integrated);
+ const options={adaptiveMandatoryBudget:true};
+ const pressure=projectMemory(integrated,rows,'','sealed letter',null,measure,null,options);
+ assert.equal(pressure.evidence.homeostasis.exactDuplicates,119);
+ assert(pressure.blocks.some(b=>b.source==='memory:world-pulse'));
+ assert(pressure.blocked);assert(pressure.tokens>integrated.budget);
+ assert.equal(pressure.tokens,pressure.blocks.reduce((n,b)=>n+measure(b.content),0));
+ assert.equal(pressure.budgetAllocation.expanded,false);
+ assert.equal(pressure.budgetAllocation.effective,integrated.budget);
+ assert.equal(pressure.evidence.homeostasis.overflow,pressure.tokens-integrated.budget);
+ assert(pressure.notes.some(n=>n.includes('Лимит не расширен')));
+ assert.deepEqual(integrated,integratedBefore);
+ // All layers at the same configured 6000 in approximate token units. No
+ // test or production budget inflation; each emitted block is still counted.
+ const tokenMeasure=t=>Math.ceil(String(t).length/4);
+ const combined=projectMemory(integrated,rows,'','sealed letter',null,tokenMeasure,null,options);
+ assert.equal(combined.blocked,false);assert(combined.tokens<=integrated.budget);
+ assert.equal(combined.tokens,combined.blocks.reduce((n,b)=>n+tokenMeasure(b.content),0));
+ assert.equal(combined.evidence.homeostasis.exactDuplicates,119);
+ assert.equal(combined.evidence.homeostasis.overflow,0);
+ assert(combined.evidence.foundation.tokens<=900);
+ assert(combined.blocks.some(b=>b.source==='memory:world-pulse'));
+ const combinedText=combined.blocks.map(b=>b.content).join('\n');
+ assert.equal(combinedText.split('Ancient charter is binding.').length-1,1);
+ assert.match(combinedText,/HIDDEN · KNOWS: Raven/);assert.match(combinedText,/The sealed letter remains unopened/);
+ assert(combined.evidence.composer.deferred>0);assert.deepEqual(integrated,integratedBefore);
+ // Verify the full production compiler's delivery and blocking decisions,
+ // not only the stand-alone projected memory.
+ const compileInput={rows,memory:integrated,preset:defaultPreset(),draft:'sealed letter',settings:{context:100000,output:8000,regex:false}};
+ const compiled=compile(compileInput,{estimate:tokenMeasure,method:'fixture'});
+ const rejected=compile(compileInput,{estimate:measure,method:'fixture'});
+ assert.equal(compiled.blocked,false);
+ assert(compiled.budget.memoryBudget.delivered<=integrated.budget);
+ assert.equal(compiled.budget.memoryBudget.configured,integrated.budget);
+ const wire=compiled.messages.map(b=>b.content).join('\n');
+ assert.equal(wire.split('Ancient charter is binding.').length-1,1);
+ assert.match(wire,/HIDDEN · KNOWS: Raven/);assert.match(wire,/The sealed letter remains unopened/);
+ assert.equal(rejected.blocked,true);
+ assert.equal(rejected.budget.memoryBudget.effective,integrated.budget);
+ assert.equal(rejected.budget.memoryBudget.expansion,0);
+ assert(rejected.warnings.some(n=>n.includes('no automatic expansion')));
+ assert.deepEqual(integrated,integratedBefore);
 });
 
 test('Metabolism is charged inside the same living memory budget and never edits the journal',()=>{

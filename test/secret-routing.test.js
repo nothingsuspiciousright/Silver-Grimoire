@@ -33,11 +33,24 @@ test('source changes and incomplete seal coverage cannot collapse records',()=>{
 test('Eclipse preserves separate dated audiences and exact assertion through a shared historical projection',()=>{
  const text='The letter records the concealed route. '+('The original verified historical description contains further detail. '.repeat(12)).trim();
  const a=rec('A',0,text,['Ada']),b=rec('B',2,text,['Ada','Bea']),rs=[a,b];
- for(const r of rs){r.f.quote=text;r.line='GENESIS · HIDDEN · KNOWS: '+r.f.knows.join(', ')+' · secret · '+text}
- const before=JSON.stringify(rs.map(r=>r.f)),p=compactAudienceHistory(rs,rowMap(rs),measure);
+ const quotes=['Ada read the letter in private.','Ada explained the concealed route to Bea.'];
+ const map=rowMap(rs);
+ for(const [i,r] of rs.entries()){
+  r.f.quote=text;r.f.permissionProof=r.f.knows.map(name=>({name,source:r.f.source,quote:quotes[i]}));
+  r.line='GENESIS · HIDDEN · KNOWS: '+r.f.knows.join(', ')+' · secret · '+text;
+  map.get(r.f.source.id).row={mes:'<ru>'+text+' '+quotes[i]+'</ru><en>Recap.</en>'};
+ }
+ const before=JSON.stringify(rs.map(r=>r.f)),p=compactAudienceHistory(rs,map,measure);
  assert.equal(p.groups,1);assert.equal(p.records,2);assert(p.saved>0);
  assert(a.line.includes(text));assert.match(a.line,/m1 · HIDDEN · KNOWS: Ada · AWARENESS EVIDENCE: Ada by m1/);
- assert.match(a.line,/m3 · HIDDEN · KNOWS: Ada, Bea/);assert.equal(b.line,'');assert.equal(JSON.stringify(rs.map(r=>r.f)),before);
+ assert.match(a.line,/m3 · HIDDEN · KNOWS: Ada, Bea · AWARENESS EVIDENCE: Ada by m3; Bea by m3/);
+ assert.doesNotMatch(a.line,/Bea by m1/);assert.equal(b.line,'');assert.equal(JSON.stringify(rs.map(r=>r.f)),before);
+ // Missing or changed original proof must not silently certify a date.
+ const bad=rs.map((r,i)=>({...r,line:'GENESIS · HIDDEN · KNOWS: '+r.f.knows.join(', ')+' · secret · '+text}));
+ const changed=new Map(map);changed.set('r2',{...map.get('r2'),row:{mes:'<ru>Different original.</ru><en>'+quotes[1]+'</en>'}});
+ compactAudienceHistory(bad,changed,measure);
+ assert.match(bad[0].line,/m3 · HIDDEN · KNOWS: Ada, Bea\n/);
+ assert.doesNotMatch(bad[0].line,/Bea by m3/);
 });
 test('Eclipse reports only a fingerprint-bound explicit later reveal, never universal awareness',async()=>{
  const {auditFingerprint}=await import('../lib/astral-auditor.js');

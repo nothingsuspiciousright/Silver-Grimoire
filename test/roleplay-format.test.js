@@ -93,9 +93,16 @@ test('the first Chronicle turn separates literary prose from optional Psyche, La
  assert.match(text('memory:recap-instruction'),/<!--SC_MEMORY.*SC_WORLD_DELTA.*before <en>/);
  const psyche=text('memory:psyche-instruction');
  for(const part of ['Reader’s Veil','PSYCHOLOGICAL DELTA GATE','SC_MEMORY','Lacuna','UNRESOLVED [subject: topic | thread: stable-key]','UPDATE [subject: topic | thread: stable-key]'])assert(psyche.includes(part));
- assert.match(text('memory:echoes-instruction'),/same hidden SC_MEMORY/);
+ assert.match(text('memory:echoes-instruction'),/single hidden SC_MEMORY before recap/);
+ assert.match(text('memory:nomina-instruction'),/NOMINA/);
+ assert.match(text('memory:profile-instruction'),/PROFILE/);
  const paused=run({psycheEnabled:false,evidenceConfig:{genesis:false,anima:false}});
- assert(!paused.trace.some(t=>/^memory:(?:psyche|echoes|recap)-instruction$/.test(t.source)));
+ assert(!paused.trace.some(t=>/^memory:(?:psyche|echoes|nomina|profile)-instruction$/.test(t.source)));
+ // Ordinary literary recap guidance survives disabled annotation modules;
+ // it must no longer solicit a hidden note envelope or any disabled marker.
+ const plainRecap=paused.messages[paused.trace.findIndex(t=>t.source==='memory:recap-instruction')]?.content;
+ assert.match(plainRecap,/Keep permissions and withheld information rules intact/);
+ assert.doesNotMatch(plainRecap,/<!--SC_MEMORY|NOMINA|PROFILE|INTERIOR|UNRESOLVED/);
  check(joinText(paused));
 });
 

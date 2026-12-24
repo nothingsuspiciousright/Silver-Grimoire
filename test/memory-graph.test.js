@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {memoryGraph,planGraphRecall} from '../lib/memory-graph.js';
-import {emptyMemory,projectMemory} from '../lib/memory-core.js';
+import {emptyMemory,projectMemory,memoryAction} from '../lib/memory-core.js';
+import {evidenceRowMap} from '../lib/evidence-sources.js';
 const record=(id,index,extra={})=>({id,index,line:'RECORD '+id+' · '+id,f:{id,kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],text:id,...extra}});
 const link=(id,from,to,evidence=to,kind='causes')=>({id,from,to,evidence,kind});
 test('graph preserves exact knowledge sets and never propagates permissions over reviewed links',()=>{
@@ -25,11 +26,14 @@ test('graph bundles evidence, rejects oversized and protected connected componen
  const pinned=rows.map(r=>r.id==='c'?record('c',2,{category:'obligation'}):r);
  assert.equal(planGraphRecall(memoryGraph(pinned,links)).groups.length,1);
 });
-test('Living Composer recalls whole reviewed event chains inside one budget',()=>{
- const rows=Array.from({length:8},(_,i)=>({mes:'Source '+i,_memoryRef:{id:'r'+i,hash:'h'+i}}));
- const fact=(i,text,extra={})=>({id:'f'+i,kind:'genesis',category:'event',scope:'current',text,quote:'Source '+i,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
- const facts=[fact(0,'Sapphire compass triggered the incident. '+('ancient device '.repeat(12))),fact(1,'The western bridge collapsed. '+('stone arch '.repeat(12))),fact(2,'Garden rose was planted. '+('garden rose '.repeat(12))),fact(3,'The gardener received a medal. '+('medal award '.repeat(12))),fact(4,'The secret passage exists.',{category:'secret',hidden:true,knows:['Anne']}),fact(5,'The witness heard a sound.')];
- const s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts,memoryLinks:[link('one','f0','f1'),link('two','f2','f3'),link('private','f4','f5','f5','related')]};
+test('Living Composer recalls whole reviewed event chains inside one budget',async()=>{
+ const prose=['Sapphire compass triggered the incident. '+('ancient device '.repeat(12)),'The western bridge collapsed. The compass incident caused it. '+('stone arch '.repeat(12)),'Garden rose was planted. '+('garden rose '.repeat(12)),'The gardener received a medal for planting the rose. '+('medal award '.repeat(12)),'Anne alone discovered the secret passage and heard a sound there.','Anne reported hearing a sound.','The town gate opened.','The day ended.'];
+ const rows=prose.map((mes,i)=>({mes,_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const fact=(i,extra={})=>({id:'f'+i,kind:'genesis',category:'event',scope:'current',text:prose[i],quote:prose[i],source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});
+ const facts=[fact(0),fact(1),fact(2),fact(3),fact(4,{category:'secret',hidden:true,knows:['Anne']}),fact(5)];
+ const refs=rows.map(r=>r._memoryRef),read=async r=>rows.find(row=>row._memoryRef.id===r.id);
+ let s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
+ for(const relation of [link('one','f0','f1'),link('two','f2','f3'),link('private','f4','f5','f4','related')])s=await memoryAction(s,{type:'stable-link',...relation},refs,read);
  const run=(q,state=s)=>projectMemory(state,rows,'',q,null,t=>t.length,null,{adaptiveMandatoryBudget:true});
  const full=run(''),chains=full.blocks.flatMap(b=>[...b.content.matchAll(/\[REVIEWED EVENT CHAIN[^\n]*\][\s\S]*?\[\/REVIEWED EVENT CHAIN\]/g)].map(m=>m[0].length));
  assert.equal(chains.length,2);
@@ -42,7 +46,8 @@ test('Living Composer recalls whole reviewed event chains inside one budget',()=
  for(const p of [a,b]){
   const body=p.blocks.map(x=>x.content).join('\n');
   assert.equal(p.evidence.graph.eligibleGroups,2);assert.equal(p.evidence.graph.pinnedComponents,1);
-  assert.match(body,/HIDDEN · KNOWS: Anne/);assert.match(body,/REVIEWED LINK related · f4 → f5/);
+  assert.match(body,/HIDDEN · KNOWS: Anne/);assert.match(body,/REVIEWED LINK related · f4 → f5 · evidence f4 · HIDDEN/);
+  assert.equal(s.facts.find(f=>f.id==='f5').hidden,false,'relation must not propagate private knowledge to its public endpoint');
   assert.equal(p.evidence.graph.selectedGroups,1);assert(p.tokens<=s.budget);
  }
  assert.deepEqual(a.evidence.graph.selectedFactIds,['f0','f1']);
@@ -53,28 +58,31 @@ test('Living Composer recalls whole reviewed event chains inside one budget',()=
 });
 
 test('reviewed manual graph links bind all three assertions and support edits require renewed review',async()=>{
- const {memoryAction}=await import('../lib/memory-core.js');
  const {activeLinks,inheritStableMemory}=await import('../lib/stable-memory.js');
  const refs=Array.from({length:5},(_,i)=>({id:'r'+i,hash:'h'+i}));
- const read=async r=>({mes:'Source '+r.id});
- const fact=(id,i)=>({id,kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],text:id,quote:'Source r'+i,source:refs[i],message:i+1});
+ const prose=['The lantern was broken; it was the cause of the fire.','The lantern was broken.','The fire began.','Because the lantern was broken, the fire began.','The flames died out.'];
+ const rows=prose.map((mes,i)=>({mes,_memoryRef:refs[i]}));
+ const rowMap=evidenceRowMap(rows),read=async r=>rows.find(row=>row._memoryRef.id===r.id);
+ const fact=(id,i)=>({id,kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],text:prose[i],quote:prose[i],source:refs[i],message:i+1});
  let s={...emptyMemory(),mode:'chronicle',facts:[fact('a',1),fact('b',2),fact('proof',3)]};
  const action={type:'stable-link',kind:'causes',from:'a',to:'b',evidence:'proof'};
  s=await memoryAction(s,action,refs,read);
- assert.equal(activeLinks(s,s.facts).length,1);
+ assert.equal(activeLinks(s,s.facts,rowMap).length,1);
  assert(s.memoryLinks[0].proof.evidenceFingerprint);
+ assert.equal(activeLinks(s,s.facts).length,0);
+ assert.equal(activeLinks(s,s.facts,evidenceRowMap([...rows].reverse())).length,0,'reversed positions cannot establish directional proof');
  await assert.rejects(memoryAction(s,action,refs,read),/Duplicate link/);
- const stale=structuredClone(s);stale.facts[2].text='Revised proof';
- assert.equal(activeLinks(stale,stale.facts).length,0);
+ const stale=structuredClone(s);stale.facts[2].text='The lantern break caused the fire.';
+ assert.equal(activeLinks(stale,stale.facts,rowMap).length,0);
  assert.equal(inheritStableMemory(stale,refs).memoryLinks.length,0);
  const renewed=await memoryAction(stale,action,refs,read);
- assert.equal(renewed.memoryLinks.length,1);assert.equal(activeLinks(renewed,renewed.facts).length,1);
+ assert.equal(renewed.memoryLinks.length,1);assert.equal(activeLinks(renewed,renewed.facts,rowMap).length,1);
  const legacy={id:'legacy',kind:'related',from:'a',to:'b',evidence:'proof'};
  s.memoryLinks.push(legacy);
- const edited=await memoryAction(s,{type:'evidence-support-edit',id:'proof',reviewed:true,support:[{message:1,quote:'Source r0'}]},refs,read);
+ const edited=await memoryAction(s,{type:'evidence-support-edit',id:'proof',reviewed:true,support:[{message:1,quote:prose[0]}]},refs,read);
  assert.equal(edited.facts.length,3);assert.equal(edited.memoryLinks.length,0);
  const repaired=await memoryAction(edited,action,refs,read);
- assert.equal(activeLinks(repaired,repaired.facts).length,1);
+ assert.equal(activeLinks(repaired,repaired.facts,rowMap).length,1);
 });
 
 test('cyclic and densely overlapping graph visits nodes once without recursive overflow',()=>{

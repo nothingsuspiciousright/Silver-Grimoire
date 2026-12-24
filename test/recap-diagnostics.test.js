@@ -46,7 +46,14 @@ test('Prompt recap depth can shorten a protected reply without releasing its ECH
    const compiled=compile({preset:defaultPreset(),rows:history,draft:'Next turn',memory,settings:{recapOnly:true,recapDepth:depth}});
    const reply=compiled.trace.find(t=>t.source==='history:0');
    assert.equal(reply.depth,newer);
-   assert.equal(reply.recapChanged,newer>=depth);
+   // A submitted draft occupies the final wire position, while the
+   // archive protection window remains measured in saved source rows.
+   assert.equal(reply.recapChanged,newer+1>=depth);
+   const equivalent=compile({preset:defaultPreset(),rows:[...history,{mes:'Next turn',is_user:true}],memory,generationType:'swipe',settings:{recapOnly:true,recapDepth:depth}});
+   const swipeReply=equivalent.trace.find(t=>t.source==='history:0');
+   assert.equal(swipeReply.recapChanged,reply.recapChanged);
+   const noDraft=compile({preset:defaultPreset(),rows:history,memory,settings:{recapOnly:true,recapDepth:depth}});
+   assert.equal(noDraft.trace.find(t=>t.source==='history:0').recapChanged,newer>=depth);
    const v=await inspectRecaps(memory,history,history.length);
    assert.equal(v.recent,newer<14?1:0);assert.equal(v.missing,newer<14?0:1);
    assert.equal(first.mes,turn());

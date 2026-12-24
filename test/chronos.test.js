@@ -3,12 +3,19 @@ import assert from 'node:assert/strict';
 import {knowledgeEvidence,epochKnowledgeReview,CHRONOS_RULES,awarenessVersion,replayIndividualAwareness,prepareAwarenessProjection,renderAwarenessProjection,awarenessDelivery} from '../lib/chronos.js';
 const ref=(id,hash='hash-'+id)=>({id,hash});
 test('Chronos uses active source positions, not claimed proof numbers or inferred acquisition',()=>{
- const map=new Map([['a',{hash:'hash-a',index:3}],['b',{hash:'hash-b',index:145}]]);
- const f={hidden:true,knows:['A','B','C'],unconfirmedKnows:['D'],permissionProof:[{name:'A',message:999,source:ref('a')},{name:'B',message:1,source:ref('b')}]};
- assert.match(knowledgeEvidence(f,map),/A by m4; B by m146$/);
- assert.doesNotMatch(knowledgeEvidence(f,map),/\bD\b|999/);
+ const qa='Ada read the original sealed letter.',qb='Bea learned its contents from Ada.';
+ const map=new Map([['a',{hash:'hash-a',index:3,row:{mes:'<ru>'+qa+'</ru><en>Recap.</en>'}}],['b',{hash:'hash-b',index:145,row:{mes:'<ru>'+qb+'</ru><en>Recap.</en>'}}]]);
+ const f={hidden:true,knows:['Ada','Bea','Cara'],unconfirmedKnows:['Dora'],permissionProof:[{name:'Ada',message:999,source:ref('a'),quote:qa},{name:'Bea',message:1,source:ref('b'),quote:qb}]};
+ assert.match(knowledgeEvidence(f,map),/Ada by m4; Bea by m146$/);
+ assert.doesNotMatch(knowledgeEvidence(f,map),/Cara|Dora|999/);
  assert.equal(knowledgeEvidence(f,new Map()),'');assert.equal(knowledgeEvidence({...f,permissionProof:undefined},map),'');
  assert.equal(knowledgeEvidence({...f,hidden:false},map),'');
+ const altered=new Map(map);altered.set('a',{...map.get('a'),row:{mes:'<ru>Unrelated original.</ru><en>'+qa+'</en>'}});
+ assert.equal(knowledgeEvidence(f,altered),' · AWARENESS EVIDENCE: Bea by m146','recap-only locator cannot certify an awareness date');
+ altered.set('b',{...map.get('b'),row:{...map.get('b').row,worldPulseSwipeMismatch:true}});
+ assert.equal(knowledgeEvidence(f,altered),'','wrong selected swipe cannot certify awareness');
+ const missingOriginal=new Map([['a',{hash:'hash-a',index:3}],['b',{hash:'hash-b',index:145}]]);
+ assert.equal(knowledgeEvidence(f,missingOriginal),'','legacy position metadata alone is not a confirmed awareness date');
  assert.match(CHRONOS_RULES,/do not backdate later disclosures/);
 });
 test('Chronos flags literal restricted material in ordinary synthesis without granting permissions',()=>{

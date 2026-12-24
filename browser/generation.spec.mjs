@@ -1,4 +1,5 @@
 import {openLegacyArchive} from './fixtures.mjs';
+import {isolatedTest} from './isolated-server.mjs';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 test('connection profiles and streamed UI, keys not persisted',async({page})=>{
@@ -368,7 +369,7 @@ async function reopenBackgroundStory(page,title){
 async function backgroundReceipt(page,story){
  return (await (await page.request.get('/api/generation-job?story='+story.id,{headers:{'X-Starlight-Import':'1'}})).json()).job;
 }
-test('closing a tab mid-swipe keeps the real provider running and reopens the saved variant',async({page,context})=>{
+isolatedTest('closing a tab mid-swipe keeps the real provider running and reopens the saved variant',async({page,context})=>{
  const provider=await backgroundProvider(true);
  try{
   const {title,story}=await setupBackgroundStory(page,provider,true);
@@ -390,7 +391,7 @@ test('closing a tab mid-swipe keeps the real provider running and reopens the sa
   expect((await backgroundReceipt(resumed,story)).state).toBe('saved');expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });
-test('nonstream answer completed with no browser open is saved and clears only the sent draft',async({page,context})=>{
+isolatedTest('nonstream answer completed with no browser open is saved and clears only the sent draft',async({page,context})=>{
  const provider=await backgroundProvider(false);
  try{
   const {title,story}=await setupBackgroundStory(page,provider,false);
@@ -407,7 +408,7 @@ test('nonstream answer completed with no browser open is saved and clears only t
   expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });
-test('astrolabe explicitly stops the real detached generation after reopening',async({page,context})=>{
+isolatedTest('astrolabe explicitly stops the real detached generation after reopening',async({page,context})=>{
  const provider=await backgroundProvider(true);
  try{
   const {title,story}=await setupBackgroundStory(page,provider,true);
@@ -427,7 +428,7 @@ test('astrolabe explicitly stops the real detached generation after reopening',a
  }finally{await provider.close()}
 });
 
-test('astrolabe still stops an attached live request and retains its received fragment',async({page})=>{
+isolatedTest('astrolabe still stops an attached live request and retains its received fragment',async({page})=>{
  const provider=await backgroundProvider(true);
  try{
   const {story}=await setupBackgroundStory(page,provider,true);
@@ -589,7 +590,7 @@ test('automatic Anima proof repair button sends one explicit audit instead of op
  expect(saved.facts).toHaveLength(1);expect(saved.facts[0].quote).toBe(original);expect(saved.facts[0].knows).toEqual(['Ada']);expect(calls).toBe(1);
 });
 
-test('Lacuna shows only open questions and keeps a sourced closure in its archive',async({page})=>{
+isolatedTest('Lacuna shows only open questions and keeps a sourced closure in its archive',async({page})=>{
  await page.goto('/');
  const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
  const title='Lacuna '+randomUUID(),answer='Ada won the Lantern Contest.',question='Will Ada win the Lantern Contest?',open='Will Bea retrieve the parcel?';
@@ -623,7 +624,7 @@ test('Lacuna shows only open questions and keeps a sourced closure in its archiv
  await expect(archive.getByText('Источник #2 · рекап · '+answer,{exact:true})).toBeVisible();
 });
 
-test('memory catalog exposes attributed Psyche evidence and separates Summary from emotional associations',async({page})=>{
+isolatedTest('memory catalog exposes attributed Psyche evidence and separates Summary from emotional associations',async({page})=>{
  await page.goto('/');
  const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
  const title='Psyche catalog '+randomUUID(),annotation='INTERIOR [BELIEF | owner: Ada | known: Ada]: Ada suspected the messenger.';

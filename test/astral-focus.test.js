@@ -25,34 +25,39 @@ test('focus stays compact and ignores unsupported facts and private knowledge',(
 });
 
 
-test('Constellation recall follows one verified public edge without recursively expanding it',()=>{
+test('Constellation recall follows one verified public edge without recursively expanding it',async()=>{
+ const {emptyMemory,memoryAction}=await import('../lib/memory-core.js');
  const rows=[
   row('a','<mobile_header location="Old workshop"/><ru>The amber lantern was entrusted to the sailor.</ru>'),
   row('b','<mobile_header location="Old workshop"/><ru>A brass compass was exchanged for passage.</ru>'),
   row('c','<mobile_header location="Old workshop"/><ru>A paper crane was folded.</ru>'),
-  row('w','<mobile_header location="Old workshop"/><ru>The exchange was documented.</ru>'),
+  row('w','<mobile_header location="Old workshop"/><ru>The exchange was documented: the amber lantern was pledged alongside the brass compass, and the compass was wrapped with the paper crane.</ru>'),
   row('now','<mobile_header location="Library"/><ru>She examined the amber lantern.</ru>')
  ];
- const facts=[fact('lantern','a','amber lantern','The amber lantern was entrusted to the sailor.'),fact('compass','b','brass compass','A brass compass was exchanged for passage.'),fact('crane','c','paper crane','A paper crane was folded.'),fact('witness','w','exchange was documented','The exchange was documented.',{category:'event'})];
- const link={kind:'related',from:'lantern',to:'compass',evidence:'witness'};
- const next={kind:'related',from:'compass',to:'crane',evidence:'witness'};
- const focus=buildAstralFocus(rows,'Examine the amber lantern.',{facts,entities:[],memoryLinks:[link,next]});
+ const facts=[fact('lantern','a','amber lantern','The amber lantern was entrusted to the sailor.'),fact('compass','b','brass compass','A brass compass was exchanged for passage.'),fact('crane','c','paper crane','A paper crane was folded.'),fact('witness','w','The exchange was documented: the amber lantern was pledged alongside the brass compass, and the compass was wrapped with the paper crane.','The exchange was documented.',{category:'event'})];
+ const refs=rows.map(r=>r._memoryRef),read=async ref=>rows.find(r=>r._memoryRef.id===ref.id);
+ let state={...emptyMemory(),mode:'chronicle',facts};
+ state=await memoryAction(state,{type:'stable-link',kind:'related',from:'lantern',to:'compass',evidence:'witness'},refs,read);
+ state=await memoryAction(state,{type:'stable-link',kind:'related',from:'compass',to:'crane',evidence:'witness'},refs,read);
+ const [link,next]=state.memoryLinks;
+ const focus=buildAstralFocus(rows,'Examine the amber lantern.',{facts:state.facts,entities:[],memoryLinks:[link,next]});
+ assert.equal(buildAstralFocus(rows,'Examine the amber lantern.',{facts:state.facts,entities:[],memoryLinks:[{kind:'related',from:'lantern',to:'compass',evidence:'witness'}]}).diagnostics.associatedHints,0,'unreviewed links must not retrieve facts');
  assert.match(focus.query,/brass compass/);assert.doesNotMatch(focus.query,/paper crane/);
  assert.equal(focus.diagnostics.associatedHints,1);
  assert.deepEqual(focus.diagnostics.associationKinds,['verified-link']);
  assert(focus.diagnostics.factHints<=3);assert(focus.query.length<=3000);
  for(const changed of [
-  facts.map(f=>f.id==='witness'?{...f,hidden:true}:f),
-  facts.map(f=>f.id==='witness'?{...f,source:{...f.source,hash:'invalid'}}:f),
-  facts.map(f=>f.id==='compass'?{...f,scope:'alternate'}:f),
-  facts.map(f=>f.id==='compass'?{...f,hidden:true}:f),
-  facts.map(f=>f.id==='compass'?{...f,historyOnly:true}:f)
+  state.facts.map(f=>f.id==='witness'?{...f,hidden:true}:f),
+  state.facts.map(f=>f.id==='witness'?{...f,source:{...f.source,hash:'invalid'}}:f),
+  state.facts.map(f=>f.id==='compass'?{...f,scope:'alternate'}:f),
+  state.facts.map(f=>f.id==='compass'?{...f,hidden:true}:f),
+  state.facts.map(f=>f.id==='compass'?{...f,historyOnly:true}:f)
  ]){
   const result=buildAstralFocus(rows,'Examine the amber lantern.',{facts:changed,entities:[],memoryLinks:[link]});
   assert.doesNotMatch(result.query,/brass compass/);assert.equal(result.diagnostics.associatedHints,0);
  }
  for(const kind of ['reveals','contradicts']){
-  const result=buildAstralFocus(rows,'Examine the amber lantern.',{facts,entities:[],memoryLinks:[{...link,kind}]});
+  const result=buildAstralFocus(rows,'Examine the amber lantern.',{facts:state.facts,entities:[],memoryLinks:[{...link,kind}]});
   assert.doesNotMatch(result.query,/brass compass/);
  }
 });

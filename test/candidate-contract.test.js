@@ -82,15 +82,25 @@ test('Variants skip pronouns, multiple owners, examples and unsupported labels',
   assert.deepEqual(parse(body).records,[],body);
  }
 });
-test('New volume processing keeps earlier schema 6 replay intact',async()=>{
+test('Earlier schema 6 ledger authenticates before source-only recovery, without rewriting the original',async()=>{
  const r=row('Private to Bea, she felt cold.\nAda privately guessed the letter was lost.'),source=[r._memoryRef];
  const old={schema:6,...psycheSource(r,source[0],recapEnvelope,{schema:6})};
  const fresh=await collectVolumePsyche(source,async()=>r,recapEnvelope);
- assert.equal(fresh.schema,7);
+ assert.equal(fresh.schema,7);assert.equal(old.records.length,1);assert.equal(fresh.records.length,2);
+ const original=structuredClone(r);
  for(const psyche of [old,fresh]){
-  const v={id:'v',source,psyche};
+  const v={id:'v',source,psyche},before=structuredClone(v);
   const check=verifiedVolumePsyche([{v,start:0,end:1}],[r],recapEnvelope);
-  assert.deepEqual(check.invalidVolumes,[]);assert.equal(check.records.length,psyche===old?1:2);
-  assert.ok(check.records.every(x=>x.status==='attributed'&&!x.confirmedKnows.length));
+  assert.deepEqual(check.invalidVolumes,[]);
+  // The old parser authenticates the stored record before the current
+  // parser can recover the second exact source declaration. No new authority.
+  assert.equal(check.records.length,2);
+  assert.deepEqual(check.recoveredVolumes??[],psyche===old?['v']:[]);
+  assert.deepEqual(check.records.map(x=>x.id),fresh.records.map(x=>x.id));
+  assert.ok(check.records.every(x=>x.status==='attributed'&&!x.confirmedKnows.length&&r.mes.includes(x.quote)));
+  assert.deepEqual(v,before);assert.deepEqual(r,original);
  }
+ const corrupt={...old,records:old.records.map(x=>({...x,text:'Invented claim.'}))};
+ const v={id:'bad',source,psyche:corrupt},bad=verifiedVolumePsyche([{v,start:0,end:1}],[r],recapEnvelope);
+ assert.deepEqual(bad.invalidVolumes,['bad']);assert.deepEqual(bad.records,[]);
 });
