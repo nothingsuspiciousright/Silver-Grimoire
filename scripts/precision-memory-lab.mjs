@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {emptyMemory,memoryAction} from '../lib/memory-core.js';
+import {emptyMemory,memoryAction,AUDIENCE_NARRATIVE_RULES} from '../lib/memory-core.js';
 import {evidenceAction} from '../lib/evidence-core.js';
 import {auditFingerprint} from '../lib/astral-auditor.js';
 import {compile,defaultPreset} from '../lib/spectrum-core.js';
@@ -94,7 +94,7 @@ export async function runPrecisionLab({arms=['ordinary','e5','bge'],embed,rerank
    const admitted=world.records.filter(r=>primary.some(h=>h.id===idMap.get(r.id))).map(r=>r.id);
    const audienceErrors=world.records.filter(r=>r.hidden&&!validKnowledge(lines.filter(l=>l.includes(r.text)),r)).map(r=>r.id);
    const stale=(q.stale??[]).filter(id=>lines.some(l=>l.includes(records.find(r=>r.id===id).text)&&!/HISTORY|HISTORICAL|SUPERSEDED|CLOSED|FULFILLED/i.test(l)));
-   const result={world:world.id,id:q.id,arm,target:q.target,foils:q.foils,negative:q.negative===true,conditional:q.conditional===true,delivered,admitted,foreground:primary.length,targetDelivered:q.target.filter(id=>delivered.includes(id)).length,foilDelivered:q.foils.filter(id=>delivered.includes(id)),foilAdmitted:q.foils.filter(id=>admitted.includes(id)),audienceErrors,stale,blocked:c.blocked,memory:c.budget.memoryBudget?.delivered??0,guard:c.messages.some(m=>typeof m.content==='string'&&m.content.includes('Character knowledge is claim-specific')),widening:a.wideningState??null,wideAdded:a.wideAdded??0,compoundRankPreserved:a.compoundRankPreserved??0,awakening:a.status};
+   const result={world:world.id,id:q.id,arm,target:q.target,foils:q.foils,negative:q.negative===true,conditional:q.conditional===true,delivered,admitted,foreground:primary.length,targetDelivered:q.target.filter(id=>delivered.includes(id)).length,foilDelivered:q.foils.filter(id=>delivered.includes(id)),foilAdmitted:q.foils.filter(id=>admitted.includes(id)),audienceErrors,stale,blocked:c.blocked,memory:c.budget.memoryBudget?.delivered??0,guard:c.messages.some(m=>typeof m.content==='string'&&m.content.includes(AUDIENCE_NARRATIVE_RULES)),widening:a.wideningState??null,wideAdded:a.wideAdded??0,compoundRankPreserved:a.compoundRankPreserved??0,awakening:a.status};
    results.push(result);onResult(result);
   }
   worldSafety.unchanged=before===JSON.stringify(state);safety.push(worldSafety);

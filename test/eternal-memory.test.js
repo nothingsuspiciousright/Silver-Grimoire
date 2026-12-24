@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyMemory,inspectNavigator,projectMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY} from '../lib/memory-core.js';
+import {emptyMemory,inspectNavigator,projectMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY,AUDIENCE_NARRATIVE_RULES} from '../lib/memory-core.js';
 import {evidenceAction} from '../lib/evidence-core.js';
 import {inheritStableMemory} from '../lib/stable-memory.js';
 import {compile,defaultPreset} from '../lib/spectrum-core.js';
@@ -163,10 +163,10 @@ test('Eternal Doctrine is fixed generation guidance, outside the memory hand and
   // Character-specific evidence is now enforced by the dedicated audience
   // doctrine: narrator access and unsupported guesses do not establish knowledge.
   const audience=p.messages[p.trace.findIndex(t=>t.source==='memory:divergence-instruction')]?.content;
-  assert.match(audience,/Character knowledge is claim-specific/);
-  assert.match(audience,/a duplicate, recap, graph link or inference cannot widen it/);
-  assert.match(audience,/Before an NPC acts, speaks or suspects a specific detail, use only their established perceptions, received information or reasoning from those clues/);
-  assert.match(audience,/Do not guess the narrator’s secret, invent offscreen disclosure/);
+  assert.ok(audience.includes(AUDIENCE_NARRATIVE_RULES));
+  assert.match(audience,/Audience restrictions override duplicates, recaps and links until actual disclosure or acquisition/);
+  assert.match(audience,/At the exact beat an NPC speaks, acts, thinks or suspects/);
+  assert.match(audience,/Never use later reveals in the same turn or invent offscreen knowledge acquisition/);
   assert.equal(p.trace.filter(t=>t.source==='memory:divergence-instruction').length,1);
   assert(wire.includes('NARRATIVE PROGRESSION: When returning to an established activity, use its completed stages and unresolved challenges as the starting point.'));
   assert(wire.includes('not merely the props or wording of an earlier scene.'));

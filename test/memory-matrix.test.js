@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY,recapEnvelope} from '../lib/memory-core.js';
+import {emptyMemory,LIVING_NARRATIVE_DOCTRINE,LIVING_LAYER_IDENTITY,AUDIENCE_NARRATIVE_RULES,recapEnvelope} from '../lib/memory-core.js';
 import {collectVolumePsyche} from '../lib/psyche-ledger.js';
 import {DIVERGENCE_GENERATION_RULES} from '../lib/divergence.js';
 import {volumeSignature} from '../lib/stable-memory.js';
@@ -69,9 +69,10 @@ test('single injected counter governs prompt, archive, evidence, summary and sav
 
 // The injected counter measures characters, not provider tokens. Preserve the
 // original pressure window after charging the actual mandatory Divergence text.
-// 3736 = original 4096-character context minus the 360-character instruction.
+// 3077 = previous 3736-character window minus the old 659-character audience rule.
+// Include the current audience rule explicitly, so the remaining memory window stays identical.
 // All permanent generation guidance is charged separately from the memory hand.
-const pressureContext=3736+DIVERGENCE_GENERATION_RULES.length+LIVING_NARRATIVE_DOCTRINE.length+LIVING_LAYER_IDENTITY.length;
+const pressureContext=3077+AUDIENCE_NARRATIVE_RULES.length+DIVERGENCE_GENERATION_RULES.length+LIVING_NARRATIVE_DOCTRINE.length+LIVING_LAYER_IDENTITY.length;
 function livingPressureFixture(){
  const rows=Array.from({length:6},(_,i)=>({mes:'Witness '+i,is_user:i%2===1,_memoryRef:{id:'p'+i,hash:'h'+i}}));
  const fact=(i,text,extra={})=>({id:'p-f'+i,kind:'genesis',category:'event',scope:'current',text,quote:rows[i].mes,source:rows[i]._memoryRef,message:i+1,hidden:false,knows:[],...extra});

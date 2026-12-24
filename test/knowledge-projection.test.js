@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {audienceProjection} from '../lib/knowledge-projection.js';
+import {audienceProjection,AUDIENCE_NARRATIVE_RULES} from '../lib/knowledge-projection.js';
 import {emptyMemory,projectMemory} from '../lib/memory-core.js';
 import {compile,defaultPreset} from '../lib/spectrum-core.js';
 const text='Evan privately told Rowan about the blue van.';
@@ -46,9 +46,10 @@ test('source-specific World Pulse anchor restricts only the identical claim, not
 test('normal RP compile carries claim-specific knowledge gate even outside Living projection',()=>{
  const p=compile({rows,preset:defaultPreset(),memory:{...emptyMemory(),mode:'chronicle',budget:24000,recent:1},settings:{context:64000,output:1000},draft:'Ivy asks about him.'});
  assert.equal(p.blocked,false);
- const gate=p.messages.find(x=>typeof x.content==='string'&&x.content.includes('Character knowledge is claim-specific'));
- assert.ok(gate);
- assert.match(gate.content,/question presuppose an inaccessible fact/);
+ const gates=p.messages.filter(x=>typeof x.content==='string'&&x.content.includes(AUDIENCE_NARRATIVE_RULES));
+ assert.equal(gates.length,1);
+ assert.equal(p.trace.filter(t=>t.source==='memory:divergence-instruction').length,1);
+ assert.match(gates[0].content,/Questions must not presuppose inaccessible facts; correct guesses remain unconfirmed/);
 });
 test('legacy valid hash but presence-only recipient is narrowed on delivery, not invalidated or persisted',()=>{
  const source=rows[0]._memoryRef;
@@ -73,4 +74,27 @@ test('World Pulse same-source restriction reaches real Genesis projection, and a
  assert.match(p.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
  assert.match(p.blocks.find(x=>x.source==='memory:world-pulse').content,/Ownership omitted/);
  assert.equal(memory.facts[0].hidden,false);
+});
+
+test('epistemic guidance preserves per-detail restrictions, exact-beat causality and legitimate sources in the delivered RP prompt',()=>{
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,facts:[fact('private',{hidden:true,knows:['Evan','Rowan']}),fact('copy')]};
+ const input={rows,preset:defaultPreset(),memory,settings:{context:64000,output:1000},draft:'Ivy asks about the vehicle; Rowan may explain later.'};
+ const p=compile(input),wire=p.messages.map(m=>m.content).join('\n');
+ assert.equal(p.blocked,false);
+ assert.equal(wire.split(AUDIENCE_NARRATIVE_RULES).length-1,1);
+ assert.match(wire,/Narrator context and unmarked history do not establish NPC knowledge/);
+ assert.match(wire,/Audience restrictions override duplicates, recaps and links until actual disclosure or acquisition/);
+ assert.match(wire,/Knowing an event does not grant its details/);
+ assert.match(wire,/At the exact beat an NPC speaks, acts, thinks or suspects/);
+ assert.match(wire,/perception, prior disclosure, established abilities or deduction from personally accessible evidence/);
+ assert.match(wire,/Never use later reveals in the same turn or invent offscreen knowledge acquisition/);
+ assert.match(wire,/Questions must not presuppose inaccessible facts; correct guesses remain unconfirmed/);
+ assert.match(wire,/ask openly, or let an informed character disclose it naturally/);
+ assert.match(wire,/HIDDEN · KNOWS: Evan, Rowan/);
+ assert.match(wire,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
+ assert.doesNotMatch(wire,/KNOWS: Ivy/);
+ for(const disabled of [{...input,memory:{...memory,mode:'off'}},{...input,memory:{...memory,memoryPaused:true}},{...input,utilityMode:true}]){
+  const q=compile(disabled);
+  assert.ok(q.messages.every(m=>!m.content.includes(AUDIENCE_NARRATIVE_RULES)));
+ }
 });
