@@ -167,7 +167,7 @@ body[data-reading="book"] .post-meta,body[data-reading="book"] .post-actions{dis
 
 /* CELESTIAL WHISPER — adapted from archived Starlight Echo Tarot, Moonlit Echoes / Rivelle. */
 .body .celestial-whisper,
-.body .celestial-whisper {
+.demo-text .celestial-whisper {
     position: relative !important;
     display: block !important;
     box-sizing: border-box !important;
@@ -189,7 +189,7 @@ body[data-reading="book"] .post-meta,body[data-reading="book"] .post-actions{dis
 
 /* Серебряная нить */
 .body .celestial-whisper::before,
-.body .celestial-whisper::before {
+.demo-text .celestial-whisper::before {
     content: "" !important;
     display: block !important;
     position: absolute !important;
@@ -206,7 +206,7 @@ body[data-reading="book"] .post-meta,body[data-reading="book"] .post-actions{dis
 
 /* Маленькая серебряная звезда */
 .body .celestial-whisper::after,
-.body .celestial-whisper::after {
+.demo-text .celestial-whisper::after {
     content: "✦" !important;
     display: block !important;
     position: absolute !important;
@@ -221,11 +221,12 @@ body[data-reading="book"] .post-meta,body[data-reading="book"] .post-actions{dis
 }
 
 .body .celestial-whisper > p,
-.body .celestial-whisper > p {
+.demo-text .celestial-whisper > p {
     margin: 0 !important;
     padding: 0 !important;
 }
-.body .celestial-whisper > p + p {
+.body .celestial-whisper > p + p,
+.demo-text .celestial-whisper > p + p {
     margin-top: 0.45em !important;
 }
 /* Native transitions: original faded rule, serif italic scene description. */
@@ -2133,6 +2134,5 @@ body[data-theme=light] .memory-ending-star,body[data-theme=light] .manuscript-me
 .guardian-petal{position:absolute;left:var(--petal-left);top:-15%;display:block;width:var(--petal-size);height:calc(var(--petal-size)*1.65);border-radius:85% 15% 75% 30%;background:linear-gradient(140deg,#fffef0dd,#e4e7db9c 55%,#b1b7b44d);box-shadow:0 0 4px #f8f7e451;opacity:0;animation:guardian-petal-fall var(--petal-duration) var(--petal-delay) linear infinite;animation-play-state:paused}
 .guardian-dream-header[data-header-current=true] .guardian-petal{animation-play-state:running}
 @keyframes guardian-petal-fall{0%{transform:translate(0,0) rotate(-25deg);opacity:0}15%{opacity:.64}55%{transform:translate(var(--petal-drift),65px) rotate(105deg);opacity:.58}90%{opacity:.42}100%{transform:translate(calc(var(--petal-drift)*-.5),150px) rotate(230deg);opacity:0}}
-.guardian-dream-greeting{font:italic 1.1em/1.6 Georgia,serif;color:var(--ink);text-align:center;border:0;margin:20px 0}
 body[data-motion=off] .guardian-petal,body[data-weather-effects=off] .guardian-petal,body[data-weather-mode=still] .guardian-petal,body[data-reading=book] .guardian-petal{display:none}
 @media(prefers-reduced-motion:reduce){.guardian-petal{display:none}}

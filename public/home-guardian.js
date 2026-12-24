@@ -47,6 +47,6 @@ export function paintGuardian(root,guardian=getGuardian()){
  header.prepend(layer);
  for(const n of [...host.children])if(n.matches('p,blockquote'))n.remove();
  const opening=el('p','opening');opening.append(el('span','drop-cap','Б'),document.createTextNode('елые цветы тихо склонялись под луной. Кукла стояла у каменной ограды, сложив руки на переднике. Услышав шаги, она повернулась к тебе и чуть наклонила голову.'));
- const greeting=el('blockquote','guardian-dream-greeting','«С возвращением в сон, добрый охотник…»');
- host.append(opening,greeting,el('p','','«Покойся здесь, сколько пожелаешь. Твои истории будут ждать тебя.»'));
+ const greeting=el('div','guardian-dream-greeting celestial-whisper','«С возвращением в сон, добрый охотник…»');
+ host.append(opening,greeting,el('div','celestial-whisper','«Покойся здесь, сколько пожелаешь. Твои истории будут ждать тебя.»'));
 }

@@ -161,6 +161,13 @@ test('first home guardian choice, moonlit Doll, persistent preference and return
  await page.locator('.guardian-choice[data-guardian=doll]').click();
  await expect(page.locator('.demo-author')).toHaveText('Кукла');
  await expect(page.locator('.guardian-dream-greeting')).toContainText('С возвращением в сон, добрый охотник');
+ const replies=page.locator('.demo-text > .celestial-whisper');await expect(replies).toHaveCount(2);
+ await expect(replies.nth(1)).toContainText('Покойся здесь');
+ for(const reply of await replies.all()){
+  expect(await reply.evaluate(e=>getComputedStyle(e,'::after').content)).toContain('✦');
+  await expect(reply).toHaveCSS('background-image',/linear-gradient/);
+ }
+
  await expect(page.locator('.guardian-dream-header')).toContainText('САД БЕЛЫХ ЦВЕТОВ');
  await expect(page.locator('.guardian-petal')).toHaveCount(12);
  await expect(page.locator('.demo-winter-header')).not.toHaveClass(/header-weather-snow/);
