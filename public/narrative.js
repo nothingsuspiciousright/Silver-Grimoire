@@ -356,11 +356,11 @@ new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width!=
 document.fonts?.ready.then(fitStoryTitle);
 function sync(){
  scheduleDraftSize();scheduleDraftEdges();
- const title=active?.title||'STARLIGHT',isStory=String(!!active);
+ const title=active?.title||'SILVER',isStory=String(!!active);
  if(brandName.textContent!==title||brandTitle.dataset.story!==isStory){
   brandName.textContent=title;brandTitle.dataset.story=isStory;brandSubtitle.hidden=!!active;fitStoryTitle();
  }
- brandTitle.disabled=!active||busy;brandTitle.title=active?'Переименовать чат · '+title:'Starlight Constellations';
+ brandTitle.disabled=!active||busy;brandTitle.title=active?'Переименовать чат · '+title:'Silver Grimoire';
  document.body.dataset.assistant=active?.assistant?'on':'off';const enabled=!!active,connection=active?selectedConnection(active.id):null;tools.hidden=!enabled;if(!enabled||busy||!quickRepliesEnabled())quickReplyMenu.close();draft.disabled=!enabled||busy;send.disabled=!enabled||busy;draft.placeholder=enabled?(connection?'Продолжение истории…':'Добавить сообщение вручную…'):'Открой историю…';
  draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;stop.disabled=!!generation?.stopping;stop.classList.toggle('orbit-stopping',!!generation?.stopping);send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;
  $('composer-status').textContent=enabled?(connection?connection.model:'Ручное редактирование')+(active.chronicleNotice==='draft-ready'?' · ✧ том готов':''):'Только чтение';

@@ -2136,3 +2136,6 @@ body[data-theme=light] .memory-ending-star,body[data-theme=light] .manuscript-me
 @keyframes guardian-petal-fall{0%{transform:translate(0,0) rotate(-25deg);opacity:0}15%{opacity:.64}55%{transform:translate(var(--petal-drift),65px) rotate(105deg);opacity:.58}90%{opacity:.42}100%{transform:translate(calc(var(--petal-drift)*-.5),150px) rotate(230deg);opacity:0}}
 body[data-motion=off] .guardian-petal,body[data-weather-effects=off] .guardian-petal,body[data-weather-mode=still] .guardian-petal,body[data-reading=book] .guardian-petal{display:none}
 @media(prefers-reduced-motion:reduce){.guardian-petal{display:none}}
+
+/* Keep both words of the home masthead visible, even on a narrow phone. */
+@media(max-width:350px){.masthead #brand-title[data-story=false] #brand-subtitle:not([hidden]){display:block}}

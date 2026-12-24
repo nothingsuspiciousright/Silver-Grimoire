@@ -204,3 +204,13 @@ test('live letter uses the chosen guardian without mixing earlier V corresponden
  const records=await page.evaluate(async()=>{const {letterRecord}=await import('/v-letter-storage.js');return [letterRecord(1),letterRecord(1,'doll')]});
  expect(records[0].draft).toBe('Old V draft');expect(records[0].turns[1].text).toBe('Old V answer');expect(records[1].turns[1].text).toBe('Welcome, dear hunter.');
 });
+
+test('Silver Grimoire masthead is restored after closing a story, even at 320px',async({page})=>{
+ await page.setViewportSize({width:320,height:680});await page.goto('/');
+ const name=page.locator('#brand-name'),subtitle=page.locator('#brand-subtitle');
+ await expect(name).toHaveText('SILVER');await expect(subtitle).toHaveText('GRIMOIRE');await expect(subtitle).toBeVisible();
+ await page.locator('#file').setInputFiles({name:'masthead-test.jsonl',mimeType:'text/plain',buffer:Buffer.from(JSON.stringify({mes:'Opening'}))});
+ await expect(page.locator('#cancel')).toBeVisible();
+ await page.locator('#cancel').click();await expect(name).toHaveText('SILVER');await expect(subtitle).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
