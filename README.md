@@ -2,6 +2,8 @@
 
 *Part of the Starlight Constellations ecosystem.*
 
+[Official project and brand policy](TRADEMARKS.md) · Independent forks are welcome under AGPLv3; please identify them accurately.
+
 *Every story is a star. Every world, a constellation.*
 
 **A local-first AI roleplay and literary storytelling workspace, designed for stories that last.** Built for Android + Termux from the beginning, with a full desktop interface. Starlight brings the chat reader, character library, SillyTavern-compatible prompt tools, and source-aware long-term memory into one application.
