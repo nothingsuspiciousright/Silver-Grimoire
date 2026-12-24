@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {foregroundArchiveRank,continuityRank} from '../lib/stable-memory.js';
 import {runEpochComparison} from '../scripts/epoch-comparison-lab.mjs';
 function checkSafety(r){
  const s=r.safety;
@@ -24,6 +25,22 @@ test('Epoch comparison: matched before/after compiler, protected knowledge, sour
  // Do not disguise the remaining paraphrase miss as an invariant or fail if
  // retrieval improves. Record target delivery rather than guaranteeing prose.
  const noisy=await runEpochComparison({budgets:[24000],tail:'noisy'});checkSafety(noisy);
- assert(noisy.summary[24000].afterDelivered>=6);
+ assert(noisy.summary[24000].beforeDelivered>=10);
+ assert(noisy.summary[24000].afterDelivered>=10);
  t.diagnostic('EPOCH_COMPARISON '+JSON.stringify({distinct:clean.summary[24000],noisy:noisy.summary[24000]}));
+});
+
+test('Independent archive foreground: distinct anchors dominate unrelated scene; unmatched cue preserves ordinary carryover',()=>{
+ const volumes=[
+  {id:'old',title:'Earlier voyage',text:'A marigold bookmark was tucked into the sandstone atlas.'},
+  {id:'recent',title:'Busy workshop',text:'A crowded workshop counted the wooden stools, polished tools and repaired cabinet hinges.'},
+  {id:'unrelated',title:'Elsewhere',text:'The mountains were capped in frost.'}
+ ];
+ const primary='Where was the marigold bookmark hidden?',query=primary+' The crowded workshop counted wooden stools, polished tools and repaired cabinet hinges.';
+ assert.equal(continuityRank(query,volumes)[0].volume,'recent');
+ const hits=foregroundArchiveRank(query,volumes,[],null,[],primary);
+ assert.equal(hits[0].volume,'old');assert.equal(hits[0].foreground,true);
+ assert(hits[0].score<=80);assert.equal(new Set(hits.map(h=>h.volume)).size,hits.length);
+ assert.deepEqual(foregroundArchiveRank(query,volumes,[],null,[],'Who owns the sapphire crown?'),continuityRank(query,volumes));
+ assert.deepEqual(foregroundArchiveRank(query,volumes,[],null,[],'bookmark'),continuityRank(query,volumes),'single uncorroborated token must not activate foreground priority');
 });

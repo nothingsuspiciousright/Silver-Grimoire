@@ -34,3 +34,18 @@ node --test test/epoch-comparison-lab.test.js
 The independent integration test asserts source retention, protected audiences, lifecycle, budget, exact quote delivery on its relevant query, and all six ledger targets. It records misses without requiring the current miss pattern to persist if retrieval improves.
 
 For already-approved epochs in another story, `compareEpochProjection({rows,memory,settings,preset,persona,character,draft,counter})` from `scripts/epoch-projection-compare.mjs` makes a **counterfactual** baseline by removing only `distillation` from cloned epoch records. The ordinary compiler then projects the retained child volumes under the same settings. The helper returns the component-level estimates and both compiled prompts. It does not reconstruct an actual earlier generation, alter the input, access files or contact a provider. The integration test verifies that this counterfactual matches the real pre-approval snapshot on the fixture. For private analysis, callers should keep compiled prompt data local and report only aggregates.
+
+## Foreground archive ranking follow-up
+
+The compiler now obtains an independent bounded rank from the current foreground cue rather than letting repeated recent prose dominate its historical candidate ranking. An independent content match is required for priority (two distinct lexical/linguistic anchors or an exact typed number); unsupported foreground cues keep the previous scene/continuity ranking. The existing Navigator gates, exact offsets, protected passages, pressure-hand caps and recall token/count limits are unchanged. No additional provider request is used; the foreground Navigator pass is local and bounded.
+
+Matched repeat of the original synthetic lab:
+
+| Current scene | Memory budget | Before target delivery | After target delivery | Estimated input saved |
+|---|---:|---:|---:|---:|
+| Distinct | 24,000 | 11/11 | 10/11 | 7,275–8,488 |
+| Distinct | 12,000 | 11/11 | 10/11 | 3,722–4,935 |
+| Repetitive | 24,000 | 10/11 | 10/11 | 7,275–8,384 |
+| Repetitive | 12,000 | 10/11 | 10/11 | 3,722–4,831 |
+
+The noisy condition improves from 6/11 to 10/11 in both representations. The remaining indirect chess-piece question still misses in both noisy arms and in the compressed distinct arm; exact rare object, scent and route cues are delivered. No audience, stale-state, fabricated negative target or budget violation was observed. This does not prove arbitrary paraphrase or model-answer accuracy, and does not remove the underlying difference between an uncompressed source and its lossy synthesis.
