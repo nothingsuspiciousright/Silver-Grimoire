@@ -216,7 +216,14 @@ test('recovery accepts an exact same-primary restricted profile observation with
  const invalid=structuredClone(s);
  await grant(invalid,rs,invalid.candidates[0],{...verdict,stateProof:{message:1,quote:'Invented original.'}});
  assert.equal(invalid.facts.length,0);
- await grant(s,rs,pending,verdict);
+ // The production object reader requires the complete selected reference,
+ // including byte length, not just the source's immutable id and hash.
+ const strictRefs=refs.map((r,i)=>({...r,bytes:Buffer.byteLength(rs[i].mes)+1}));
+ const strictRead=async r=>{const expected=strictRefs.find(x=>x.id===r?.id);if(!expected||r.hash!==expected.hash||r.bytes!==expected.bytes)throw Error('Object checksum mismatch');return rs.find(x=>x._memoryRef.id===r.id)};
+ const {quarantineSources}=await import('../lib/evidence-core.js');
+ assert.equal((await quarantineSources(pending,strictRefs,strictRead,{pending:true})).missing.length,1);
+ await evidenceAction(s,{type:'evidence-audit',items:[{id:pending.id,fingerprint:auditFingerprint(pending),decision:'approve',reason:'Exact private source',...verdict}]},strictRefs,strictRead);
+ assert.equal(s.evidenceReport.results[0].status,'approve',JSON.stringify(s.evidenceReport));
  assert.equal(s.facts.length,1,JSON.stringify(s.evidenceQuarantine));const f=s.facts[0];
  assert.equal(f.hidden,true);assert.deepEqual(f.knows,['Player']);assert.equal(f.quote,primary);assert.equal(f.historyOnly,true);assert.equal(f.profileOwner,'Nora Vale');assert.equal(f.text,'Nora Vale: '+verdict.replacement);
  assert.equal(inspectNpcProfiles(s,rs).records[0].facets[0].status,'uncertain');

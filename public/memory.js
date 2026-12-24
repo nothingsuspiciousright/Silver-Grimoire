@@ -693,7 +693,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
        story=await adoptMemoryRevision(expected,v.revision);batches++;cacheInfo=v.auditBudget?.preparationCache??cacheInfo;
        const fresh=await load();remaining=fresh?.memory?.candidates?.filter(c=>c.recoveryPending===true).length??previous;
        if(!remaining){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;break}
-       if(v.auditStatus!=='partial'||v.auditProgress!==true||remaining>=previous||v.auditInvalidVerdicts?.length||v.auditError){problem=v.auditError||'нет полного корректного прогресса';break}
+       if(v.auditStatus!=='partial'||v.auditProgress!==true||remaining>=previous||v.auditInvalidVerdicts?.length||v.auditError){problem=v.auditError||v.report?.results?.find(r=>r.status==='error')?.reason||'нет полного корректного прогресса';break}
       }
       status.textContent='✧ Astral Recovery · обработано '+(total-remaining)+' из '+total+' · запросов '+batches+' · осталось '+remaining+(cacheInfo?' · источники: '+({'packet-hit':'готовый пакет','archive-hit':'из кеша архива','miss':'собраны'}[cacheInfo]??cacheInfo):'')+(problem?' · остановлено: '+problem:'')+(controller.signal.aborted?' · остановлено пользователем':'');
      }finally{setStream(null)}
@@ -791,7 +791,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const auditLog=details(auditorPanel,'Audit history · '+auditCount,'audit-history'),renderAudit=(x,page)=>note(page,x.status+' · '+x.reason);
    if(data.pagedCollections)mountRemoteMemoryPages(auditLog,{story:data.story,revision:data.revision,collection:'evidenceAuditLog',count:auditCount},async offset=>{const r=await fetch('/api/stories/'+data.story+'/memory-page?revision='+data.revision+'&collection=evidenceAuditLog&offset='+offset+'&limit=40',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()},renderAudit,{current:()=>same()&&auditLog.isConnected&&currentStory()?.revision===data.revision});else mountMemoryPages(auditLog,s.evidenceAuditLog??[],renderAudit);
    const list=details(evidence,'Кандидаты · '+s.candidates.length,'candidates'),selected=[];note(list,'Сначала свежие события · от последних сообщений к первым.');
-   const psychePending=pendingAudit.filter(c=>c.kind==='anima'&&c.slot?.startsWith('condition:psyche:'));
+   const psychePending=s.candidates.filter(c=>c.origin==='model'&&c.kind==='anima'&&c.slot?.startsWith('condition:psyche:'));
    if(shared&&psychePending.length&&s.mode==='chronicle'&&!s.memoryPaused&&s.evidenceConfig?.anima!==false){
     const repair=button(list,'✦ Автоматически найти доказательства Anima · '+psychePending.length,run(async()=>{
      const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Выбери профиль API для Хроники.');

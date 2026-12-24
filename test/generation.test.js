@@ -1047,6 +1047,15 @@ test('ordinary and explicit Manual-mode Anima audits repair old Psyche annotatio
   assert.ok(packet.candidates.every(c=>c.psycheCitation&&c.citationRepair?.[0]===c.message));
   assert.match(input.messages[0].content,/restricted psychological Anima with citationRepair/);
   assert.ok(packet.evidence.some(e=>e.message===1&&e.original?.complete&&e.original.text.includes('Ада подозревала,')));
+  if(manual){
+   const {auditFingerprint}=await import('../lib/astral-auditor.js');
+   const candidates=record.memory.candidates;
+   story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Recap annotation not independently verified'}))}});
+   for(const c of candidates)story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-quarantine-restore',id:c.id}});
+   const restored=await n.memory(story.id,story.revision);
+   assert.ok(restored.memory.candidates.every(c=>c.auditRestored));
+   assert.equal(await buildAuditInput(n,{story:story.id,context:100000,maxOutput:8192},{method:'fixture',measure:async m=>JSON.stringify(m).length},restored),null);
+  }
   let calls=0;
   const extract=createEvidenceService(n,null,async(url,o)=>{
    calls++;
