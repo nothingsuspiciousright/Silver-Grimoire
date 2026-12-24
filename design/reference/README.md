@@ -2,7 +2,7 @@
 
 ## Archived source
 
-[starlight-echo-tarot.css](starlight-echo-tarot.css) is the complete original user-supplied stylesheet, received 2026-12-06 as `Вставленный текст(20261206-190246).txt`. It is retained byte-for-byte (230,351 bytes; 5,085 lines; UTF-8, LF).
+[starlight-echo-tarot.css](starlight-echo-tarot.css) is the complete customized user-supplied Starlight Echo Tarot stylesheet (not an unmodified upstream Moonlit Echoes release), received 2026-12-06 as `Вставленный текст(20261206-190246).txt`. It is retained byte-for-byte (230,351 bytes; 5,085 lines; UTF-8, LF).
 
 - Original Git blob: `e58ac4196840864cb2c1c34d8ae5c1db660f4cb7`
 - SHA-256: `01f99f4871c3458d3ac2eb5cc9dc94ab57ea456fcf3273642d1d74cdf6dc1573`
@@ -11,7 +11,11 @@ Identification in the archived stylesheet’s own file header (not the applicati
 
 ## Original Grimoire scene header
 
-The Silver Grimoire scene header (`mobile_header`) is an original project visual design. Its structured narrative content (location, time, date, weather, atmosphere and related metadata) is inspired by the Sola preset. Its visual layout, typography and header treatment are not attributed to Rivelle. Credits to Moonlit Echoes / Starlight Echo Tarot apply to the archived stylesheet and the specific adapted visual components identified in the native source, not to the original Grimoire scene header.
+The Silver Grimoire scene header (`mobile_header`) is an original project visual design. Its structured narrative content (location, time, date, weather, atmosphere and related metadata) is inspired by the Sola preset. Its visual layout, typography and header treatment are not attributed to Rivelle. Sola’s Flame and Kindling presets supply the three-field mobile_header convention and use a different display implementation (regex-to-HTML, warm horizontal ribbon). Silver Grimoire uses seven fields, an opening-state rule for every reply, and its own native silver renderer and weather lifecycle. Thank you to Rivelle for Moonlit Echoes and its visual inspiration, and to the creator of Sola for the header-format inspiration.
+
+## Visual provenance comparison · 24 December 2026
+
+Compared public Moonlit Echoes at [`5336f368`](https://github.com/RivelleDays/SillyTavern-MoonlitEchoesTheme/tree/5336f368a41871275317c60a5bc9a806d59f4000) and its available history (160 commits, 80 distinct historical CSS blobs) with the customized archive and Silver Grimoire runtime styles. A normalized declaration-block comparison (at least four shared declarations, including a nontrivial value, similarity at least 0.55; whitespace and `!important` variants checked) found no qualifying upstream-to-runtime block and no matching normalized SVG path among the examined runtime CSS. The archive itself contains six qualifying exact historical upstream rule blocks. The runtime retains three exact substantial declaration blocks for Celestial Whisper and 13 distinct SVG path geometries from the customized archive (tarot frame, toggles, filigree); those particular matches were not found in the examined public upstream history. This comparison identifies textual and geometric evidence, not absolute proof of independent authorship or a full rights audit. Preserve the archived source and applicable notices.
 
 ## Design direction
 
@@ -37,7 +41,7 @@ Use this stylesheet as a visual reference, **not a runtime dependency**. Do not 
 - Native rendering of mobile_header, RU narrative, EN recap, statblocks and scene transitions without requiring raw CSS overrides.
 - Ornament uses static/shared assets or lightweight CSS; visible-only effects, reduced-motion support, no animations or expensive filters on offscreen cards.
 - Reader virtualization, layout stability and text selection outrank decorative effects.
-- Preserve the reference's visual identity while redesigning implementation for Starlight Constellations.
+- Preserve Silver Grimoire's original visual identity while acknowledging its visual inspirations.
 
 Before each UI milestone: compare the component to this reference, verify on narrow Android widths and desktop, and record performance implications. Do not treat the stylesheet as the specification of the app's data or behavior.
 
