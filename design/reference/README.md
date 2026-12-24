@@ -11,7 +11,7 @@ Identification in the archived stylesheet’s own file header (not the applicati
 
 ## Original Grimoire scene header
 
-The Silver Grimoire scene header (`mobile_header`) is an original project visual design. Its structured narrative content (location, time, date, weather, atmosphere and related metadata) is inspired by the Sola preset. Its visual layout, typography and header treatment are not attributed to Rivelle. Sola’s Flame and Kindling presets supply the three-field mobile_header convention and use a different display implementation (regex-to-HTML, warm horizontal ribbon). Silver Grimoire uses seven fields, an opening-state rule for every reply, and its own native silver renderer and weather lifecycle. Thank you to Rivelle for Moonlit Echoes and its visual inspiration, and to the creator of Sola for the header-format inspiration.
+The Silver Grimoire scene header (`mobile_header`) is an original project visual design. Its structured narrative content (location, time, date, weather, atmosphere and related metadata) is inspired by the Sola preset. Its visual layout, typography and header treatment are not attributed to Rivelle. Sola’s Flame and Kindling presets supply the three-field mobile_header convention and use a different display implementation (regex-to-HTML, warm horizontal ribbon). Silver Grimoire uses seven fields, an opening-state rule for every reply, and its own native silver renderer and weather lifecycle. Thank you to Rivelle for Moonlit Echoes and its visual inspiration, and to [Pyrxpia](https://github.com/Pyrxpia), creator of [Sola](https://pyrxpia.github.io/sola-hub/), for the header-format inspiration.
 
 ## Visual provenance comparison · 24 December 2026
 

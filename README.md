@@ -131,7 +131,7 @@ Reproduce with `npm test`, `node scripts/release-stress-lab.mjs --dense --strict
 
 Created by [nothingsuspiciousright](https://github.com/nothingsuspiciousright). Inspired by [NexusTavern](https://github.com/EatsMoss/NexusTavern) (paged reading and server architecture) and [SillyTavern-PicturePrompt](https://github.com/RetroVioletRed/SillyTavern-PicturePrompt/tree/main) (visual references). Starlight's original application is independent; integrated SillyTavern components retain upstream authorship and license notices. See also [design reference credits](design/reference/README.md).
 
-Special thanks to [Rivelle](https://github.com/RivelleDays/SillyTavern-MoonlitEchoesTheme) for Moonlit Echoes and its visual inspiration, and to the creator of Sola (Flame / Kindling) for inspiration behind the structured scene-header format.
+Special thanks to [Rivelle](https://github.com/RivelleDays/SillyTavern-MoonlitEchoesTheme) for Moonlit Echoes and its visual inspiration, and to [Pyrxpia](https://github.com/Pyrxpia), creator of [Sola (Flame / Kindling)](https://pyrxpia.github.io/sola-hub/) for inspiration behind the structured scene-header format.
 
 Original project code is licensed under [GNU AGPLv3](LICENSE) (AGPL-3.0-only). See [COPYRIGHT](COPYRIGHT.md) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) for attribution, upstream components and remaining third-party rights review.
 
