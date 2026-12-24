@@ -164,3 +164,23 @@ test('Awakening toggle is shared, persisted and independent from story memory ac
  for(const story of [a,b])assert.equal((await reopened.memory(story.id)).memory.stableConfig.awakening,false);
  assert.equal((await reopened.snapshot(a.id)).revision,a.revision);
 });
+
+test('time travel switch is local, defaults off, survives restart and shared settings changes',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-time-travel-switch-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root));let a=await n.create({title:'Time travel',text:'First scene'});const b=await n.create({title:'Ordinary story',text:'Other scene'});
+ await n.chronicleSettings.save({revision:0,settings});
+ assert.equal((await n.memory(a.id)).memory.temporalTravelEnabled,false);
+ assert.equal((await n.memory(b.id)).memory.temporalTravelEnabled,false);
+ a=await n.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'temporal-travel',enabled:true}});
+ assert.equal((await n.memory(a.id)).memory.temporalTravelEnabled,true);
+ assert.equal((await n.memory(b.id)).memory.temporalTravelEnabled,false);
+ assert.equal((await n.chronicleSettings.get()).revision,1);
+ const reopened=createNarrative(root,createLibrary(root));
+ await reopened.chronicleSettings.save({revision:1,settings:{...settings,budget:20000}});
+ assert.equal((await reopened.memory(a.id)).memory.temporalTravelEnabled,true);
+ assert.equal((await reopened.memory(b.id)).memory.temporalTravelEnabled,false);
+ a=await reopened.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'temporal-travel',enabled:false}});
+ assert.equal((await reopened.memory(a.id)).memory.temporalTravelEnabled,false);
+ assert.equal((await reopened.snapshot(a.id)).messages,1);
+ assert.equal((await reopened.snapshot(b.id)).revision,b.revision);
+});

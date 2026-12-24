@@ -355,6 +355,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    awakening.addEventListener('change',()=>{if(!background){clearTimeout(awakeningTimer);awakeningStatus=null;drawAwakeningStatus();awakeningTimer=setTimeout(()=>{void sharedSettingsQueue.catch(()=>{}).then(refreshAwakeningStatus)},900)}});
 
    note(switches,'Экспериментальный смысловой поиск через локальные модели E5 и BGE. Требует включённого Умного контекста. При недоступности моделей работает обычная память. Без дополнительных API-запросов.');
+   const temporalTravel=field(switches,'✧ Путешествия во времени',s.temporalTravelEnabled===true,'checkbox');
+   note(switches,'Только для этой истории. При откате модель получает правила остановки на прибытии и поиск исходной сцены. В выключенном режиме эти подсказки не отправляются.');
    const psycheControls=details(settings,'✧ Psyche · психологическая память');
    const psycheEnabled=field(psycheControls,'✧ Psyche · психологическая память',(global?.psycheEnabled??s.psycheEnabled)!==false,'checkbox');
    note(psycheControls,'Предлагает модели отмечать важные изменения в рекапах и возвращает значимые переживания, убеждения и открытые вопросы.');
@@ -463,7 +465,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const collectSettings=()=>({psycheEnabled:psycheEnabled.checked,psycheMotifsEnabled:psycheMotifs.checked,psycheResonanceEnabled:psycheResonance.checked,auditorMode:auditor.value,autoExtractEvidence:autoEvidence.checked,genesisEnabled:gEnabled.checked,animaEnabled:aEnabled.checked,worldPulseEnabled:worldPulse.checked,autoGenerate:autoGen.checked,askBeforeGeneration:askGen.checked,autoApplyVolumes:applyGen.checked,includePreset:includePreset.checked,brailleVolumes:brailleVolumes.checked,originalVolumes:originalVolumes.checked,autoGenerateEpochs:autoEpochGen.checked,autoApplyEpochs:applyEpochGen.checked,stableEnabled:stable.checked,livingEnabled:living.checked,awakeningEnabled:awakening.checked,epochEnabled:epochEnabled.checked,epochTarget:Number(epochTarget.value),recallBudget:Number(recallBudget.value),maxRecall:Number(maxRecall.value),recent:Number(recent.value),budget:Number(budget.value),autoPrepare:auto.checked,recapsPerVolume:Number(recaps.value),autoEpoch:autoEpoch.checked,volumesPerEpoch:Number(perEpoch.value),reservePercent:Number(reserve.value),...shared.collect()});
    button(foundation,'Применить профиль 100k / 20k памяти',()=>{if(!confirm('Включить автоматическую подготовку, API-сжатие и применение новых томов без дополнительных подтверждений для всех историй? Запросы расходуют квоту выбранного API. Архивы не изменятся. Лимит RP-модели настраивается отдельно.'))return;budget.value='20000';auto.checked=true;stable.checked=true;living.checked=true;autoGen.checked=true;askGen.checked=false;applyGen.checked=true;applyEpochGen.checked=true;budget.dispatchEvent(new Event('change'));});
    const editFields=[recaps,recent,shared.profile,shared.maxOutput,shared.context,shared.prompt,...Object.values(shared.effortFields),budget,reserve,auto,autoEpoch,perEpoch,recallBudget,maxRecall,epochEnabled,epochTarget,stable,living,awakening,includePreset,originalVolumes,brailleVolumes,autoGen,askGen,applyGen,autoEpochGen,applyEpochGen,gEnabled,aEnabled,worldPulse,autoEvidence,auditor,psycheEnabled,psycheMotifs,psycheResonance];
-   chronicleFields=[enabled,...editFields];
+   chronicleFields=[enabled,temporalTravel,...editFields];
    let revision=settingsScope.revision,saved=global?JSON.stringify(collectSettings()):null,timer=null;
    const initial=JSON.stringify(collectSettings());
    // Serialize writes, keep the current DOM intact and guard against stale panels.
@@ -501,6 +503,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     if(dirty){notice.textContent='Лимит сохранён. Сохрани правки и открой память заново для пересчёта.';return}
     await run(()=>load(false,true),{localRecaps:true})();
    });
+   temporalTravel.onchange=async()=>{
+    const desired=temporalTravel.checked,previous=s.temporalTravelEnabled===true;if(busy||!same()){temporalTravel.checked=previous;return}
+    let committed=false;
+    await run(async()=>{story=await saveMemory(story,{type:'temporal-travel',enabled:desired});committed=true;if(same()){await load();status.textContent=desired?'✧ Путешествия во времени включены для этой истории':'✧ Путешествия во времени выключены для этой истории'}})();
+    if(!committed)temporalTravel.checked=previous;
+   };
    enabled.onchange=async()=>{
     const desired=enabled.checked,previous=s.mode==='chronicle'&&s.memoryPaused!==true;if(busy||!same()){enabled.checked=previous;return}
     let committed=false;

@@ -206,7 +206,7 @@ test('Smooth Streaming preference has a compact toggle without the explanatory p
  await expect(page.locator('.quick-reply-preference')).toHaveCount(0);
 });
 
-test('Celestial Simplicity exposes five daily memory switches and keeps advanced controls reachable',async({page})=>{
+test('Celestial Simplicity exposes six daily memory switches and keeps advanced controls reachable',async({page})=>{
  await page.goto('/');await openLegacyArchive(page);
  await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill('Celestial UI regression');
@@ -218,8 +218,8 @@ test('Celestial Simplicity exposes five daily memory switches and keeps advanced
  const memory=page.locator('#panel-content .memory-view');
  const switches=memory.locator('.celestial-memory-switches');
  await expect(switches).toBeVisible();
- await expect(switches.getByRole('checkbox')).toHaveCount(5);
- for(const name of ['Память включена','Автоматическая хроника','Умный контекст','✧ Astral Awakening','Включать пресет при запросе'])await expect(switches.getByRole('checkbox',{name,exact:true})).toBeVisible();
+ await expect(switches.getByRole('checkbox')).toHaveCount(6);
+ for(const name of ['Память включена','Автоматическая хроника','Умный контекст','✧ Astral Awakening','✧ Путешествия во времени','Включать пресет при запросе'])await expect(switches.getByRole('checkbox',{name,exact:true})).toBeVisible();
  const drawer=memory.locator('details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();
  await expect(drawer).toBeVisible();
  await expect(drawer).not.toHaveAttribute('open','');
@@ -235,7 +235,19 @@ test('Celestial Simplicity exposes five daily memory switches and keeps advanced
  await expect(memory.getByRole('button',{name:'Применить профиль 100k / 20k памяти',exact:true})).toBeVisible();
  await drawer.locator(':scope > summary').click();
  await expect(budget).toBeHidden();
- await expect(switches.getByRole('checkbox')).toHaveCount(5);
+ await expect(switches.getByRole('checkbox')).toHaveCount(6);
+ const travel=switches.getByRole('checkbox',{name:'✧ Путешествия во времени',exact:true});
+ await expect(travel).not.toBeChecked();
+ await travel.check();
+ await expect(memory.getByText('✧ Путешествия во времени включены для этой истории',{exact:true})).toBeVisible();
+ await expect(travel).toBeChecked();
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
+ await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ await expect(travel).toBeChecked();
+ await travel.uncheck();
+ await expect(memory.getByText('✧ Путешествия во времени выключены для этой истории',{exact:true})).toBeVisible();
+ await expect(travel).not.toBeChecked();
 });
 test('Gentle Fortune keeps the same unopened envelope through reload and archives it on opening',async({page})=>{
  await page.addInitScript(()=>{

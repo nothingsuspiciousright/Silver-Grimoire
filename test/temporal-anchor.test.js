@@ -15,7 +15,7 @@ const rows=[
  ref(3,scene('Tue, 15 | Oct','14:15','A traveler looked at a photograph.')),
  ref(4,scene('Sat, 12 | Oct','19:56','The traveler rewound time.\n[TIMESKIP - Tue 15 Oct 14:15 → Sat 12 Oct 19:52]\nThe traveler arrived.'))
 ];
-const memory={...emptyMemory(),mode:'chronicle',budget:24000,recent:1,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},worldPulseEnabled:true};
+const memory={...emptyMemory(),mode:'chronicle',budget:24000,recent:1,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},worldPulseEnabled:true,temporalTravelEnabled:true};
 const estimate=s=>Math.ceil(Buffer.byteLength(s)/3);
 const compileScene=(rs,s=memory,draft='Continue.')=>compile({rows:rs,memory:s,preset:defaultPreset(),settings:{context:64000,output:1000},draft});
 const block=p=>p.messages.find(m=>typeof m.content==='string'&&m.content.includes('[TEMPORAL REFERENCE'));
@@ -77,6 +77,7 @@ test('a played but unregistered rewind is labelled narrator-only, then travels t
  let v=await n.create({title:'Source replay test',text:rows[0].mes});
  const mutate=async body=>{v=await n.mutate(v.id,{revision:v.revision,...body});return v};
  await mutate({op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:24000}});
+ await mutate({op:'memory',action:{type:'temporal-travel',enabled:true}});
  await mutate({op:'memory',action:{type:'stable-config',enabled:true,living:true,recallBudget:4000,maxRecall:3}});
  for(const r of rows.slice(1,-1))await mutate({op:'append',text:r.mes});
  await mutate({op:'append',text:rows.at(-1).mes.split('<en>')[0]+'<!--SC_MEMORY\nINTERIOR [PRIVATE'});
@@ -120,4 +121,19 @@ test('weekday-only rewind arrow uses explicit date change and prior scene, with 
  }
  const earlier=temporalAnchor([originalRow,prior,ref(25,scene('Сб, 12 | Окт','19:52',returned.replace('Сб 19:08','Сб 19:52')))],'Continue.',estimate,1000);
  assert.match(earlier.content,/Earlier baseline only: not the exact arrival time/);
+});
+
+test('time travel is opt-in per story; disabled requests omit both special instructions and archive excerpts',async()=>{
+ const {memoryState}=await import('../lib/memory-core.js');
+ const legacy=memoryState({schema:1,mode:'chronicle',recent:1,budget:24000});
+ assert.equal(legacy.temporalTravelEnabled,false);
+ const disabled={...memory,temporalTravelEnabled:false};
+ const off=compileScene(rows,disabled);
+ const prompt=off.messages.map(m=>typeof m.content==='string'?m.content:'').join('\n');
+ assert.ok(!prompt.includes('[REWIND BOUNDARY]'));assert.ok(!prompt.includes('[TEMPORAL REFERENCE'));assert.ok(!prompt.includes('Stop at arrival if source unknown'));
+ const enabled=await memoryAction(disabled,{type:'temporal-travel',enabled:true},[],async()=>{throw Error('unexpected source read')});
+ assert.equal(enabled.temporalTravelEnabled,true);assert.equal(disabled.temporalTravelEnabled,false);
+ assert.ok(block(compileScene(rows,enabled)));
+ await assert.rejects(memoryAction(disabled,{type:'temporal-travel',enabled:'true'},[],async()=>{}));
+ assert.equal((await memoryAction(enabled,{type:'temporal-travel',enabled:false},[],async()=>{})).temporalTravelEnabled,false);
 });
