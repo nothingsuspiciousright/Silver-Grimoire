@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {letters,letterMessages,recentCorrespondence,LETTER_PRESET} from '../public/v-letters-core.js';
+import {letters,letterForGuardian,letterIdentity,letterMessages,recentCorrespondence,LETTER_PRESET} from '../public/v-letters-core.js';
 import {collected,rememberLetter,letterRecord,patchLetter} from '../public/v-letter-storage.js';
 test('letter prompt uses only selected catalog entry and its alternating correspondence',()=>{
  const m=letterMessages(1,[{role:'user',text:'A question'},{role:'assistant',text:'An answer'}],'Another question');
@@ -17,7 +17,7 @@ test('legacy collected ids survive; new letters gain dates and separate drafts',
 test('Doll has a distinct bounded epistolary preset; old V prompt is unchanged',()=>{
  const v=letterMessages(1,[],'Hello'),d=letterMessages(1,[],'Hello','doll');
  assert.equal(v[0].content,LETTER_PRESET);assert.match(d[0].content,/Doll from Bloodborne/);
- assert.match(d[0].content,/written by V/);assert(d[0].content.includes(letters[0].body));
+ assert(d[2].content.includes(letterForGuardian(1,'doll').body));assert(!d[2].content.includes(letters[0].body));assert(d[2].content.endsWith('Plain Doll'));
  assert.equal(d.at(-1).content,'Hello');assert.throws(()=>letterMessages(1,[],'Hello','wrong'));
 });
 test('guardian correspondence keeps existing V history and shared collection independent',()=>{
@@ -30,4 +30,14 @@ test('guardian correspondence keeps existing V history and shared collection ind
   assert.equal(letterRecord(1,'doll').draft,'Doll draft');assert.equal(letterRecord(1,'doll').turns[1].text,'From Doll');
   assert(letterRecord(1,'doll').favorite);assert.deepEqual(collected(),[1]);
  }finally{if(before===undefined)delete globalThis.localStorage;else Object.defineProperty(globalThis,'localStorage',{configurable:true,value:before})}
+});
+
+test('all 30 Doll letters preserve the shared IDs and themes but have independent text and signature',()=>{
+ const doll=letters.map(l=>letterForGuardian(l.id,'doll'));
+ assert.deepEqual(doll.map(x=>[x.id,x.title]),letters.map(x=>[x.id,x.title]));
+ assert.equal(new Set(doll.map(x=>x.body)).size,30);
+ assert(doll.every((d,i)=>d.body!==letters[i].body));
+ assert.equal(letterIdentity('doll').signature,'Plain Doll');assert.equal(letterIdentity('v').signature,'V.');
+ assert.equal(letterForGuardian(14,'v').body,letters[13].body);
+ assert.match(letterForGuardian(14,'doll').body,/warm tea/);
 });

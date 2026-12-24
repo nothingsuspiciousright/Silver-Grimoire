@@ -4,6 +4,8 @@ const valid=v=>v==='v'||v==='doll';
 let sessionChoice=null;
 function storedChoice(){try{const v=localStorage.getItem(KEY);return valid(v)?v:null}catch{return null}}
 export function getGuardian(){return storedChoice()??sessionChoice??'v'}
+export function guardianLettersTitle(guardian=getGuardian()){return guardian==='doll'?'Letters from Plain Doll':'Letters from V'}
+export function guardianCorrespondenceTitle(guardian=getGuardian()){return guardian==='doll'?'Plain Doll’s Correspondence':'V’s Correspondence'}
 function choose(v){if(!valid(v))return;sessionChoice=v;try{localStorage.setItem(KEY,v)}catch{}}
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 export function mountGuardianChoice(root,onChange){

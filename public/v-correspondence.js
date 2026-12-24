@@ -1,5 +1,5 @@
-import {getGuardian} from './home-guardian.js';
-import {letters,recentCorrespondence,LETTER_MAX_INPUT,LETTER_HISTORY_PAIRS} from './v-letters-core.js';
+import {getGuardian,guardianCorrespondenceTitle} from './home-guardian.js';
+import {letters,letterForGuardian,letterIdentity,recentCorrespondence,LETTER_MAX_INPUT,LETTER_HISTORY_PAIRS} from './v-letters-core.js';
 import {collected,letterRecord,patchLetter} from './v-letter-storage.js';
 import {paper} from './gentle-wonders.js';
 import {selectedConnection} from './connections.js';
@@ -7,10 +7,10 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 const button=(text,fn,cls)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b};
 let pending=null;const outcomes=new Map();
 function stamp(value){if(!value)return '';const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleString()}
-function folded(letter){const e=el('span','v-envelope-mini');e.setAttribute('aria-hidden','true');e.append(el('span','v-mini-fold'),el('span','v-mini-seal','V'));return e}
+function folded(letter,guardian){const e=el('span','v-envelope-mini');e.setAttribute('aria-hidden','true');e.append(el('span','v-mini-fold'),el('span','v-mini-seal',letterIdentity(guardian).seal));return e}
 function reveal(letter,guardian){
  const name=guardian==='doll'?'Кукла':'V.',replyLabel=guardian==='doll'?'Ответ Кукле':'Ответ Ви',key=guardian+':'+letter.id;
- const record=()=>letterRecord(letter.id,guardian),d=record(),root=el('section','v-letter-open'),sheet=paper(letter),meta=el('p','v-letter-meta',stamp(d.received)||'Дата получения не записана');
+ const record=()=>letterRecord(letter.id,guardian),d=record(),root=el('section','v-letter-open'),sheet=paper(letter,guardian),meta=el('p','v-letter-meta',stamp(d.received)||'Дата получения не записана');
  const favorite=button(d.favorite?'✦ Избранное':'✧ В избранное',()=>{const next=!letterRecord(letter.id).favorite;if(patchLetter(letter.id,{favorite:next})){favorite.textContent=next?'✦ Избранное':'✧ В избранное';favorite.setAttribute('aria-pressed',String(next))}else status.textContent='Не удалось сохранить отметку'},'v-letter-favorite');
  favorite.setAttribute('aria-pressed',String(d.favorite));
  const history=el('div','v-correspondence-history'),form=el('div','v-letter-compose'),status=el('p','panel-note'),profile=el('p','v-letter-meta'),area=el('textarea','v-letter-draft');area.maxLength=LETTER_MAX_INPUT;area.placeholder='Несколько строк в ответ…';area.setAttribute('aria-label',replyLabel);area.value=d.draft;status.setAttribute('role','status');
@@ -53,15 +53,15 @@ function reveal(letter,guardian){
 }
 export function mountCorrespondence(parent){
  const root=el('section','v-correspondence'),heading=el('div','v-correspondence-heading'),list=el('div','v-envelope-list'),bar=el('div','library-bar'),ids=collected();let onlyFavorite=false,selected=null;const guardian=getGuardian();
- heading.append(el('span','v-correspondence-ornament','✧'),el('h3','',guardian==='doll'?'Doll’s Correspondence':'V’s Correspondence'),el('p','',(guardian==='doll'?"Hunter’s Dream":'Winter Garden')+' · '+ids.length+' / '+letters.length+' letters'));
+ heading.append(el('span','v-correspondence-ornament','✧'),el('h3','',guardianCorrespondenceTitle(guardian)),el('p','',(guardian==='doll'?"Hunter’s Dream":'Winter Garden')+' · '+ids.length+' / '+letters.length+' letters'));
  const filter=button('✧ Избранное',()=>{onlyFavorite=!onlyFavorite;filter.setAttribute('aria-pressed',String(onlyFavorite));draw()},'v-letter-filter');filter.setAttribute('aria-pressed','false');bar.append(filter);
  root.append(heading,bar,list);parent.append(root);
  function draw(){
   selected=null;list.replaceChildren();bar.hidden=!ids.length;
   const visible=ids.slice().reverse().filter(id=>!onlyFavorite||letterRecord(id).favorite);
-  if(!visible.length){list.append(el('p','v-letter-empty',ids.length?'Здесь будут любимые письма.':'The correspondence box is still empty.\nSometimes he leaves a letter in the winter garden.'));return}
-  for(const id of visible){const letter=letters.find(l=>l.id===id),data=letterRecord(id,guardian),card=el('article','v-letter-card'),open=button('',()=>{if(selected===id){draw();return}selected=id;list.replaceChildren();list.append(button('‹ Все письма',draw,'v-letter-back'),reveal(letter,guardian))},'v-letter-card-open');
-   const label=el('span','v-letter-card-label');label.append(el('strong','',(data.favorite?'✦ ':'')+letter.title),el('small','',stamp(data.received)||'Winter Garden'),el('span','v-letter-preview',letter.body));if(data.turns.length)label.append(el('small','',data.turns.length/2+' ответ(ов)'));open.append(folded(letter),label);card.append(open);list.append(card)
+  if(!visible.length){list.append(el('p','v-letter-empty',ids.length?'Здесь будут любимые письма.':guardian==='doll'?"The correspondence box is still empty.\nSometimes she leaves a letter among the white flowers.":'The correspondence box is still empty.\nSometimes he leaves a letter in the winter garden.'));return}
+  for(const id of visible){const letter=letterForGuardian(id,guardian),data=letterRecord(id,guardian),card=el('article','v-letter-card'),open=button('',()=>{if(selected===id){draw();return}selected=id;list.replaceChildren();list.append(button('‹ Все письма',draw,'v-letter-back'),reveal(letter,guardian))},'v-letter-card-open');
+   const label=el('span','v-letter-card-label');label.append(el('strong','',(data.favorite?'✦ ':'')+letter.title),el('small','',stamp(data.received)||(guardian==='doll'?"Hunter’s Dream":'Winter Garden')),el('span','v-letter-preview',letter.body));if(data.turns.length)label.append(el('small','',data.turns.length/2+' ответ(ов)'));open.append(folded(letter,guardian),label);card.append(open);list.append(card)
   }
  }
  draw();

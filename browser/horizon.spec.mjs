@@ -178,11 +178,11 @@ test('first home guardian choice, moonlit Doll, persistent preference and return
  await close(page);await expect(page.locator('.demo-author')).toHaveText('Ви');await expect(page.locator('.demo-poem')).toBeVisible();
  await page.reload();await expect(page.locator('.demo-author')).toHaveText('Ви');await expect(page.locator('.home-guardian-choice')).toHaveCount(0);
 });
-test('Doll welcome keeps V collectible letter unchanged',async({page})=>{
+test('Doll welcome uses her own collectible letter with the shared collection',async({page})=>{
  await page.addInitScript(()=>{localStorage.setItem('starlight-home-guardian-v1','doll');localStorage.setItem('starlight-v-fortune-v1',JSON.stringify({pending:1,lastAttempt:Date.now()}))});
  await page.goto('/');await expect(page.locator('.guardian-dream-greeting')).toBeVisible();const letter=page.locator('.wonder-letter-scene');
  await expect(letter).toBeVisible();await expect(letter.locator('.wonder-letter-action')).toContainText('Кукла');await letter.getByRole('button',{name:'Открыть письмо',exact:true}).click();
- await expect(letter.locator('.wonder-signature')).toHaveText('V.');await expect(page.locator('.guardian-dream-greeting')).toBeVisible();
+ await expect(letter.locator('.wonder-signature')).toHaveText('Plain Doll');await expect(letter.locator('.wonder-paper')).toContainText('Dear hunter,');await expect(letter.locator('.wonder-paper')).toContainText('white flower');await expect(page.locator('.guardian-dream-greeting')).toBeVisible();
 });
 
 test('live letter uses the chosen guardian without mixing earlier V correspondence',async({page})=>{
@@ -197,8 +197,8 @@ test('live letter uses the chosen guardian without mixing earlier V corresponden
  await page.route('**/api/luminance/letters/reply',async route=>{request=route.request().postDataJSON();await route.fulfill({json:{text:'Welcome, dear hunter.',model:'mock'}})});
  await page.goto('/');
  await page.evaluate(async()=>{const {mountCorrespondence}=await import('/v-correspondence.js');const host=document.createElement('div');host.id='guardian-correspondence-test';document.querySelector('.demo-text').append(host);mountCorrespondence(host)});
- const panel=page.locator('#guardian-correspondence-test');await expect(panel).toContainText('Doll’s Correspondence');
- await panel.locator('.v-letter-card-open').click();await panel.getByRole('button',{name:'Ответить',exact:true}).click();
+ const panel=page.locator('#guardian-correspondence-test');await expect(panel).toContainText('Plain Doll’s Correspondence');
+ await panel.locator('.v-letter-card-open').click();await expect(panel.locator('.wonder-signature')).toHaveText('Plain Doll');await expect(panel.locator('.wonder-paper')).toContainText('white flower');await panel.getByRole('button',{name:'Ответить',exact:true}).click();
  await panel.getByLabel('Ответ Кукле').fill('Hello Doll');await panel.getByRole('button',{name:'Отправить письмо'}).click();
  await expect(panel).toContainText('Welcome, dear hunter.');expect(request.guardian).toBe('doll');expect(request.history).toEqual([]);
  const records=await page.evaluate(async()=>{const {letterRecord}=await import('/v-letter-storage.js');return [letterRecord(1),letterRecord(1,'doll')]});
@@ -213,4 +213,15 @@ test('Silver Grimoire masthead is restored after closing a story, even at 320px'
  await expect(page.locator('#cancel')).toBeVisible();
  await page.locator('#cancel').click();await expect(name).toHaveText('SILVER');await expect(subtitle).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('Luminance changes the correspondence tab to Letters from Plain Doll and restores V',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-gentle-wonders-v1',JSON.stringify({letters:false})));
+ await page.goto('/');await page.locator('.guardian-choice[data-guardian=doll]').click();
+ const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="luminance"]').click()};
+ await open();await page.getByRole('button',{name:'✉ Letters from Plain Doll',exact:true}).click();
+ await expect(page.locator('.v-correspondence-heading h3')).toHaveText('Plain Doll’s Correspondence');
+ await expect(page.locator('.luminance-view .library-status')).toContainText('Plain Doll’s Correspondence');await close(page);
+ await settings(page);await page.getByLabel('Хранитель Гримуара',{exact:true}).selectOption('v');await close(page);
+ await open();await page.getByRole('button',{name:'✉ Letters from V',exact:true}).click();await expect(page.locator('.v-correspondence-heading h3')).toHaveText('V’s Correspondence');
 });

@@ -1,8 +1,9 @@
 // Gentle Wonders: local presentation only. No model, request, or story writes.
+import {guardianLettersTitle} from './home-guardian.js';
 const KEY='starlight-gentle-wonders-v1';
 const defaults={herbarium:true,chapter:true,letters:true,opacity:45,frequency:12};
 export {letters} from './v-letters-core.js';
-import {letters} from './v-letters-core.js';
+import {letters,letterForGuardian,letterIdentity} from './v-letters-core.js';
 import {collected,letterFortune,saveLetterFortune,acknowledgeLetter} from './v-letter-storage.js';
 const scenes=[
  'Ви отложил раскрытую книгу. Из-под её обложки он извлёк конверт и протянул его тебе. «A little something from the garden.»',
@@ -60,18 +61,18 @@ export function gentleFortune(random,owned=[],state={},now=Date.now()){
  if(misses+1>=cap||random()<chance){const letter=selectLetter(random,owned);return {letter,state:{...next,misses:0,pending:letter.id}}}
  return {letter:null,state:{...next,misses:misses+1}};
 }
-export function paper(letter){const p=el('div','wonder-paper');p.append(el('div','wonder-paper-star','✧'),el('p','','My dear,'),el('p','',letter.body),el('p','wonder-signature','V.'));p.lang='en';return p}
+export function paper(letter,guardian='v'){const p=el('div','wonder-paper'),identity=letterIdentity(guardian),selected=letterForGuardian(letter.id,guardian)??letter;p.append(el('div','wonder-paper-star','✧'),el('p','',identity.salutation),el('p','',selected.body),el('p','wonder-signature',identity.signature));p.lang='en';return p}
 export function mountWinterLetter(root,{random=Math.random,now=Date.now(),guardian='v',preserveWelcome=guardian==='doll'}={}){
  const host=root.querySelector('.demo-text');if(!host||!wonderPrefs().letters||host.querySelector('.wonder-letter-scene'))return null;
  const draw=gentleFortune(random,collected(),letterFortune(),now);if(!saveLetterFortune(draw.state))return null;const letter=draw.letter;if(!letter)return null;
  // Preserve the author and weather header, replacing only the welcome prose.
  if(!preserveWelcome)for(const n of [...host.children])if(n.matches('p,blockquote'))n.remove();
  const scene=el('section','wonder-letter-scene');scene.append(el('p','wonder-letter-action',letterDeliveryScene(letter.id,guardian)));
- const env=button('',()=>open(),'wonder-envelope');env.setAttribute('aria-label',guardian==='doll'?'Открыть письмо':'Открыть письмо от Ви');env.append(el('span','wonder-envelope-fold'),el('span','wonder-envelope-flap'),el('span','wonder-envelope-seal','V'),el('span','wonder-envelope-to','For you.'));
- const hint=el('small','wonder-letter-hint','Коснись серебряной печати'),sheet=paper(letter),result=el('small','wonder-letter-hint');sheet.hidden=true;scene.append(env,hint,sheet,result);host.append(scene);
+ const env=button('',()=>open(),'wonder-envelope');env.setAttribute('aria-label',guardian==='doll'?'Открыть письмо':'Открыть письмо от Ви');env.append(el('span','wonder-envelope-fold'),el('span','wonder-envelope-flap'),el('span','wonder-envelope-seal',letterIdentity(guardian).seal),el('span','wonder-envelope-to','For you.'));
+ const hint=el('small','wonder-letter-hint','Коснись серебряной печати'),sheet=paper(letter,guardian),result=el('small','wonder-letter-hint');sheet.hidden=true;scene.append(env,hint,sheet,result);host.append(scene);
  let opened=false;
  function open(){if(opened)return;opened=true;env.disabled=true;scene.classList.add('is-opening');hint.hidden=true;
-  const reveal=()=>{if(!scene.isConnected)return;env.hidden=true;sheet.hidden=false;scene.classList.add('is-open');result.textContent=acknowledgeLetter(letter.id)?'✧ Сохранено в Luminance · Letters from V':'Письмо открыто · локальное сохранение недоступно'};
+  const reveal=()=>{if(!scene.isConnected)return;env.hidden=true;sheet.hidden=false;scene.classList.add('is-open');result.textContent=acknowledgeLetter(letter.id)?'✧ Сохранено в Luminance · '+guardianLettersTitle(guardian):'Письмо открыто · локальное сохранение недоступно'};
   if(reduced())reveal();else setTimeout(reveal,650)
  }
  return scene;
@@ -114,7 +115,7 @@ export function showChapter(title){
 export function mountWondersSettings(root){
  const section=el('section','wonder-settings');section.append(el('h3','panel-section','✧ Gentle Wonders'),el('p','panel-note','Локальные украшения · общие для всех чатов. Не входят в текст, память или запросы.'));
  const p=wonderPrefs(),save=()=>{write(KEY,p);applyWonders();for(const n of document.querySelectorAll('.wonder-herbarium'))paintHerb(n,p.frequency);if(!p.chapter)dismissChapter()};
- for(const [key,label] of [['herbarium','Herbarium · цветы на полях'],['chapter','Once Upon a Star · начало истории'],['letters','Letters from V · редкие письма']]){const l=el('label','setting-toggle',label),input=el('input');input.type='checkbox';input.checked=p[key];input.onchange=()=>{p[key]=input.checked;save()};l.append(input);section.append(l)}
+ for(const [key,label] of [['herbarium','Herbarium · цветы на полях'],['chapter','Once Upon a Star · начало истории'],['letters','Редкие письма хранителя']]){const l=el('label','setting-toggle',label),input=el('input');input.type='checkbox';input.checked=p[key];input.onchange=()=>{p[key]=input.checked;save()};l.append(input);section.append(l)}
  for(const [key,label,max] of [['opacity','Прозрачность гербария',100],['frequency','Частота цветов',40]]){const w=el('div','setting'),l=el('label','',label),o=el('output','',p[key]+'%'),i=el('input');i.type='range';i.min=0;i.max=max;i.value=p[key];i.setAttribute('aria-label',label);i.oninput=()=>{p[key]=Number(i.value);o.textContent=i.value+'%';save()};l.append(o);w.append(l,i);section.append(w)}
- section.append(el('p','panel-note','Полученные письма и переписка: Luminance → Letters from V.'));root.append(section)
+ section.append(el('p','panel-note','Полученные письма и переписка: Luminance → письма хранителя.'));root.append(section)
 }
