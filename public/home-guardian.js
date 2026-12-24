@@ -23,7 +23,7 @@ export function mountGuardianSettings(root,onChange){
  const block=el('section','guardian-settings');block.append(el('h3','panel-section','✧ Хранитель Гримуара'));
  const label=el('label','setting','Кто встречает на главной'),select=el('select');select.setAttribute('aria-label','Хранитель Гримуара');
  for(const [v,t] of [['v','Ви · Зимний сад'],['doll','Кукла · Сон Охотника']]){const option=el('option','',t);option.value=v;select.append(option)}
- select.value=getGuardian();select.onchange=()=>{choose(select.value);onChange()};label.append(select);block.append(label,el('p','panel-note','Общее оформление главной. Письма, истории, персоны и память не меняются.'));root.append(block);
+ select.value=getGuardian();select.onchange=()=>{choose(select.value);onChange()};label.append(select);block.append(label,el('p','panel-note','Хранитель определяет приветствие, оформление и переписку. Коллекция писем, истории, персоны и память сохраняются.'));root.append(block);
 }
 export function paintGuardian(root,guardian=getGuardian()){
  if(guardian!=='doll')return;
