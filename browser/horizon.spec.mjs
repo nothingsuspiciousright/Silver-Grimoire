@@ -181,7 +181,7 @@ test('first home guardian choice, moonlit Doll, persistent preference and return
 test('Doll welcome keeps V collectible letter unchanged',async({page})=>{
  await page.addInitScript(()=>{localStorage.setItem('starlight-home-guardian-v1','doll');localStorage.setItem('starlight-v-fortune-v1',JSON.stringify({pending:1,lastAttempt:Date.now()}))});
  await page.goto('/');await expect(page.locator('.guardian-dream-greeting')).toBeVisible();const letter=page.locator('.wonder-letter-scene');
- await expect(letter).toBeVisible();await letter.getByRole('button',{name:'Открыть письмо от Ви'}).click();
+ await expect(letter).toBeVisible();await expect(letter.locator('.wonder-letter-action')).toContainText('Кукла');await letter.getByRole('button',{name:'Открыть письмо',exact:true}).click();
  await expect(letter.locator('.wonder-signature')).toHaveText('V.');await expect(page.locator('.guardian-dream-greeting')).toBeVisible();
 });
 

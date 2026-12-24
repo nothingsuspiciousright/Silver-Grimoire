@@ -264,7 +264,7 @@ function showHome(){
  const canvas=$('canvas');canvas.style.height='auto';canvas.replaceChildren($('demo').content.cloneNode(true));
  const guardian=getGuardian();paintGuardian(canvas,guardian);mountGuardianChoice(canvas,()=>showHome());refreshHeaderWeather();
  $('story-title').textContent='Silver Grimoire';$('story-subtitle').textContent=guardian==='doll'?'Сад Охотника':'Зимний сад';$('story-state').textContent='ГЛАВНАЯ';
- mountWinterLetter(canvas,{preserveWelcome:guardian==='doll'});
+ mountWinterLetter(canvas,{guardian});
  for(const b of canvas.querySelectorAll('[data-home]'))b.onclick=()=>show(b.dataset.home);
  const recent=canvas.querySelector('.home-recent');if(!recent)return;
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {letters,selectLetter,rollLetter,herbariumSpec,gentleFortune,LETTER_COOLDOWN_MS,LETTER_ATTEMPT_MS} from '../public/gentle-wonders.js';
+import {letters,selectLetter,rollLetter,herbariumSpec,gentleFortune,letterDeliveryScene,LETTER_COOLDOWN_MS,LETTER_ATTEMPT_MS} from '../public/gentle-wonders.js';
 test('thirty original letters, unique ids, no repeats while undiscovered remain',()=>{
  assert.equal(letters.length,30);assert.equal(new Set(letters.map(x=>x.body)).size,30);
  const owned=[];for(let i=0;i<30;i++){const next=selectLetter(()=>0,owned);assert(!owned.includes(next.id));owned.push(next.id)}
@@ -35,4 +35,11 @@ test('unopened envelope survives revisits without rolling or counting, and never
 
 test('legacy stored receipts are preserved and rapid visit counts do not migrate',async()=>{
  const data=new Map([['starlight-v-letters-v1','[1]'],['starlight-v-correspondence-v1',JSON.stringify({1:{received:new Date(start).toISOString(),favorite:true}})],['starlight-v-fortune-v1',JSON.stringify({misses:9,pending:null})]]);const previous=globalThis.localStorage;globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};try{const {letterFortune,letterRecord,acknowledgeLetter}=await import('../public/v-letter-storage.js');const f=letterFortune();assert.equal(f.lastReceived,start);assert.equal(f.misses,0);assert.equal(letterRecord(1).favorite,true);assert.equal(gentleFortune(()=>{throw Error('must not roll')},[1],f,start+1000).letter,null);}finally{if(previous===undefined)delete globalThis.localStorage;else globalThis.localStorage=previous}
+});
+
+test('both guardians have six individual delivery scenes for the unchanged letter collection',()=>{
+ const v=letters.map(x=>letterDeliveryScene(x.id,'v')),doll=letters.map(x=>letterDeliveryScene(x.id,'doll'));
+ assert.equal(new Set(v).size,6);assert.equal(new Set(doll).size,6);
+ assert(v.every(s=>s.includes('Ви')||s.includes('Тень')));
+ assert(doll.every(s=>s.includes('Кукла')&&!s.includes('Ви')));
 });

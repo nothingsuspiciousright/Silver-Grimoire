@@ -12,6 +12,18 @@ const scenes=[
  'На подоконнике лежал конверт. Ви взял его, смахнул с бумаги невидимую пылинку и протянул тебе. «I thought you might enjoy this.»',
  'Ви придержал страницу закладкой, закрыл книгу и протянул тебе конверт. «Some things are better written than spoken.»'
 ];
+const dollScenes=[
+ 'Кукла склонилась над белыми цветами. Между стеблями блеснула серебряная печать; она подняла конверт и бережно протянула его тебе.',
+ 'На каменной скамье под луной лежало письмо. Кукла тихо поправила уголок конверта и отошла на шаг, оставляя тебя наедине с посланием.',
+ 'Кукла подошла, не нарушив тишины сада. В её сложенных ладонях покоился запечатанный конверт; заметив тебя, она чуть наклонила голову.',
+ 'У подножия старого фонаря белый лепесток опустился на конверт. Кукла смахнула его мягким движением и положила письмо рядом с тобой.',
+ 'Кукла задержалась у каменной ограды. Она достала из складок передника маленький серебристый конверт и с тихим поклоном оставила его тебе.',
+ 'В саду уже рассеивался туман. Кукла положила письмо на раскрытую книгу и отошла к белым цветам, чтобы ты мог спокойно его прочесть.'
+];
+export function letterDeliveryScene(id,guardian='v'){
+ const pool=guardian==='doll'?dollScenes:scenes;
+ return pool[(id-1)%pool.length];
+}
 const plants=[
  ['Незабудка · Myosotis · память','#8f9fb8','cluster'],
  ['Папоротник · Dryopteris · укромный лес','#8b9e83','fern'],
@@ -49,13 +61,13 @@ export function gentleFortune(random,owned=[],state={},now=Date.now()){
  return {letter:null,state:{...next,misses:misses+1}};
 }
 export function paper(letter){const p=el('div','wonder-paper');p.append(el('div','wonder-paper-star','✧'),el('p','','My dear,'),el('p','',letter.body),el('p','wonder-signature','V.'));p.lang='en';return p}
-export function mountWinterLetter(root,{random=Math.random,now=Date.now(),preserveWelcome=false}={}){
+export function mountWinterLetter(root,{random=Math.random,now=Date.now(),guardian='v',preserveWelcome=guardian==='doll'}={}){
  const host=root.querySelector('.demo-text');if(!host||!wonderPrefs().letters||host.querySelector('.wonder-letter-scene'))return null;
  const draw=gentleFortune(random,collected(),letterFortune(),now);if(!saveLetterFortune(draw.state))return null;const letter=draw.letter;if(!letter)return null;
  // Preserve the author and weather header, replacing only the welcome prose.
  if(!preserveWelcome)for(const n of [...host.children])if(n.matches('p,blockquote'))n.remove();
- const scene=el('section','wonder-letter-scene');scene.append(el('p','wonder-letter-action',scenes[(letter.id-1)%scenes.length]));
- const env=button('',()=>open(),'wonder-envelope');env.setAttribute('aria-label','Открыть письмо от Ви');env.append(el('span','wonder-envelope-fold'),el('span','wonder-envelope-flap'),el('span','wonder-envelope-seal','V'),el('span','wonder-envelope-to','For you.'));
+ const scene=el('section','wonder-letter-scene');scene.append(el('p','wonder-letter-action',letterDeliveryScene(letter.id,guardian)));
+ const env=button('',()=>open(),'wonder-envelope');env.setAttribute('aria-label',guardian==='doll'?'Открыть письмо':'Открыть письмо от Ви');env.append(el('span','wonder-envelope-fold'),el('span','wonder-envelope-flap'),el('span','wonder-envelope-seal','V'),el('span','wonder-envelope-to','For you.'));
  const hint=el('small','wonder-letter-hint','Коснись серебряной печати'),sheet=paper(letter),result=el('small','wonder-letter-hint');sheet.hidden=true;scene.append(env,hint,sheet,result);host.append(scene);
  let opened=false;
  function open(){if(opened)return;opened=true;env.disabled=true;scene.classList.add('is-opening');hint.hidden=true;
