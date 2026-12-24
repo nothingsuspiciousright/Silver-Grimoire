@@ -115,6 +115,22 @@ export function readingText(source){
  return text.replace(/(<en(?:\s[^>]*)?>)([\s\S]*?)(?=<\/en\s*>|$)/giu,
   (_,tag,body)=>tag+literaryRecap(body));
 }
+// The model can run out of output tokens inside the final recap. Classify
+// only the known trailing recap envelope for display; never repair storage or
+// let an incomplete recap count as an approved Chronicle source.
+export function incompleteRecapTail(text,{rich=false}={}){
+ const s=String(text??'');
+ const envelope=/^\s*<en(?:\s[^>]*)?>\s*<details(?:\s[^>]*)?>\s*<summary(?:\s[^>]*)?>\s*recap\s*<\/summary\s*>([\s\S]*)$/iu.exec(s);
+ const bare=rich&&!envelope?/^\s*<details(?:\s[^>]*)?>\s*<summary(?:\s[^>]*)?>\s*recap\s*<\/summary\s*>([\s\S]*)$/iu.exec(s):null;
+ const m=envelope??bare;
+ if(!m||/<\/en\s*>/iu.test(m[1])||bare&&/<\/details\s*>/iu.test(m[1]))return null;
+ return literaryRecap(m[1].replace(/<\/details\s*>\s*$/iu,'')).trim();
+}
+export function hasIncompleteFinalRecap(source){
+ const s=readingText(source);if(s.length>256000)return false;
+ const tag=[...s.matchAll(/<en(?:\s[^>]*)?>/giu)].at(-1);
+ return !!tag&&incompleteRecapTail(s.slice(tag.index))!==null;
+}
 export function splitMessage(source,depth=0,partial=false,rich=false,userDirections=false){
  const s=readingText(source);
  // Bounded rich preview; preserve full raw text in raw mode.
@@ -195,7 +211,10 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
   else if(tag==='think'||tag==='reasoning')push('reasoning',body);
   else push('paper',body,{label:tag.toUpperCase()});
  }
- prose(s.slice(end));return {parts,large:false};
+ const tail=s.slice(end);
+ const unfinished=depth===0&&!userDirections&&parts.some(p=>p.kind==='stat')?incompleteRecapTail(tail,{rich}):null;
+ if(unfinished!==null){parts.push({kind:'recap',text:clean(unfinished),incomplete:true})}else prose(tail);
+ return {parts,large:false};
 }
 // A deliberately small Markdown subset. AST contains only text and known formats.
 export function inlineTokens(s){

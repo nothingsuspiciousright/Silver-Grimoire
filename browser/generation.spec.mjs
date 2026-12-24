@@ -780,3 +780,18 @@ isolatedTest('saved audit receipt retry button uses local route without API cred
  const saved=await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json();
  expect(saved.memory.candidates).toHaveLength(1);expect(saved.memory.facts).toHaveLength(0);
 });
+
+for(const stripEn of [false,true])test('silver memory star stays before poses when final recap is cut off'+(stripEn?' with imported display regex':''),async({page})=>{
+ const notes='<!--SC_MEMORY\nUNRESOLVED [subject: letter | thread: letter]: Who sent it?\n-->';
+ const delta='<!--SC_WORLD_DELTA [{"op":"CLOCK","time":"12:30"}]-->';
+ const raw='<ru>Ada waited.</ru>\n[CURRENT POSES AND PHYSICAL CONTACT]At the desk.[/CURRENT POSES AND PHYSICAL CONTACT]\n'+notes+'\n'+delta+'\n<en><details closed><summary>recap</summary>She started';
+ if(stripEn)await page.addInitScript(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([{name:'Strip recap envelope',pattern:'<en>',replacement:'',flags:'g',enabled:true}])));
+ await page.goto('/');
+ await page.locator('#file').setInputFiles({name:'partial-memory.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({name:'Narrator',is_user:false,mes:raw}))});
+ const row=page.locator('.message[data-id="0"]'),ending=row.locator('.manuscript-memory-ending');
+ await expect(row.locator('.body + .manuscript-memory-ending + .manuscript-stat')).toHaveCount(1);
+ await expect(ending).toHaveCount(1);await expect(row.locator('.manuscript-recap summary')).toHaveText('RECAP · НЕ ЗАВЕРШЁН');
+ await ending.locator('summary').click();await expect(ending.locator('pre')).toHaveCount(2);
+ expect(await ending.locator('pre').allTextContents()).toEqual([notes,delta]);
+ await row.locator('.manuscript-recap summary').click();await expect(row.locator('.manuscript-recap .fold-content')).toHaveText('She started');
+});

@@ -1,7 +1,7 @@
 import {safeReferences} from './provider-options.js';
 import {appendImportedMarkup,hasImportedMarkup} from './imported-markup.js';
 import {nativeSettings} from './regex-core.js';
-import {isSolaDocumentMarkup,splitMessage,markdownBlocks,inlineTokens,displaySpaces,speechParts,recapInlineTokens,headerEffects,headerDisplayField,headerGlitch,legacyInlineTokens,hiddenMemoryBlocks} from './manuscript-core.js';
+import {isSolaDocumentMarkup,splitMessage,markdownBlocks,inlineTokens,displaySpaces,speechParts,recapInlineTokens,headerEffects,headerDisplayField,headerGlitch,legacyInlineTokens,hiddenMemoryBlocks,hasIncompleteFinalRecap} from './manuscript-core.js';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 function markdownInline(host,text,drop,recap=false,depth=0){
  for(const token of (recap?recapInlineTokens(text):inlineTokens(text))){
@@ -96,7 +96,11 @@ export function renderManuscript(article,row,mode,folds,config){
  let memoryAdded=false;const appendMemory=()=>{if(!memoryAdded&&memoryBlocks.length){article.append(memoryEnding(memoryBlocks,row,folds));memoryAdded=true}};
  const {parts,large}=splitMessage(row.text,0,row.temporary===true&&!row.failure,rich,row.role==='user'),drop={pending:row.id===0&&row.role!=='system'&&document.body.dataset.drop!=='off'};
  const lastNarrative=parts.findLastIndex(p=>['prose','transition','paper'].includes(p.kind));
- const memoryAnchor=parts.findIndex((p,i)=>i>lastNarrative&&(p.kind==='stat'||p.kind==='recap'));
+ const regularAnchor=parts.findIndex((p,i)=>i>lastNarrative&&(p.kind==='stat'||p.kind==='recap'));
+ // Imported display regexes may strip the recap's opening tag. The raw
+ // final envelope still proves that trailing text is not later narrative.
+ const incompleteAnchor=regularAnchor<0&&memoryBlocks.length&&hasIncompleteFinalRecap(row.sourceText??row.text)?parts.findLastIndex(p=>p.kind==='stat'):-1;
+ const memoryAnchor=regularAnchor>=0?regularAnchor:incompleteAnchor;
  // Keep .body restricted to narrative for legacy tests/selection. Put metadata beside it,
  // preserving ordering for transitions and in-story paper elements.
  let prose=body,added=false;function attach(){if(!prose.isConnected&&!article.contains(prose)){article.append(prose);added=true}}
@@ -119,7 +123,7 @@ export function renderManuscript(article,row,mode,folds,config){
    const effects=headerEffects(p.fields);const h=el('div','scene-header manuscript-header'+(effects[0]?' header-weather-'+effects[0]:'')+(effects[1]?' header-atmosphere-'+effects[1]:''));if(headerGlitch(p.fields))h.classList.add('header-glitch');h.append(el('span','','✦'));
    for(const [k,v] of p.fields){const line=el(k==='location'?'strong':'small','header-field');line.textContent=headerDisplayField(k,v);h.append(line)}article.append(h);
   }else if(p.kind==='stat'){const box=el('section','mini-stat manuscript-stat');box.append(el('div','stat-label','✧ '+p.label));renderPart(box,p.text,i);article.append(box)}
-  else if(p.kind==='recap'||p.kind==='reasoning')article.append(details(p.kind,p.text,p.kind==='recap'?'RECAP':"ORACLE'S REVERIE",row.id+':'+row.chosen,i,folds,native.recapAccents,rich));
+  else if(p.kind==='recap'||p.kind==='reasoning')article.append(details(p.kind,p.text,p.kind==='recap'?(p.incomplete?'RECAP · НЕ ЗАВЕРШЁН':'RECAP'):"ORACLE'S REVERIE",row.id+':'+row.chosen,i,folds,native.recapAccents,rich));
   if(added)prose=el('div','body manuscript-continuation');
  }
  if(!added){article.append(body)}
