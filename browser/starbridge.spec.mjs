@@ -39,6 +39,22 @@ async function launch(x){
  const deadline=Date.now()+20000;while(!(await status())?.supervised){if(child.exitCode!==null||Date.now()>deadline){child.kill();throw Error('Isolated launcher failed: '+output)}await delay(50)}
  return {status,stop:async()=>{child.kill('SIGTERM');await closed}};
 }
+// Server readiness precedes the browser's asynchronous reload. Observe a
+// nonempty new instance in BOTH the server and the document, then the restored
+// browser value. A destroyed JS context during that navigation is not data loss.
+async function waitBridgeRestart(page,server,previous,expected){
+ await expect.poll(async()=>{
+  const instance=(await server.status())?.instance;
+  if(!instance||instance===previous)return null;
+  try{return await page.evaluate(id=>{
+   if(document.querySelector('meta[name="starlight-instance"]')?.content!==id||document.readyState==='loading')return null;
+   return localStorage.getItem('starlight-test-move');
+  },instance)}catch(error){
+   if(/Execution context was destroyed|Cannot find context with specified id/.test(String(error)))return null;
+   throw error;
+  }
+ },{timeout:40000}).toBe(expected);
+}
 async function showBridge(page){
  await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="starbridge"]').click();await expect(page.locator('.starbridge')).toBeVisible();
 }
@@ -96,8 +112,7 @@ test('Starbridge UI transfers full offline fixture, restarts, restores browser s
   expect((await b.status()).instance).toBe(oldInstance);
   expect((await old.snapshot(oldStory.id)).rowIds.length).toBe(1);
   await q.getByLabel('Код доступа к файлу',{exact:true}).fill(key);await q.getByRole('button',{name:'Принять файл',exact:true}).click();
-  await expect.poll(async()=> (await b.status())?.instance,{timeout:40000}).not.toBe(oldInstance);
-  await expect.poll(()=>q.evaluate(()=>localStorage.getItem('starlight-test-move')),{timeout:40000}).toBe('source-only');
+  await waitBridgeRestart(q,b,oldInstance,'source-only');
   expect(await q.evaluate(k=>JSON.parse(localStorage.getItem(k)),dstDraft)).toMatchObject({text:'Unsent fixture draft'});
   expect(await q.evaluate(()=>localStorage.getItem('unrelated-test'))).toBe('target untouched');
   await expect.poll(()=>q.evaluate(async()=>{const {currentStory}=await import('/narrative.js');return currentStory()?.id})).toBe(story.id);
@@ -114,8 +129,9 @@ test('Starbridge UI transfers full offline fixture, restarts, restores browser s
   expect(requests).toHaveLength(1);expect(requests[0].messages.some(m=>typeof m.content==='string'&&m.content.includes('An archived fixture detail'))).toBeTruthy();
   expect(requests[0].messages.some(m=>typeof m.content==='string'&&m.content.includes('Alternative 999'))).toBeTruthy();
   await expect.poll(async()=>{const r=await q.request.get(dst.url+'/api/starbridge/pending',{headers:{'X-Starlight-Import':'1'}});return r.json()}).toBeNull();
+  const movedInstance=(await b.status()).instance;
   await showBridge(q);await q.getByText('Предыдущие установки',{exact:true}).click();await q.getByRole('button',{name:'Вернуть',exact:true}).click();
-  await expect.poll(()=>q.evaluate(()=>localStorage.getItem('starlight-test-move')),{timeout:40000}).toBe('target-only');
+  await waitBridgeRestart(q,b,movedInstance,'target-only');
   expect((await old.snapshot(oldStory.id)).rowIds.length).toBe(1);expect((await createCredentials(dst.data).resolve({profileId:oldProfile,endpoint})).key).toBe('synthetic-old-key');
  }finally{await ctxA?.close();await ctxB?.close();await a?.stop();await b?.stop();await rm(root,{recursive:true,force:true})}
 });
