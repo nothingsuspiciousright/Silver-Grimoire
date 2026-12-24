@@ -639,6 +639,9 @@ function paintAwakening(host,d,relevance){
  if(Number.isFinite(d.hits))line(panel,'Допущено смысловым поиском',fmt(d.hits));
  if(d.rerankState)line(panel,'BGE',d.rerankState==='synergy'?'Synergy · применена':d.rerankState==='fallback'?'Результат E5 сохранён':'Не применена');
  if(d.rerankReason)line(panel,'Причина BGE',reasons[d.rerankReason]??'Неизвестно');
+ if(d.sourceState)line(panel,'Поиск по исходным цитатам',({'complete':'Выполнен','complete-cache-unavailable':'Выполнен · кеш не сохранён','deadline':'Индекс подготавливается · обычный поиск сохранён','fallback':'Недоступен · обычный поиск сохранён','deferred':'Отложен · обычный поиск сохранён','not-attempted':'Не запускался'})[d.sourceState]??'Неизвестно');
+ if(d.sourcePassages)line(panel,'Кеш исходных цитат',fmt(d.sourcePassages.hits??0)+' / '+fmt(d.sourcePassages.misses??0)+' попаданий / новых');
+
  if(d.cacheState)line(panel,'Кеш E5',String(d.cacheState));
  if(d.passages)line(panel,'E5 · из кеша / новые',fmt(d.passages.hits)+' / '+fmt(d.passages.misses));
  if(d.pairs)line(panel,'BGE · из кеша / рассчитано',fmt(d.pairs.hits)+' / '+fmt(d.pairs.evaluated));
@@ -657,6 +660,8 @@ function paintAwakening(host,d,relevance){
     row.append(el('p','', (x.admitted?'✓ ':'○ ')+(decision?.restricted?'Ограниченная запись':decision?.preview??'Запись '+x.id)));
     if(Number.isFinite(x.e5Rank))line(row,'E5 · место',fmt(x.e5Rank));
     if(Number.isFinite(x.similarity))line(row,'E5 · сходство',x.similarity.toFixed(4));
+    if(Number.isFinite(x.sourceRank))line(row,'Цитата · место',fmt(x.sourceRank));
+    if(Number.isFinite(x.sourceSimilarity))line(row,'Цитата · сходство',x.sourceSimilarity.toFixed(4));
     if(Number.isFinite(x.bgeRank))line(row,'BGE · место',fmt(x.bgeRank));
     if(Number.isFinite(x.bgeScore))line(row,'BGE · оценка',x.bgeScore.toFixed(4));
     if(Number.isFinite(x.score))line(row,'Итоговый сигнал поиска',fmt(x.score));
