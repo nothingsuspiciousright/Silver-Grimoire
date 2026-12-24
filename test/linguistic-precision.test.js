@@ -38,3 +38,10 @@ test('Polyglot: adjective cases and noun cases preserve independent local anchor
  for(const [q,body] of [["шерстяными перчатками","wool gloves"],["деревянных перилах","wooden railings"],["бронзовому кулону","bronze pendant"],["желтыми розами","yellow roses"],["миниатюрных портретах","miniature portraits"]]){const p=precisionRecall(precisionPrepare(q),body);assert(p,q);assert(p.hits.length>=2,q);assert.equal(new Set(p.matchedAnchors.map(x=>x.at)).size,p.matchedAnchors.length);}
  assert.equal(precisionRecall(precisionPrepare('деревянных перилах'),'wooden '+('unrelated '.repeat(60))+' railings'),null);
 });
+
+test('explicit stop releases a pending linguistic lookup without waiting for its timeout',async()=>{
+ let terminated=0,created=0;
+ const svc=createLinguisticService({timeoutMs:3500,workerFactory:()=>{created++;const w=new EventEmitter();w.postMessage=({id})=>{if(created>1)queueMicrotask(()=>w.emit('message',{id,result:{anchors:[],status:{state:'ready'}}}))};w.terminate=async()=>{terminated++};return w}});
+ const stop=new AbortController();
+ try{const pending=svc.prepare('old',{signal:stop.signal});stop.abort();assert.equal((await pending).status.state,'aborted');assert.equal(terminated,1);assert.equal((await svc.prepare('next')).status.state,'ready');assert.equal(created,2)}finally{svc.close()}
+});

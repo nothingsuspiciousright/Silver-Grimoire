@@ -1247,3 +1247,20 @@ test('ordinary audit offers a bounded previous object-state option and binds exa
  assert.equal(state.facts.length,2);assert.equal(state.facts[1].objectSupersession?.from,prior.id);assert.equal(state.facts[1].objectSupersession?.quote,later);
  assert.deepEqual(state.facts[0].knows,['Alice','Boris']);assert.deepEqual(state.facts[1].knows,['Alice','Carol']);
 });
+
+test('stop during preflight forwards the exact abort signal and never calls the provider',async t=>{
+ const {id,n,s}=await setup(t);const story=await n.create({title:'Preflight stop',text:'Opening'});
+ const stop=new AbortController();let calls=0,started;
+ const entered=new Promise(r=>{started=r});
+ const spectrum={...s,preview:async(body,{signal:received}={})=>{
+  assert.equal(received,stop.signal);
+  started();
+  return new Promise((_,reject)=>received.addEventListener('abort',()=>reject(received.reason),{once:true}));
+ }};
+ const generate=createGeneration(n,spectrum,id,async()=>{calls++;throw Error('Provider must not be called')});
+ const pending=generate({story:story.id,revision:story.revision,draft:'Stop before transport',connection:config},stop.signal,()=>{});
+ await entered;stop.abort(new Error('explicit preflight stop'));
+ await assert.rejects(pending,/explicit preflight stop/);
+ assert.equal(calls,0);
+ assert.equal((await n.snapshot(story.id)).revision,story.revision);
+});

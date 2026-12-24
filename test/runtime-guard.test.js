@@ -34,3 +34,25 @@ test('child failure is contained and next request can start a fresh process',asy
   assert.equal(launches,2);
  }finally{client.close()}
 });
+
+test('explicit abort kills only the active isolated computation and allows the next request immediately',async()=>{
+ const {fork,spawn}=await import('node:child_process');
+ let launches=0,child,started;const ready=new Promise(r=>{started=r});
+ const client=createIsolatedClient({timeout:20000,spawnChild(entry,args,options){
+  if(++launches===1){child=spawn(process.execPath,['-e','process.on("message",()=>process.send({started:true}))'],{stdio:['ignore','ignore','ignore','ipc']});child.on('message',m=>{if(m.started)started()});return child}
+  return fork(entry,args,options);
+ }});
+ const controller=new AbortController();
+ try{
+  const pending=client.request('compile',{}, {signal:controller.signal});
+  await ready;
+  controller.abort(new Error('explicit stop'));
+  await assert.rejects(pending,/explicit stop/);
+  assert.equal(child.killed,true);
+  assert.equal((await client.request('measure',{model:'unknown',messages:[]})).status,'unsupported');
+  assert.equal(launches,2);
+  const ignored=new AbortController();ignored.abort(new Error('cancelled before start'));
+  await assert.rejects(client.request('measure',{}, {signal:ignored.signal}),/cancelled before start/);
+  assert.equal(launches,2);
+ }finally{client.close()}
+});

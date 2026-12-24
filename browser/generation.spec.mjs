@@ -435,7 +435,18 @@ isolatedTest('astrolabe still stops an attached live request and retains its rec
   await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
   await expect.poll(()=>provider.calls).toBe(1);
   await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  // Artificially delay the Stop POST. The visible astrolabe must respond
+  // immediately, before the server has received or acknowledged the stop.
+  let release;const gate=new Promise(r=>{release=r});
+  await page.route('**/api/generation-job/stop',async route=>{await gate;await route.continue()});
   await page.locator('#generation-stop').click();
+  try{
+   await expect(page.locator('#generation-stop')).toHaveClass(/orbit-stopping/);
+   await expect(page.locator('#generation-stop')).toBeDisabled();
+   await expect(page.locator('#generation-stop svg')).toHaveCSS('animation-play-state','paused');
+   await expect(page.locator('#status')).toContainText('Остановка генерации');
+   expect(provider.closed).toBe(false);
+  }finally{release()}
   await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
   await expect.poll(()=>provider.closed).toBe(true);
   await expect(page.locator('#generation-stop')).toBeHidden();

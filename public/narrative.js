@@ -64,23 +64,33 @@ function detachGeneration(){
 }
 async function stopGeneration(){
  const g=generation;if(!g||g.stopping)return;
+ // Stop is an immediate UI action, while the server still owns the durable
+ // request. Pause presentation now, but keep the receipt stream alive so
+ // a commit that won the race is adopted rather than misreported as lost.
+ g.stopping=true;stop.disabled=true;stop.classList.add('orbit-stopping');
+ commandStatus('✧ Остановка генерации…');
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
- g.stopping=true;stop.disabled=true;
  try{
-  const r=await fetch('/api/generation-job/stop',{method:'POST',headers:jobHeaders,body:JSON.stringify({story:g.id,id:g.jobId})});
+  const r=await fetch('/api/generation-job/stop',{method:'POST',headers:jobHeaders,body:JSON.stringify({story:g.id,id:g.jobId}),signal:AbortSignal.timeout(5000)});
   if(!r.ok)throw Error('Не удалось подтвердить остановку. Попробуй ещё раз.');
   const {job}=await r.json();
   if(job?.state==='stopped-before-start'){g.explicitStop=true;g.controller.abort()}
-  else if(job?.state==='stopping'||job?.state==='stopped')g.explicitStop=true;
- }catch(e){if(generation===g)commandStatus(e.message)}
- finally{g.stopping=false;if(generation===g)stop.disabled=false}
+  else if(job?.state==='stopping'||job?.state==='stopped'){g.explicitStop=true;if(generation===g)commandStatus('✧ Остановка подтверждена · сохраняется полученный фрагмент')}
+  else if(job?.state==='saved'){if(generation===g)commandStatus('✧ Ответ уже сохранён · обновление истории')}
+  else if(job?.state!=='error')throw Error('Не удалось подтвердить остановку. Попробуй ещё раз.');
+  g.stopReceipt=job;g.wakePoll?.();
+ }catch(e){
+  if(generation===g){g.stopping=false;stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();commandStatus('Не удалось подтвердить остановку. Попробуй ещё раз.')}
+ }
 }
 async function waitForJob(g,initial){
  let job=initial,failures=0;
  while(!g.controller.signal.aborted&&generation===g){
   if(job&&!jobRunning(job))return job;
-  if(job)commandStatus('✧ Генерация продолжается на сервере · можно вернуться позже');
-  if(job||failures)await new Promise(resolve=>setTimeout(resolve,900));
+  if(g.stopReceipt){job=g.stopReceipt;g.stopReceipt=null;if(!jobRunning(job))return job}
+  if(job&&!g.stopping)commandStatus('✧ Генерация продолжается на сервере · можно вернуться позже');
+  if(job||failures)await new Promise(resolve=>{const finish=()=>{clearTimeout(timer);if(g.wakePoll===finish)g.wakePoll=null;resolve()};const timer=setTimeout(finish,g.stopping?100:900);g.wakePoll=finish});
+  if(g.stopReceipt){job=g.stopReceipt;g.stopReceipt=null;if(!jobRunning(job))return job}
   if(g.controller.signal.aborted||generation!==g)return null;
   try{job=await jobStatus(g.id,g.jobId);failures=0;if(!job)return null}
   catch{if(++failures>=6)return null;}
@@ -352,7 +362,7 @@ function sync(){
  }
  brandTitle.disabled=!active||busy;brandTitle.title=active?'Переименовать чат · '+title:'Starlight Constellations';
  document.body.dataset.assistant=active?.assistant?'on':'off';const enabled=!!active,connection=active?selectedConnection(active.id):null;tools.hidden=!enabled;if(!enabled||busy||!quickRepliesEnabled())quickReplyMenu.close();draft.disabled=!enabled||busy;send.disabled=!enabled||busy;draft.placeholder=enabled?(connection?'Продолжение истории…':'Добавить сообщение вручную…'):'Открой историю…';
- draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;stop.disabled=!!generation?.stopping;send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;
+ draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;stop.disabled=!!generation?.stopping;stop.classList.toggle('orbit-stopping',!!generation?.stopping);send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;
  $('composer-status').textContent=enabled?(connection?connection.model:'Ручное редактирование')+(active.chronicleNotice==='draft-ready'?' · ✧ том готов':''):'Только чтение';
  $('narrative-undo').disabled=busy||!active?.undo;$('narrative-redo').disabled=busy||!active?.redo;
  for(const id of ['narrative-clone','narrative-rename','narrative-refresh','narrative-role'])$(id).disabled=busy||!enabled;
@@ -489,9 +499,10 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  // Original SillyTavern StreamingProcessor cadence (30 FPS by default).
  const sw=new Stopwatch(1000/power_user.streaming_fps),started=performance.now();
  let firstDelta=null,lastDelta=null,deltaCount=0;
- const paint=()=>{if(valid())updateLive(partial,model)};
+ const paint=()=>{if(valid()&&!g.stopping)updateLive(partial,model)};
  const valid=()=>active?.id===a.id&&serial===ticket;
- const presenter=smooth?createSmoothPresenter({paint:text=>{if(valid())updateLive(text,model)},frameMs:1000/power_user.streaming_fps}):null;
+ const presenter=smooth?createSmoothPresenter({paint:text=>{if(valid()&&!g.stopping)updateLive(text,model)},frameMs:1000/power_user.streaming_fps}):null;
+ g.renderPending=()=>{if(displayStreaming&&valid()){if(presenter){presenter.offer(partial);presenter.flush()}else paint()}};
  let recoveryTicket=ticket;
  async function recoverSaved(){
   if(!valid())return false;
@@ -533,8 +544,8 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
     if(typeof text!=='string'||!text)return;
     partial+=text;lastDelta=performance.now();deltaCount++;
     await lifecycle.token(partial);
-    if(firstDelta===null){firstDelta=lastDelta;if(displayStreaming){if(presenter)presenter.offer(partial);else paint()}}
-    else if(displayStreaming){if(presenter)presenter.offer(partial);else await sw.tick(paint)}
+    if(firstDelta===null){firstDelta=lastDelta;if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else paint()}}
+    else if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else await sw.tick(paint)}
    }
   };
   try{for(;;){const {done,value}=await reader.read();if(done)break;if(value.data==='[DONE]')break;await event(value.data)}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
