@@ -201,23 +201,37 @@ test('Personae: a missed phone-contact marker can be recovered by existing volum
 test('recovery accepts an exact same-primary restricted profile observation without certifying a lasting trait',async()=>{
  const {candidatePacket}=await import('../lib/candidate-contract.js');
  const {memoryAction}=await import('../lib/memory-core.js');
- const primary='In a private call, Nora introduced herself to Player as the city archivist and answered the question promptly and politely.';
- const recap='Nora answered professionally as the city archivist.';
+ const primary='In a private call, Nora Vale introduced herself to Player as the city archivist and answered the question promptly and politely.';
+ const recap='Nora Vale answered professionally as the city archivist.';
  const rs=[row(0,'<ru>'+primary+'</ru><en><details closed><summary>recap</summary>'+recap+'</details></en>',{extra:{generation_identity:{user:'Player'}}}),row(1,'Player waited.')];
  const refs=rs.map(r=>r._memoryRef),read=async r=>rs.find(x=>x._memoryRef.id===r.id);
  let s={...mem(),recent:1};s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
- const packet=candidatePacket({items:[{kind:'anima',category:'condition',scope:'current',slot:'',due:'',hidden:false,knows:[],message:1,quote:recap,text:'Nora always responds professionally.',profile:{owner:'Nora',observer:'Player',basis:'observed',facet:'temperament',aspect:'professionalism'}}],questions:[],names:[]},{combined:true});
+ const packet=candidatePacket({items:[{kind:'anima',category:'condition',scope:'current',slot:'',due:'',hidden:false,knows:[],message:1,quote:recap,text:'Nora Vale always responds professionally.',profile:{owner:'Nora Vale',observer:'Player',basis:'observed',facet:'temperament',aspect:'professionalism'}}],questions:[],names:[]},{combined:true});
  s=await memoryAction(s,{type:'volume-generated-apply',id:s.draft.id,sourceFrom:1,finish:'stop',jobId:'recovery-profile',text:recap,bundledEvidence:{kind:'both',...packet}},refs,read);
  const c=s.candidates.find(x=>x.slot.startsWith('condition:profile:'));assert.ok(c);assert.equal(c.hidden,false);
  await run(s,rs,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Restricted claim needs original evidence and explicit permissions: later state omitted'}]});
  await run(s,rs,{type:'evidence-requeue-verdict-repair'});
- const pending=s.candidates[0];assert.equal(pending.recoveryPending,true);
- const verdict={privacy:'restricted',confirmedKnows:['Player'],permissionProof:[{name:'Player',message:1,quote:primary}],historyOnly:true,lifecycle:'unknown',uncertainty:'Later behavior is not established.',replacement:'Nora responded politely and promptly in the private call.',stateProof:{message:1,quote:primary}};
+ const pending=s.candidates[0];assert.equal(pending.recoveryPending,true);delete pending.profileOwner;
+ const verdict={privacy:'restricted',confirmedKnows:['Player'],permissionProof:[{name:'Player',message:1,quote:primary}],historyOnly:true,lifecycle:'unknown',uncertainty:'Later behavior is not established.',replacement:'During the private call, Vale responded politely and promptly.',stateProof:{message:1,quote:primary}};
  const invalid=structuredClone(s);
  await grant(invalid,rs,invalid.candidates[0],{...verdict,stateProof:{message:1,quote:'Invented original.'}});
  assert.equal(invalid.facts.length,0);
  await grant(s,rs,pending,verdict);
  assert.equal(s.facts.length,1,JSON.stringify(s.evidenceQuarantine));const f=s.facts[0];
- assert.equal(f.hidden,true);assert.deepEqual(f.knows,['Player']);assert.equal(f.quote,primary);assert.equal(f.historyOnly,true);assert.equal(f.text,verdict.replacement);
+ assert.equal(f.hidden,true);assert.deepEqual(f.knows,['Player']);assert.equal(f.quote,primary);assert.equal(f.historyOnly,true);assert.equal(f.profileOwner,'Nora Vale');assert.equal(f.text,'Nora Vale: '+verdict.replacement);
  assert.equal(inspectNpcProfiles(s,rs).records[0].facets[0].status,'uncertain');
+});
+
+test('recovery restores canonical legacy owner from its slot and a safe surname subject, never a different or ambiguous owner',async()=>{
+ const {restoreProfileOwner}=await import('../lib/npc-profiles.js');
+ const slot=profileSlot('Daniel West','Player','voice','professionalism');
+ const original={kind:'anima',slot,text:'Daniel West responds professionally.'};
+ const reviewed={...original,text:'During the call, West responded promptly.'};
+ const repaired=restoreProfileOwner(original,reviewed,{entities:[{en:'Daniel West',ru:'Дэниел Уэст'}]});
+ assert.equal(repaired.profileOwner,'Daniel West');assert.equal(repaired.text,'Daniel West: During the call, West responded promptly.');
+ assert.equal(restoreProfileOwner(original,reviewed,{records:[{profileOwner:'Olivia West'}]}),null);
+ assert.equal(restoreProfileOwner(original,{...reviewed,text:'Olivia West responded promptly.'}),null);
+ assert.equal(restoreProfileOwner(original,{...reviewed,text:'Rosa criticized Daniel West.'}),null);
+ assert.equal(restoreProfileOwner({...original,profileOwner:'Olivia West'},reviewed),null);
+ assert.equal(restoreProfileOwner(original,{...reviewed,slot:profileSlot('Olivia West','Player','voice','professionalism')}),null);
 });

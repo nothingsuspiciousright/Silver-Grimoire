@@ -792,3 +792,22 @@ test('dialogue recovery supplies only adjacent original context for a bare playe
  const excluded=rows.map((r,i)=>i===1?{...r,is_hidden:true}:r);
  assert.deepEqual(JSON.parse((await make(excluded)).messages[1].content).candidates[0].dialogueSources,[4]);
 });
+
+test('recovery proof spans bind long original dialogue, restore only exact typography and reject invented or unsupplied words',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const {resolveAuditProof}=await import('../lib/audit-source-packet.js');
+ const target='Rosa said, “I received the sealed letter.”';
+ const long='The corridor was quiet. '.repeat(170)+'\n'+target+'\n'+'The rain continued. '.repeat(170);
+ const rows=[{mes:'Rosa asked Eli a question.'},{mes:'Yes, to you only.',is_user:true},{mes:'<ru>'+long+'</ru><en>Invented fact about a jewel.</en>'}].map((r,i)=>({...r,_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const c={id:'reply',kind:'genesis',origin:'model',message:2,quote:rows[1].mes,source:rows[1]._memoryRef,text:'Eli privately answered Rosa.',category:'event',scope:'current',hidden:true,knows:['Eli','Rosa'],recoveryPending:true,recoveryReason:'Bare quote lacks context'};
+ const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async()=>1000},{revision:1,messages:3,memory:{candidates:[c],facts:[],entities:[]}});
+ const packet=JSON.parse(p.messages[1].content),adjacent=packet.evidence.find(e=>e.message===3);
+ assert.equal(adjacent.original.complete,true);assert.equal(adjacent.original.text,long);
+ const span=adjacent.proofSpans.find(s=>long.slice(s.from,s.to).includes(target));assert.ok(span);
+ const id=resolveAuditProof(packet,{message:3,quote:span.id},p.proofOriginals,{normalized:true});
+ assert.equal(id.quote,long.slice(span.from,span.to));assert(id.quote.includes(target));
+ assert.equal(resolveAuditProof(packet,{message:3,quote:'Rosa said, "I received the sealed letter."'},p.proofOriginals,{normalized:true}).quote,target);
+ assert.equal(resolveAuditProof(packet,{message:3,quote:'Rosa said, "I stole the sealed letter."'},p.proofOriginals,{normalized:true}),null);
+ assert.equal(resolveAuditProof(packet,{message:3,quote:'@proof:999'},p.proofOriginals),null);
+ assert.equal(resolveAuditProof(packet,{message:3,quote:'Invented fact about a jewel.'},p.proofOriginals),null);
+});

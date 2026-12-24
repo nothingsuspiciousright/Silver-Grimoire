@@ -78,7 +78,7 @@ test('optional source refinement uses exact original evidence, caches it indepen
  }finally{await rm(dir,{recursive:true,force:true})}
 });
 
-test('source refinement retains BGE admissions and only supplements outside foreground reservation',async()=>{
+test('source refinement retains BGE admissions and independent source rank in the shared reservation',async()=>{
  const text='The visitor obtained authorized access.',quote='Avery received the bronze key at the door.';
  const distractors=['The bronze key was polished.','The bronze key was displayed.','The bronze key was inventoried.','The bronze key was photographed.'];
  const rows=[quote,...distractors].map((mes,i)=>({mes,_memoryRef:{id:'r'+i,hash:'h'+i}}));
@@ -89,7 +89,7 @@ test('source refinement retains BGE admissions and only supplements outside fore
  assert.equal(result.rerankState,'synergy');assert.equal(result.sourceState,'complete');
  const hits=result.input.linguistic.dense.hits;
  assert(hits.some(h=>h.id==='f1'&&h.view==='cross'&&h.rank===1));
- assert(hits.some(h=>h.id==='f0'&&h.view==='source'&&h.rank>=9));
+ assert(hits.some(h=>h.id==='f0'&&h.view==='source'&&h.rank>=1&&h.rank<=8));
 });
 
 test('interrupted source indexing checkpoints completed passage batches without rebuilding ordinary facts',async()=>{
@@ -110,4 +110,31 @@ test('interrupted source indexing checkpoints completed passage batches without 
   assert.equal(next.sourcePassages.misses,5);assert.equal(next.passages.misses,0);
   assert(!calls.includes('passage: '+rows[0].mes));assert(calls.includes('passage: '+rows[8].mes));
  }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+test('adaptive BGE widens only after a completed narrow result, memoizes pairs and never vetoes it',async()=>{
+ const rows=Array.from({length:50},(_,i)=>({mes:'The sealed parcel number '+String(i).padStart(2,'0')+' arrived.',_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const facts=rows.map((r,i)=>({id:'f'+String(i).padStart(2,'0'),kind:'genesis',category:'event',scope:'current',text:r.mes,quote:r.mes,source:r._memoryRef}));
+ const input={memory:{mode:'chronicle',stableConfig:{living:true},facts},rows,draft:'Which sealed parcel arrived?'};
+ const allEqual=async xs=>xs.map(()=>[1,...Array(383).fill(0)]);
+ const evaluated=[],rerank=async(q,docs)=>docs.map(d=>{evaluated.push(d);return d.includes('number 30 ')?15:d.includes('number 00 ')?10:-10});
+ const complete=await awaken(input,{enabled:true,bge:true,embed:allEqual,rerank});
+ assert.equal(complete.rerankState,'synergy');assert.equal(complete.wideningState,'complete');assert.equal(complete.wideAdded,1);
+ const hits=complete.input.linguistic.dense.hits;
+ assert(hits.some(h=>h.id==='f00'&&h.crossScore===10&&!h.wide));
+ assert(hits.some(h=>h.id==='f30'&&h.crossScore===15&&h.wide===true));
+ assert.equal(evaluated.length,48);assert.equal(new Set(evaluated).size,48);
+ evaluated.length=0;
+ const interrupted=await awaken(input,{enabled:true,bge:true,embed:allEqual,rerank:async(q,docs)=>{if(docs.some(d=>d.includes('number 24 ')))throw Error('Wide stage interrupted');return rerank(q,docs)}});
+ assert.equal(interrupted.rerankState,'synergy');assert.equal(interrupted.wideningState,'fallback');assert.equal(interrupted.wideAdded,0);
+ assert(interrupted.input.linguistic.dense.hits.some(h=>h.id==='f00'&&h.crossScore===10));
+ assert.equal(evaluated.length,24);
+ const v=(i)=>Array.from({length:384},(_,j)=>i===j?1:0),agreeEmbed=async xs=>xs.map(s=>s.includes('passage:')&&!s.includes('number 00 ')?v(1):v(0));
+ evaluated.length=0;
+ const agreement=await awaken(input,{enabled:true,bge:true,embed:agreeEmbed,rerank});
+ assert.equal(agreement.rerankState,'synergy');assert.equal(agreement.wideningState,'agreement');assert.equal(evaluated.length,24);
+ evaluated.length=0;
+ const absent=await awaken(input,{enabled:true,bge:true,embed:async xs=>xs.map(s=>s.startsWith('passage:')?v(1):v(0)),rerank});
+ assert.equal(absent.rerankState,'synergy');assert.equal(absent.wideningState,'no-e5-admissions');assert.equal(evaluated.length,24);
+
 });

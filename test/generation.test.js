@@ -1156,11 +1156,12 @@ test('archive recovery applies a verified dialogue context in one ordinary audit
  await n.chronicleSettings.save({revision:shared.revision,settings:{auditorMode:'intelligent',recent:1,budget:20000,recapsPerVolume:20,volumesPerEpoch:5,reservePercent:10,context:100000,maxOutput:8192}});
  const before='Rosa asked Eli whether he had sent the sealed letter.',reply='To the council only.',after='Rosa heard Eli’s answer and postponed the hearing.';
  let story=await n.create({title:'Dialogue recovery fixture',text:before});
- for(const [role,text] of [['user',reply],['assistant',after],['assistant','Kai asked Bea whether the parcel arrived.'],['user','Yes, yesterday.'],['assistant','Kai thanked Bea.']])story=await n.mutate(story.id,{revision:story.revision,op:'append',role,text});
+ for(const [role,text] of [['user',reply],['assistant',after],['assistant','Kai asked Bea whether the parcel arrived.'],['user','Yes, yesterday.'],['assistant','Kai thanked Bea.'],['assistant','Rian asked Tess whether the gate was locked.'],['user','The gate is locked.'],['assistant','Rian heard Tess’s reply and checked his notes.']])story=await n.mutate(story.id,{revision:story.revision,op:'append',role,text});
  story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
- story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'both',from:1,to:6,items:[
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'both',from:1,to:9,items:[
   {kind:'genesis',message:2,quote:reply,text:'Eli told Rosa he sent the letter to the council.',category:'event',scope:'current',hidden:true,knows:['Eli','Rosa']},
-  {kind:'genesis',message:5,quote:'Yes, yesterday.',text:'Bea told Kai the parcel arrived yesterday.',category:'event',scope:'current',hidden:true,knows:['Bea','Kai']}
+  {kind:'genesis',message:5,quote:'Yes, yesterday.',text:'Bea told Kai the parcel arrived yesterday.',category:'event',scope:'current',hidden:true,knows:['Bea','Kai']},
+  {kind:'genesis',message:8,quote:'The gate is locked.',text:'Tess told Rian the gate was locked.',category:'event',scope:'current',hidden:true,knows:['Tess','Rian']}
  ]}});
  let m=(await n.memory(story.id,story.revision)).memory;
  story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:m.candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Bare quote lacks speaker and addressee'}))}});
@@ -1169,17 +1170,19 @@ test('archive recovery applies a verified dialogue context in one ordinary audit
  const extract=createEvidenceService(n,null,async(url,o)=>{
   calls++;
   const p=JSON.parse(JSON.parse(o.body).messages.at(-1).content);
-  const a=p.candidates.find(c=>c.message===2),b=p.candidates.find(c=>c.message===5);
-  assert.deepEqual(a.dialogueSources,[1,3]);assert.deepEqual(b.dialogueSources,[4,6]);
+  const a=p.candidates.find(c=>c.message===2),b=p.candidates.find(c=>c.message===5),c=p.candidates.find(c=>c.message===8);
+  assert.deepEqual(a.dialogueSources,[1,3]);assert.deepEqual(b.dialogueSources,[4,6]);assert.deepEqual(c.dialogueSources,[7,9]);
+  const ref=(message,text)=>{const e=p.evidence.find(x=>x.message===message),span=e.proofSpans.find(x=>e.original.text.slice(x.from,x.to).includes(text));assert(span);return {message,quote:span.id}};
   const decisions=[
-   {id:a.id,decision:'approve',reason:'Original question, reply and received disclosure',privacy:'restricted',supportProof:[{message:1,quote:before}],disclosureProof:{message:3,quote:after},confirmedKnows:['Eli','Rosa'],permissionProof:[{name:'Eli',message:2,quote:reply},{name:'Rosa',message:3,quote:after}]},
-   {id:b.id,decision:'approve',reason:'Incorrectly uses unrelated adjacent context',privacy:'restricted',supportProof:[{message:3,quote:after}],confirmedKnows:['Kai'],permissionProof:[{name:'Kai',message:3,quote:after}]}
+   {id:a.id,decision:'approve',reason:'Original question, reply and received disclosure',privacy:'restricted',supportProof:[ref(1,before)],disclosureProof:ref(3,after),confirmedKnows:['Eli','Rosa'],permissionProof:[{name:'Eli',...ref(2,reply)},{name:'Rosa',...ref(3,after)}]},
+   {id:b.id,decision:'approve',reason:'Incorrectly uses unrelated adjacent context',privacy:'restricted',supportProof:[{message:3,quote:after}],confirmedKnows:['Kai'],permissionProof:[{name:'Kai',message:3,quote:after}]},
+   {id:c.id,decision:'approve',reason:'Original question and answer support disclosure but one recipient quotation was mistyped',privacy:'restricted',supportProof:[ref(7,'Rian asked Tess whether the gate was locked.')],disclosureProof:ref(9,'Rian heard Tess’s reply and checked his notes.'),confirmedKnows:['Tess','Rian'],permissionProof:[{name:'Tess',...ref(8,'The gate is locked.')},{name:'Rian',message:9,quote:'A made-up citation.'}]}
   ];
   return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
  });
  const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
  assert.equal(calls,1);assert.equal(out.auditStatus,'completed');
  m=(await n.memory(story.id,out.revision)).memory;
- assert.equal(m.facts.length,1);assert.deepEqual(m.facts[0].knows,['Eli','Rosa']);assert.equal(m.facts[0].message,3);
+ assert.equal(m.facts.length,2);const eli=m.facts.find(f=>f.message===3),tess=m.facts.find(f=>f.message===9);assert.deepEqual(eli.knows,['Eli','Rosa']);assert.deepEqual(tess.knows,['Tess']);assert.deepEqual(tess.unconfirmedKnows,['Rian']);assert(tess.hidden);
  assert.equal(m.evidenceQuarantine.length,1);assert.match(m.evidenceQuarantine[0].audit.reason,/not supplied in original prose/);
 });
