@@ -9,15 +9,23 @@ export function contextSavings(s){
  return a.recap+a.regex+(s.archive?.estimated??0);
 }
 
+// Standalone guidance only. Mixed data blocks (e.g. provisional profiles,
+// timeline metadata, verified facts) remain memory, not instruction tokens.
+const memoryInstructionSources=new Set(['memory:recap-instruction','memory:profile-instruction','memory:nomina-instruction','memory:echoes-instruction','memory:psyche-instruction','memory:divergence-instruction','memory:narrative-instruction','memory:layer-identity-instruction']);
+export const isMemoryInstructionSource=source=>memoryInstructionSources.has(source);
+export const isMemoryHintSource=source=>source==='memory:profile-hints'||source==='memory:psyche-marker-hints';
+
 // Compact totals use the same disjoint layers as Spectrum. Old snapshots may
 // predate World Pulse; an absent optional layer is zero, not a second estimate.
-export function contextLayerTotals(layers){
+export function contextLayerTotals(layers,budget){
  if(!layers)return null;
  const required=['archive','verified','summary','recall','history','other'];
  if(required.some(k=>!Number.isFinite(layers[k])))return null;
  const optional=['worldPulse','psyche','fallback','draft'];
  if(optional.some(k=>layers[k]!==undefined&&!Number.isFinite(layers[k])))return null;
- return {instructions:layers.other,history:layers.history+(layers.fallback??0),memory:layers.archive+layers.verified+layers.summary+layers.recall+(layers.worldPulse??0)+(layers.psyche??0),draft:layers.draft??0};
+ const guidance=budget?.memoryInstructionTokens,hints=budget?.memoryHintTokens??0;
+ const split=Number.isFinite(guidance)&&guidance>=0&&Number.isFinite(hints)&&hints>=0&&guidance+hints<=layers.other;
+ return {instructions:layers.other-(split?guidance+hints:0),history:layers.history+(layers.fallback??0),memory:layers.archive+layers.verified+layers.summary+layers.recall+(layers.worldPulse??0)+(layers.psyche??0)+(split?hints:0),draft:layers.draft??0,...(split?{memoryInstructions:guidance}:{})};
 }
 
 // Only the latest narrative request, not an auxiliary job or an earlier hit.
@@ -41,17 +49,19 @@ export function appliedArchiveLabel(value){
  return n.toLocaleString('ru-RU')+' '+form(n,['эпоха','эпохи','эпох'])+' · '+v.toLocaleString('ru-RU')+' '+form(v,['том','тома','томов']);
 }
 
-// Text-only tokenizer groups and compiler budget counts serve different
-// purposes. Keep static memory guidance in instructions, and a separately
-// configured Summary outside the Chronicle hand. Never subtract guessed costs.
+// Text-only counts are computed from the compiler's actual allocated blocks.
+// This is not a provider bill: transport may merge messages and add wrappers.
+// Summary is separate only when the budgeted Chronicle hand is active.
 export function orbitTokenLayers(tokenization,budget){
  const t=tokenization?.layers;
  if(!t)return null;
  const blocks=tokenization.blocks??[];
- if(!blocks.length||!budget?.memoryBudget)return t;
- const moved=blocks.filter(b=>b.group==='memory'&&['memory:recap-instruction','memory:echoes-instruction','memory:psyche-instruction','memory:divergence-instruction','memory:narrative-instruction','memory:layer-identity-instruction'].includes(b.source)&&Number.isFinite(b.tokens)).reduce((n,b)=>n+b.tokens,0);
- const summary=blocks.filter(b=>b.group==='memory'&&b.source==='memory:summary'&&Number.isFinite(b.tokens)).reduce((n,b)=>n+b.tokens,0);
- return {...t,instructions:t.instructions+moved,memory:t.memory-moved-summary,summary};
+ if(!blocks.length)return t;
+ const count=predicate=>blocks.filter(b=>b.group==='memory'&&predicate(b.source)&&Number.isFinite(b.tokens)).reduce((n,b)=>n+b.tokens,0);
+ const guidance=count(isMemoryInstructionSource);
+ const summary=budget?.memoryBudget?count(s=>s==='memory:summary'):0;
+ if(guidance+summary>t.memory)return t;
+ return {...t,memoryInstructions:guidance,memory:t.memory-guidance-summary,...(budget?.memoryBudget?{summary}:{})};
 }
 export function memoryHandLabel(hand){
  if(!hand||![hand.archiveSelected,hand.archiveCandidates,hand.protectedSelected,hand.protectedCandidates].every(Number.isSafeInteger))return null;

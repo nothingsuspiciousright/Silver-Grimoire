@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {orbitTokenLayers,memoryHandLabel,contextLayerTotals} from '../public/context-meter-core.js';
+import {orbitTokenLayers,memoryHandLabel,contextLayerTotals,isMemoryInstructionSource} from '../public/context-meter-core.js';
 
 test('Orbit separates fixed guidance from budgeted hand without losing any text tokens',()=>{
  const t={layers:{instructions:17179,history:24168,memory:24319,draft:0},blocks:[{source:'memory:echoes-instruction',group:'memory',tokens:282},{source:'memory:divergence-instruction',group:'memory',tokens:66},{source:'memory:archive-hand',group:'memory',tokens:53},{source:'memory:verified',group:'memory',tokens:19997},{source:'memory:world-pulse',group:'memory',tokens:3921}]};
  const next=orbitTokenLayers(t,{memoryBudget:{configured:24000,delivered:23989}});
- assert.equal(next.memory,23971);assert.equal(next.instructions,17527);
+ assert.equal(next.memory,23971);assert.equal(next.instructions,17179);assert.equal(next.memoryInstructions,348);
  assert.equal(Object.values(next).reduce((a,b)=>a+b,0),Object.values(t.layers).reduce((a,b)=>a+b,0));
- assert.equal(t.layers.memory,24319);assert.equal(orbitTokenLayers(t,{}),t.layers);
+ assert.equal(t.layers.memory,24319);assert.equal(orbitTokenLayers(t,{}).memoryInstructions,348);
 });
 test('Orbit reports selected archive cards, not zero whole volumes',()=>{
  assert.equal(memoryHandLabel({archiveSelected:9,archiveCandidates:24,protectedSelected:18,protectedCandidates:48}),'Карточки архива: 9 / 24');
@@ -16,4 +16,23 @@ test('Orbit reports selected archive cards, not zero whole volumes',()=>{
 });
 test('fallback layer totals include Psyche exactly once',()=>{
  assert.equal(contextLayerTotals({archive:1,verified:2,summary:0,recall:3,history:4,other:5,worldPulse:6,psyche:7}).memory,19);
+});
+
+test('Orbit counts every standalone instruction from trace, not hints or mixed memory data',()=>{
+ const sources=['recap','profile','nomina','echoes','psyche','divergence','narrative','layer-identity'].map(x=>'memory:'+x+'-instruction');
+ const blocks=[...sources.map(source=>({source,group:'memory',tokens:10})),...['memory:profile-hints','memory:psyche-marker-hints','memory:branch-boundary','memory:temporal-reference','memory:verified'].map(source=>({source,group:'memory',tokens:7})),{source:'memory:summary',group:'memory',tokens:21}];
+ const layers={instructions:50,history:60,memory:136,draft:5};
+ assert.deepEqual(orbitTokenLayers({blocks,layers},{memoryBudget:{}}),{instructions:50,history:60,memory:35,draft:5,memoryInstructions:80,summary:21});
+ assert.deepEqual(orbitTokenLayers({blocks,layers},{}),{instructions:50,history:60,memory:56,draft:5,memoryInstructions:80});
+ assert.equal(isMemoryInstructionSource('memory:verified'),false);
+ assert.equal(orbitTokenLayers({layers},{}).memoryInstructions,undefined);
+});
+test('Orbit compiler fallback is a disjoint subdivision and historical snapshots stay unknown',()=>{
+ const layers={archive:1,verified:2,summary:0,recall:3,history:4,other:100,worldPulse:6,psyche:7};
+ const before=contextLayerTotals(layers);
+ assert.equal(before.memoryInstructions,undefined);
+ const after=contextLayerTotals(layers,{memoryInstructionTokens:60,memoryHintTokens:10});
+ assert.deepEqual(after,{instructions:30,history:4,memory:29,draft:0,memoryInstructions:60});
+ assert.equal(Object.values(after).reduce((a,b)=>a+b,0),Object.values(before).reduce((a,b)=>a+b,0));
+ assert.equal(contextLayerTotals(layers,{memoryInstructionTokens:101}).memoryInstructions,undefined);
 });

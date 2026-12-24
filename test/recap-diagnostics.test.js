@@ -11,7 +11,7 @@ import {readPsycheAnnotations} from '../lib/psyche-recap.js';
 import {recapEnvelope} from '../lib/recap-envelope.js';
 import {compile,defaultPreset} from '../lib/spectrum-core.js';
 import {emptyMemory,memoryAction,projectMemory} from '../lib/memory-core.js';
-import {orbitTokenLayers} from '../public/context-meter-core.js';
+import {orbitTokenLayers,isMemoryInstructionSource} from '../public/context-meter-core.js';
 import {auditFingerprint} from '../lib/astral-auditor.js';
 const line='Время⠀пришло.';
 const marker=(extra={})=>'ECHO⠀'+JSON.stringify({source:'self',quote:line,speaker:'Ada',addressee:'Bea',context:'By the gate',significance:'A promise',scope:'current',hidden:false,knows:['Ada','Bea'],...extra});
@@ -28,9 +28,10 @@ test('Chronicle authors optional psyche and quotes independently, charging both 
  }
  assert.match(ECHO_RECAP_RULES,/"hidden":false ALWAYS requires "knows":\[\]/);
  assert.equal(r.budget.memoryBudget.configured,24000);
+ assert.equal(r.budget.memoryInstructionTokens,r.trace.filter(t=>isMemoryInstructionSource(t.source)).reduce((n,t)=>n+t.estimatedTokens,0));
  const blocks=r.trace.filter(t=>t.source==='memory:psyche-instruction').map(t=>({...t,group:'memory',tokens:t.estimatedTokens}));
  const n=blocks[0].tokens;
- assert.deepEqual(orbitTokenLayers({blocks,layers:{instructions:1,memory:n+5}},r.budget),{instructions:1+n,memory:5,summary:0});
+ assert.deepEqual(orbitTokenLayers({blocks,layers:{instructions:1,memory:n+5}},r.budget),{instructions:1,memory:5,memoryInstructions:n,summary:0});
  assert.equal(r.budget.memoryBudget.delivered,run({psycheEnabled:false}).budget.memoryBudget.delivered);
  const instructions=r=>r.trace.filter(t=>/^memory:(psyche|echoes)-instruction$/.test(t.source)).map(t=>t.source);
  assert.deepEqual(instructions(run({psycheEnabled:false})),['memory:echoes-instruction']);
