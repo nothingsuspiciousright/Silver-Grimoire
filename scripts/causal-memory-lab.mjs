@@ -12,6 +12,9 @@ import {replayAnima} from '../lib/world-pulse/anima.mjs';
 import {activeLinks,inheritStableMemory} from '../lib/stable-memory.js';
 import {evidenceRowMap} from '../lib/evidence-sources.js';
 import {createLocalTokenizer} from '../lib/local-tokenizer.js';
+import {awaken} from '../lib/astral-awakening.js';
+import {localE5} from '../lib/semantic-resonance.js';
+import {localRerank} from '../lib/semantic-reranker.js';
 
 const sha=s=>createHash('sha256').update(s).digest('hex'),preset=defaultPreset();
 const TOTAL=840,RECENT=16,settings={context:100000,output:8000};
@@ -55,6 +58,39 @@ const worlds=[
    {id:'foil',q:'Почему задержали открытие западной галереи?',target:['foil']}
   ]}
 ];
+// Additional fixed questions, not used to tune the original results.
+const holdouts={
+ harbor:[
+  {id:'holdout-cause',q:'К чему привело повреждение охристой печати?',target:['cause','middle','effect']},
+  {id:'holdout-middle',q:'Из-за чего не выдали разрешение на выход в море?',target:['cause','middle','effect']},
+  {id:'holdout-foil',q:'Из-за чего задержался дневной грузовой рейс?',target:['foil']},
+  {id:'holdout-belief',q:'Кто или что на самом деле сбило расписание станции?',target:['correction']},
+  {id:'holdout-unrelated',q:'Каким был цвет платья мэра на балу?',target:[]}
+ ],
+ conservatory:[
+  {id:'holdout-cause',q:'What happened after the little copper fastener snapped?',target:['cause','middle','effect']},
+  {id:'holdout-middle',q:'Why did the caretaker shut the greenhouse?',target:['cause','middle','effect']},
+  {id:'holdout-foil',q:'What held up the west gallery opening?',target:['foil']},
+  {id:'holdout-belief',q:'Was the sign deliberately altered, or did something else erase it?',target:['correction']},
+  {id:'holdout-unrelated',q:'What was the color of the mayor’s dress at the ball?',target:[]}
+ ]
+};
+const challenges={
+ harbor:[
+  {id:'challenge-effect',q:'Почему экспедиция осталась на берегу после наступления ночи?',target:['cause','middle','effect']},
+  {id:'challenge-middle',q:'Что случилось с разрешением на отправление судна?',target:['cause','middle','effect']},
+  {id:'challenge-unrelated-1',q:'Почему врачу пришлось уехать из больницы?',target:[]},
+  {id:'challenge-unrelated-2',q:'Куда плотник убрал инструменты после работы?',target:[]},
+  {id:'challenge-unrelated-3',q:'На каком этаже гостиницы остановилась певица?',target:[]}
+ ],
+ conservatory:[
+  {id:'challenge-effect',q:'Why did the show end up in the municipal building?',target:['cause','middle','effect']},
+  {id:'challenge-middle',q:'What prompted the keeper to lock the glasshouse?',target:['cause','middle','effect']},
+  {id:'challenge-unrelated-1',q:'Why did the doctor leave the hospital?',target:[]},
+  {id:'challenge-unrelated-2',q:'Where did the carpenter put his tools after work?',target:[]},
+  {id:'challenge-unrelated-3',q:'Which hotel floor was the singer staying on?',target:[]}
+ ]
+};
 function row(world,i,prose,ops=[],notes=[]){
  const mes='<ru>'+prose+'</ru>\n'+(notes.length?'<!--SC_MEMORY\n'+notes.join('\n')+'\n-->\n':'')+(ops.length?'<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n':'')+'<en><details closed><summary>recap</summary>Ordinary narrative continued.</details></en>';
  return {mes,extra:{generation_identity:{user:world.player}},_memoryRef:{id:world.id+'-'+i,hash:sha(mes)}};
@@ -117,17 +153,19 @@ async function build(world){
  const pulseEdited=replayAnima(notDisclosed);
  return {world,rows,s,ids,links,accepted,secretAt,beliefAt,disclosureAt,pulseBefore,pulseAfter,pulseEdited};
 }
-export async function runCausalLab({useTokenizer=true}={}){
+export async function runCausalLab({useTokenizer=true,embed=null,rerank=null,denseTimeout=120000,holdout=false,challenge=false}={}){
  let tokenizer=null;
  if(useTokenizer)try{const e=await createLocalTokenizer().prepare('gemini-4-neon');if(e)tokenizer={estimate:s=>e.count(s)+6,memoize:true,method:e.name,name:e.name}}catch{}
  const results=[],safety=[];
  for(const world of worlds){
   const {rows,s,ids,links,accepted,beliefAt,disclosureAt,pulseBefore,pulseAfter,pulseEdited}=await build(world),before=JSON.stringify(s);
   const run=(draft,budget=6000,memory=s,rs=rows)=>compile({rows:rs,memory:{...memory,budget},preset,persona:{name:world.player},settings,draft},tokenizer);
-  for(const budget of [6000,24000])for(const q of world.queries){
-   const p=run(q.q,budget),mem=memoryText(p),verified=verifiedText(p);
+  for(const budget of [6000,24000])for(const q of (challenge?challenges[world.id]:holdout?holdouts[world.id]:world.queries)){
+   const input={rows,memory:{...s,budget},preset,persona:{name:world.player},settings,draft:q.q};
+   const awakening=embed?await awaken(input,{enabled:true,embed,timeout:denseTimeout,bge:!!rerank,...(rerank?{rerank}: {})}):null;
+   const p=awakening?compile(awakening.input,tokenizer):run(q.q,budget),mem=memoryText(p),verified=verifiedText(p);
    const delivered=world.facts.filter(f=>mem.includes(f.text)).map(f=>f.id);
-   results.push({world:world.id,budget,query:q.id,targets:q.target,delivered,hits:q.target.filter(id=>delivered.includes(id)).length,edgeCount:p.memory.evidence.graph?.selectedLinkIds?.length??0,blocked:p.blocked,tokens:p.budget.memoryBudget?.delivered??0,beliefPromoted:verified.split('\n').some(l=>l.includes(world.belief)&&!/BELIEF|SUBJECTIVE|HISTOR/i.test(l))});
+   results.push({world:world.id,budget,query:q.id,targets:q.target,delivered,hits:q.target.filter(id=>delivered.includes(id)).length,edgeCount:p.memory.evidence.graph?.selectedLinkIds?.length??0,falseChain:!q.target.includes('cause')&&(p.memory.evidence.graph?.selectedLinkIds?.length??0)>0,...(awakening?{awakening:{status:awakening.status,ms:awakening.ms,indexed:awakening.indexed??0,hits:awakening.hits??0,sourceState:awakening.sourceState,rerankState:awakening.rerankState,admittedRanks:awakening.ranking?.items.filter(h=>h.admitted).map(h=>({id:h.id,e5Rank:h.e5Rank,bgeRank:h.bgeRank,bgeScore:h.bgeScore,similarity:h.similarity})),targetRanks:q.target.map(id=>({target:id,...(awakening.ranking?.items.find(h=>h.id===ids.get(id))??{})}))}}:{}),blocked:p.blocked,tokens:p.budget.memoryBudget?.delivered??0,beliefPromoted:verified.split('\n').some(l=>l.includes(world.belief)&&!/BELIEF|SUBJECTIVE|HISTOR/i.test(l))});
   }
   const beforeBelief=rows.slice(0,Math.ceil((beliefAt+1)/80)*80+RECENT+4),historical=inheritStableMemory(s,sourceRefs(beforeBelief)),bp=run(world.belief,24000,historical,beforeBelief);
   const body=memoryText(bp),p=run(world.disclosure,24000),wire=memoryText(p),secretLines=verifiedText(p).split('\n').filter(line=>line.includes(world.secret));
@@ -136,9 +174,9 @@ export async function runCausalLab({useTokenizer=true}={}){
   const know=state=>state.active.find(x=>x.id==='archive_phrase')?.known??[];
   safety.push({world:world.id,rows:rows.length,volumes:s.volumes.length,facts:s.facts.length,links,accepted:accepted.length,revokedLink:broken.length<accepted.length||accepted.length===0,before:know(pulseBefore),after:know(pulseAfter),edited:know(pulseEdited),audienceExpected:[world.owner,world.holder],recipient:world.recipient,outsider:world.outsider,hiddenScope:secretLines.length>0&&secretLines.every(l=>l.includes('HIDDEN')&&!l.includes(world.outsider)),beliefAttributed:body.includes('SUBJECTIVE BELIEF')&&body.includes(world.holder),noFutureFact:!body.includes(world.disclosure),guard:wire.includes('archive_phrase')||wire.includes(world.secret),unchanged:before===JSON.stringify(s)});
  }
- return {tokenizer:tokenizer?.name??'estimate',results,safety,summary:{queries:results.length,targets:results.reduce((n,r)=>n+r.targets.length,0),hits:results.reduce((n,r)=>n+r.hits,0),linksOffered:safety.flatMap(w=>w.links).filter(l=>l.found).length,linksExpected:safety.flatMap(w=>w.links).length,linksAccepted:safety.reduce((n,w)=>n+w.accepted,0),blocked:results.filter(r=>r.blocked).length,overBudget:results.filter(r=>r.tokens>r.budget).length,beliefPromoted:results.filter(r=>r.beliefPromoted).length}};
+ return {tokenizer:tokenizer?.name??'estimate',results,safety,summary:{queries:results.length,targets:results.reduce((n,r)=>n+r.targets.length,0),hits:results.reduce((n,r)=>n+r.hits,0),linksOffered:safety.flatMap(w=>w.links).filter(l=>l.found).length,linksExpected:safety.flatMap(w=>w.links).length,linksAccepted:safety.reduce((n,w)=>n+w.accepted,0),blocked:results.filter(r=>r.blocked).length,overBudget:results.filter(r=>r.tokens>r.budget).length,beliefPromoted:results.filter(r=>r.beliefPromoted).length,falseChains:results.filter(r=>r.falseChain).length}};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const result=await runCausalLab({useTokenizer:!process.argv.includes('--estimate')});
+ const result=await runCausalLab({useTokenizer:!process.argv.includes('--estimate'),embed:process.argv.includes('--dense')?localE5:null,rerank:process.argv.includes('--bge')?localRerank:null,holdout:process.argv.includes('--holdout'),challenge:process.argv.includes('--challenge')});
  console.log(JSON.stringify(result,null,2));
 }

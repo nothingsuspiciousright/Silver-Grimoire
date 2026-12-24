@@ -67,3 +67,25 @@ test('Synergy preserves every admitted cross hit and adds E5 only outside the fo
  const stale=await rerankSynergy(result,records,{rerank,limit:24});
  assert(!stale.hits.some(h=>h.id==='r0'));
 });
+
+test('crowded public event templates diversify BGE candidates within the same limit, not storage',async()=>{
+ const records=new Map(Array.from({length:80},(_,i)=>['r'+i,{kind:'genesis',category:'event',scope:'current',text:'The clerk inspects the cargo. Entry '+i}]));
+ records.set('target',{kind:'genesis',category:'event',scope:'current',text:'The council moved the exhibition.'});
+ records.set('hidden',{kind:'genesis',category:'event',scope:'current',hidden:true,knows:['A'],text:'The clerk inspects the cargo. Entry 300'});
+ records.set('stale',{kind:'genesis',category:'event',scope:'current',text:'Changed source.'});
+ const ranked=[...records].map(([id,f],i)=>({id,digest:sha(id==='stale'?'old':f.text),similarity:.8-i*.001}));
+ const query='Why was the show relocated?',before=structuredClone([...records]),calls=[];
+ const run=(query,score)=>rerankDense({query,ranked,hits:[]},records,{limit:24,rerank:async(q,docs)=>{calls.push(...docs);return docs.map(d=>d===records.get('target').text?score:-11)}});
+ const strong=await run(query,-4);
+ assert.equal(strong.crossEvaluated,4);
+ assert.equal(strong.hits[0].id,'target');
+ assert(calls.includes(records.get('hidden').text));
+ assert(!calls.includes(records.get('stale').text));
+ assert.deepEqual([...records],before);
+ calls.length=0;
+ const weak=await run(query,-10);
+ assert.equal(weak.hits.length,0,'weak contrast cannot admit a candidate from beyond the original window');
+ const numbered=await run('Entry 40',-4);
+ assert.equal(numbered.crossEvaluated,24);
+ assert(!numbered.crossRanked.some(h=>h.id==='target'),'numeric cues retain the ordinary shortlist');
+});
