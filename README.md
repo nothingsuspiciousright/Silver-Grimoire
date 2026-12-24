@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/silver-astrolabe.svg" width="112" height="112" alt="Silver Grimoire astrolabe"></p>
+
 # ✧ Silver Grimoire
 
 *Part of the Starlight Constellations ecosystem.*
@@ -12,7 +14,7 @@
 
 > Starlight is a working RP client under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. Active development takes place on [`experiment/silly-streaming`](https://github.com/nothingsuspiciousright/Silver-Grimoire/tree/experiment/silly-streaming). The `main` branch carries the current working preview with its diagnostic tools intact; subsequent stable snapshots will be promoted from the development branch. Neither this snapshot nor the active development branch is a certified stable release.
 
-[How it works](docs/ARCHITECTURE.md) · [SillyTavern compatibility](#sillytavern-compatibility) · [Offline test laboratory](docs/release-laboratory.md) · [Current release gates](docs/FINAL-ASCENSION.md)
+[Quick start](docs/QUICKSTART.md) · [Быстрый старт](docs/QUICKSTART.ru.md) · [How it works](docs/ARCHITECTURE.md) · [SillyTavern compatibility](#sillytavern-compatibility) · [Offline test laboratory](docs/release-laboratory.md) · [Current release gates](docs/FINAL-ASCENSION.md)
 
 ## Why Starlight?
 
@@ -70,6 +72,8 @@ Compatibility is tested at the **outbound HTTP boundary**, not merely by importi
 
 ## Run locally
 
+New here? Follow the [Quick start](docs/QUICKSTART.md) or [руководство на русском](docs/QUICKSTART.ru.md), from installation to your first saved reply.
+
 Requirements: Git, Node.js **22 or newer**, npm and a modern browser. A configured provider is needed for AI generation, but not for reading, searching, editing or building a local prompt preview.
 
 ```sh
@@ -91,6 +95,8 @@ Open **http://127.0.0.1:8787**. On Android run the commands inside Termux; on Wi
 The default server is local; selected prompt content is sent to the configured model provider when you generate. Local-first does not mean the selected remote model runs offline. Provider charges and caching depend on that provider.
 
 ## What has actually been tested?
+
+A clean checkout of the active preview was installed using the documented commands. Two independent desktop/mobile Chromium walkthroughs imported a V2 card and an ST preset, configured a loopback model through the UI, sent and saved a real reply, and reopened it without duplicate requests. Native Windows and Termux were not separately executed in those walkthroughs.
 
 The [offline release laboratory](docs/release-laboratory.md) (24 December 2026) uses disposable synthetic stories, local mock providers and actual compilation/recovery paths, not private user stories.
 
