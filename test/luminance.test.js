@@ -17,3 +17,13 @@ test('Luminance preserves stable message marks, snapshots and library backup wit
  await assert.rejects(store.mutate({...base,kind:'moon'}),e=>e.status===409);await store.mutate({op:'remove',id:moon.item.id});assert.equal((await store.marks(story)).length,1);
  const backup=join(root,'backup'),restored=join(root,'restored');await makeBackup(data,backup);await restoreBackup(backup,restored);assert.equal((await createLuminance(restored,n).list()).total,2);
 });
+
+test('lunar bookmarks keep multiple favorite episodes while reading ribbon moves only within its story',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-ribbon-'));t.after(()=>rm(root,{recursive:true,force:true}));const n=createNarrative(root,createLibrary(root)),store=createLuminance(root,n);
+ let a=await n.create({title:'First',text:'One'}),b=await n.create({title:'Other',text:'Other story'});
+ a=await n.mutate(a.id,{op:'append',revision:a.revision,text:'Two'});const ids=(await n.snapshot(a.id)).rowIds,other=(await n.snapshot(b.id)).rowIds[0];
+ const mark=(story,message,kind)=>store.mutate({op:'add',story:story.id,message,revision:story.revision,kind});
+ await mark(a,ids[0],'moon');await mark(a,ids[1],'moon');await mark(a,ids[0],'ribbon');await mark(b,other,'ribbon');await mark(a,ids[1],'ribbon');
+ const list=await store.marks(a.id);assert.equal(list.filter(x=>x.kind==='moon').length,2);assert.deepEqual(list.filter(x=>x.kind==='ribbon').map(x=>x.message),[ids[1]]);
+ assert.deepEqual((await store.marks(b.id)).filter(x=>x.kind==='ribbon').map(x=>x.message),[other]);
+});

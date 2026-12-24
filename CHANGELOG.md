@@ -8,7 +8,7 @@ Changes are listed for the development preview. A release number and the promoti
 
 - Mobile-first virtual reader with bounded rendering, compact celestial controls, configurable typography, weather, and independent global/story appearance. Moon Garden reuses the Plain Doll’s pale moon, white petals and silver mist in May–August or explicitly summer scenes with moonlight, evening, twilight or night (including compatible festival/fair/hanami scenes); it has its own preview and toggle, and bounded stillframes.
 - Scene Finder: incremental local indexing, results grouped by related chat branches, deduplicated shared messages, cancellable searches, progress, and transparent damaged-history diagnostics with original-file export.
-- Cleaner character and persona libraries, contextual message actions, and compact headers. Choose V or the Plain Doll as the home guardian; their greetings and correspondence are independent while the letter collection is retained.
+- Cleaner character and persona libraries, contextual message actions, and compact headers. Lunar Bookmarks retain multiple favorite scenes; Reading Ribbon stores one reading position per story and is edited only in book mode. Choose V or the Plain Doll as the home guardian; their greetings and correspondence are independent while the letter collection is retained.
 
 ### Living story memory
 

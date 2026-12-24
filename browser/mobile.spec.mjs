@@ -60,14 +60,14 @@ test('shared mobile panel header stays compact across section titles',async({pag
  for(const g of [geometry.initial,geometry.long]){expect(g.height).toBeLessThanOrEqual(46);expect(g.icon).toBeLessThanOrEqual(24);expect(g.kicker).toBe('none')}
 });
 
-test('reading ribbon stays attached to the message top seam in every portrait composition',async({page})=>{
+test('book reading ribbon keeps a large hit target and a small top-seam ornament',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto('/');
  const boxes=await page.evaluate(()=>{
-  document.body.dataset.avatars='on';document.body.dataset.reading='normal';document.documentElement.style.setProperty('--avatar-size','96px');
+  document.body.dataset.avatars='on';document.body.dataset.reading='book';document.documentElement.style.setProperty('--avatar-size','96px');
   const m=document.createElement('article');m.className='message has-portrait assistant';m.style.cssText='position:fixed;left:3px;right:3px;top:100px';
-  m.innerHTML='<div class="tarot-rail"><div class="tarot-stick"><button class="tarot-card"></button></div></div><div class="heading">Story</div><div class="scene-header">Scene</div><div class="body">Prose</div><button class="reading-ribbon" aria-label="Убрать ленту чтения">⌑</button>';
-  document.body.append(m);const out=[];for(const layout of ['side','header','center']){document.body.dataset.mobilePortrait=layout;const a=m.getBoundingClientRect(),b=m.querySelector('.reading-ribbon').getBoundingClientRect(),style=getComputedStyle(m);out.push({top:b.top-a.top-parseFloat(style.borderTopWidth),left:b.left-a.left-parseFloat(style.borderLeftWidth),width:b.width,height:b.height})}m.remove();return out
- });for(const b of boxes){expect(Math.abs(b.top)).toBeLessThan(1.1);expect(b.left).toBeGreaterThanOrEqual(0);expect(b.left).toBeLessThanOrEqual(6.1);expect(b.width).toBeCloseTo(9,0);expect(b.height).toBeCloseTo(22,0)}
+  m.innerHTML='<div class="tarot-rail"><div class="tarot-stick"><button class="tarot-card"></button></div></div><div class="heading">Story</div><div class="scene-header">Scene</div><div class="body">Prose</div><button class="reading-ribbon book-ribbon-control" aria-pressed="true" aria-label="Убрать ленту чтения">⌑</button>';
+  document.body.append(m);const out=[];for(const layout of ['side','header','center']){document.body.dataset.mobilePortrait=layout;const a=m.getBoundingClientRect(),b=m.querySelector('.reading-ribbon').getBoundingClientRect(),style=getComputedStyle(m);out.push({top:b.top-a.top-parseFloat(style.borderTopWidth),left:b.left-a.left-parseFloat(style.borderLeftWidth),width:b.width,height:b.height,ornamentWidth:parseFloat(getComputedStyle(m.querySelector('.reading-ribbon'),'::before').width),ornamentHeight:parseFloat(getComputedStyle(m.querySelector('.reading-ribbon'),'::before').height)})}m.remove();return out
+ });for(const b of boxes){expect(Math.abs(b.top)).toBeLessThan(1.1);expect(b.left).toBeGreaterThanOrEqual(0);expect(b.left).toBeLessThanOrEqual(6.1);expect(b.width).toBeCloseTo(28,0);expect(b.height).toBeCloseTo(30,0);expect(b.ornamentWidth).toBeCloseTo(9,0);expect(b.ornamentHeight).toBeCloseTo(22,0)}
 });
 
 

@@ -53,10 +53,30 @@ test('working story create, append, edit, swipe, undo, branch and draft',async({
  await row.getByRole('button',{name:'Снять лунную закладку'}).click();await expect(row.locator('.lunar-bookmark')).toHaveCount(0);
  });
 
- test('reading ribbon toggles without retired reactions',async({page})=>{
+ test('reading ribbon is book-only, moves within one story and remains in Luminance',async({page})=>{
  const name='Reading '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
- const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');await row.getByRole('button',{name:'Действия сообщения'}).click();await row.getByRole('button',{name:'Оставить ленту чтения'}).click();await expect(row.locator('.reading-ribbon')).toBeVisible();
- await expect(row.getByRole('button',{name:'Поставить реакцию'})).toHaveCount(0);await row.locator('.reading-ribbon').click();await expect(row.locator('.reading-ribbon')).toHaveCount(0);const actions=row.getByRole('button',{name:'Действия сообщения'});if(await actions.getAttribute('aria-expanded')!=='true')await actions.click();await expect(row.getByRole('button',{name:'Оставить ленту чтения'})).toBeVisible();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');
+ await row.getByRole('button',{name:'Действия сообщения'}).click();
+ await expect(row.getByRole('button',{name:'Лунная закладка'})).toBeVisible();
+ await expect(row.getByRole('button',{name:'Оставить ленту чтения'})).toHaveCount(0);
+ await expect(row.getByRole('button',{name:'Поставить реакцию'})).toHaveCount(0);
+ await row.getByRole('button',{name:'Лунная закладка'}).click();await expect(row.locator('.lunar-bookmark')).toBeVisible();
+ // Append a second message before opening the quiet book reader.
+ await page.evaluate(async()=>{const n=await import('/narrative.js'),s=n.currentStory();const r=await fetch('/api/stories/'+s.id,{method:'POST',headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},body:JSON.stringify({op:'append',revision:s.revision,text:'Next page',role:'user'})});if(!r.ok)throw Error(await r.text());await n.openStory(s.id,0)});
+ const second=page.locator('.message[data-id="1"]');await expect(second.locator('.body')).toHaveText('Next page');
+ await page.locator('#book-toggle').click();await expect(page.locator('body')).toHaveAttribute('data-reading','book');
+ await expect(row.getByRole('button',{name:'Действия сообщения'})).toHaveCount(0);
+ await row.getByRole('button',{name:'Оставить ленту чтения'}).click();await expect(row.getByRole('button',{name:'Убрать ленту чтения'})).toHaveAttribute('aria-pressed','true');
+ await second.getByRole('button',{name:'Оставить ленту чтения'}).click();
+ await expect(row.getByRole('button',{name:'Оставить ленту чтения'})).toHaveAttribute('aria-pressed','false');
+ await expect(second.getByRole('button',{name:'Убрать ленту чтения'})).toHaveAttribute('aria-pressed','true');
+ await page.locator('#book-toggle').click();await expect(page.locator('body')).toHaveAttribute('data-reading','normal');
+ await expect(page.locator('.book-ribbon-control')).toHaveCount(0);await expect(row.locator('.lunar-bookmark')).toBeVisible();
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="luminance"]').click();
+ await page.getByRole('button',{name:/Reading Ribbon/}).click();await expect(page.locator('.luminance-card')).toHaveCount(1);await expect(page.locator('.luminance-card')).toContainText('Next page');
+ await page.getByRole('button',{name:'К сообщению',exact:true}).click();
+ await expect(page.locator('body')).toHaveAttribute('data-reading','book');
+ await second.getByRole('button',{name:'Убрать ленту чтения'}).click();await expect(second.getByRole('button',{name:'Оставить ленту чтения'})).toHaveAttribute('aria-pressed','false');
  });
 
 test('selection marginalia underlines exact text and permits edit/remove',async({page})=>{

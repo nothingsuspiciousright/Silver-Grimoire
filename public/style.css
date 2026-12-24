@@ -2139,3 +2139,23 @@ body[data-motion=off] .guardian-petal,body[data-weather-effects=off] .guardian-p
 
 /* Keep both words of the home masthead visible, even on a narrow phone. */
 @media(max-width:350px){.masthead #brand-title[data-story=false] #brand-subtitle:not([hidden]){display:block}}
+
+
+/* Reading Ribbon: a quiet bookmark control only in the book reader. The
+   visible active ribbon remains attached to the top seam; the hit target is
+   larger than the ornament for touch and keyboard use. */
+.message > .reading-ribbon.book-ribbon-control{
+ inset:0 auto auto 0;width:28px;height:30px;min-width:28px;min-height:30px;
+ display:grid;place-items:center;background:transparent;clip-path:none;
+ color:var(--muted);opacity:.5;outline-offset:1px;
+}
+.book-ribbon-control svg{width:15px;height:15px;display:block}
+.message > .book-ribbon-control:focus-visible,.message > .book-ribbon-control:hover{opacity:1}
+.message > .book-ribbon-control[aria-pressed=true]{opacity:1}
+.book-ribbon-control[aria-pressed=true] svg{visibility:hidden}
+.book-ribbon-control[aria-pressed=true]::before{
+ content:'';position:absolute;left:3px;top:0;width:9px;height:22px;
+ background:linear-gradient(90deg,#77737f,#c5c0ca,#85808e);
+ clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);
+}
+body:not([data-reading=book]) .book-ribbon-control{display:none!important}

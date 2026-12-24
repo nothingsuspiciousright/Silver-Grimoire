@@ -332,6 +332,7 @@ export function mountStoryLuminance(parent,close){
  mountLuminance(parent,{current:currentStory,changed:id=>{if(active?.id===id)refreshMarks(id)},locate:async(target,guard)=>{
   if(!await openStory(target.story,target.index,guard))return;
   if(target.kind==='gold'&&target.variant!==target.chosen){if(active.revision!==target.revision||active.rowIds[target.index]!==target.message)throw Error('История изменилась; открой запись заново');if(!await operation({op:'select',message:target.message,variant:target.variant},target.index))throw Error('Не удалось открыть вариант')}
+  if(target.kind==='ribbon'&&document.body.dataset.reading!=='book')$('book-toggle').click();
   close();if(target.changed){showStatus('Исходный текст изменился; первоначальный фрагмент сохранён в Luminance.',{ttl:12000})}
  }});
 }
