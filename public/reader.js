@@ -8,6 +8,7 @@ import {streamProjection,cleanCopy,displaySpaces} from './manuscript-core.js';
 import {createDisplayPipeline} from './display-regex.js';
 import {createVerseSequence,showPoeticWait,mountPoeticWait} from './poetic-wait.js';
 import {decorateHerbarium} from './gentle-wonders.js';
+import {createStatusBanner} from './status-banner.js';
 const $=id=>document.getElementById(id);
 const view=$('viewport'),canvas=$('canvas'),status=$('status'),mode=$('mode');
 let worker,epoch=0,count=0,heights=[],prefix=new HeightIndex([]),frame=0,request=0,pending=new Map(),cache=new Map(),nodes=new Map(),selected=new Map(),pendingSizes=new Map(),sizeFrame=0;
@@ -52,24 +53,14 @@ const inlineDrafts=new Map();let eraseSelection=null,marginTarget=null,marginTim
 const selectionBox=textEl('div','selection-tools',''),marginBox=textEl('div','margin-popover','');selectionBox.hidden=marginBox.hidden=true;document.body.append(selectionBox,marginBox);
 const currentEdit=()=>working&&inlineDrafts.get(working.id);
 function editFor(row){const e=currentEdit(),t=working?.editTicket?.(row);return e&&t?.message===e.ticket.message?e:null}
-let copyNotice=null;
-function clearCopyNotice(){if(copyNotice)clearTimeout(copyNotice.timer);copyNotice=null}
-function note(message){clearCopyNotice();status.classList.remove('quiet-status');status.textContent=message}
-// A second successful copy restarts the five-second notification; unrelated
-// status updates and a newly opened chat must never be overwritten by its timer.
+const statusBanner=createStatusBanner(status),readerIndexOwner=Symbol('reader-index');
+export const showStatus=(text,options)=>statusBanner.show(text,options);
+export const clearStatus=owner=>statusBanner.clear(owner);
+function note(message){showStatus(message,{ttl:12000})}
 const emptySendHint='Напиши сообщение или выбери повтор/продолжение ответа.';
-export function showEmptySendHint(){note(emptySendHint)}
-export function clearEmptySendHint(){
- if(copyNotice?.prior.text===emptySendHint)copyNotice.prior={text:'',quiet:true};
- if(status.textContent===emptySendHint){status.textContent='';status.classList.add('quiet-status')}
-}
-function showCopyNotice(message){
- const previous=copyNotice;
- const prior=previous&&previous.epoch===epoch&&status.textContent===previous.message&&!status.classList.contains('quiet-status')?previous.prior:{text:status.textContent,quiet:status.classList.contains('quiet-status')};
- clearCopyNotice();status.classList.remove('quiet-status');status.textContent=message;
- const notice={message,prior,epoch,timer:0};copyNotice=notice;
- notice.timer=setTimeout(()=>{if(copyNotice!==notice)return;copyNotice=null;if(epoch!==notice.epoch||status.textContent!==message||status.classList.contains('quiet-status'))return;status.textContent=prior.text;status.classList.toggle('quiet-status',prior.quiet||!prior.text)},5000);
-}
+export function showEmptySendHint(){showStatus(emptySendHint)}
+export function clearEmptySendHint(){statusBanner.clearText(emptySendHint)}
+function showCopyNotice(message){statusBanner.copy(message)}
 function clearErase(){if(eraseSelection?.quote)eraseSelection.quote.hidden=true;eraseSelection=null;selectionBox.hidden=true;selectionBox.replaceChildren()}
 function closeMargin(){clearTimeout(marginTimer);marginTarget=null;marginBox.hidden=true;marginBox.replaceChildren()}
 function placePopup(box,r){box.hidden=false;const w=box.offsetWidth,h=box.offsetHeight,x=Math.max(6,Math.min(innerWidth-w-6,r.left)),y=r.bottom+5+h<=innerHeight-8?r.bottom+5:Math.max(6,r.top-h-5);box.style.left=x+'px';box.style.top=y+'px'}
@@ -210,7 +201,7 @@ const regexNotice=document.createElement('button');regexNotice.type='button';reg
 function clearRegexNotice(){regexNoticeRefs=[];regexNotice.hidden=true;regexNotice.textContent=''}
 function showRegexNotice(refs){const seen=new Set(regexNoticeRefs.map(x=>JSON.stringify(x)));for(const ref of refs){const key=JSON.stringify(ref);if(!seen.has(key)){seen.add(key);regexNoticeRefs.push(ref)}}regexNotice.textContent='Native compatibility · HTML display skipped: '+[...new Set(regexNoticeRefs.map(x=>x.name))].join(', ')+' ↗';regexNotice.title='Открыть и подсветить эти регексы';regexNotice.hidden=false;}
 regexNotice.onclick=()=>{const refs=regexNoticeRefs.slice();clearRegexNotice();document.dispatchEvent(new CustomEvent('starlight:regex-diagnostic',{detail:{refs}}))};
-const display=createDisplayPipeline((row,value)=>{if(cache.get(row.id)!==row)return;row.displayText=value;if(!liveRow(row.id)&&value!==row.text)replaceRow(row.id,row);schedule()},(message,refs)=>{if(refs?.length){showRegexNotice(refs);return}status.classList.remove('quiet-status');status.textContent=message});
+const display=createDisplayPipeline((row,value)=>{if(cache.get(row.id)!==row)return;row.displayText=value;if(!liveRow(row.id)&&value!==row.text)replaceRow(row.id,row);schedule()},(message,refs)=>{if(refs?.length){showRegexNotice(refs);return}showStatus(message,{ttl:12000})});
 let signature='',identity='',saveTimer=0,started=0,firstText=false,origin=0,segment=null,restore=null,width=0,resizeFrame=0;
 const freshMetrics=()=>({indexMs:null,firstMs:null,firstAfterIndexMs:null,maxDom:0,maxCache:0,maxBytes:0,requests:0,heightUpdates:0,longTasks:0,maxLongTask:0});
 let metrics=freshMetrics();
@@ -584,13 +575,13 @@ function render(){
  metrics.maxDom=Math.max(metrics.maxDom,nodes.size);metrics.maxCache=Math.max(metrics.maxCache,cache.size);metrics.maxBytes=Math.max(metrics.maxBytes,bytes);
  const label=(position+1)+' / '+count;if($('position').textContent!==label)$('position').textContent=label;
  const diag=nodes.size+' DOM · '+cache.size+' cached · '+(bytes/1048576).toFixed(1)+' MiB'+(pending.size?' · loading':'')+(segment?.segmented?' · segmented':'');if($('diagnostic').textContent!==diag)$('diagnostic').textContent=diag;
- if(!firstText&&cache.has(anchor)){firstText=true;metrics.firstMs=Math.round(performance.now()-started);metrics.firstAfterIndexMs=Math.max(0,metrics.firstMs-metrics.indexMs);status.textContent+=' · first text '+metrics.firstMs+' ms'}
+ if(!firstText&&cache.has(anchor)){firstText=true;metrics.firstMs=Math.round(performance.now()-started);metrics.firstAfterIndexMs=Math.max(0,metrics.firstMs-metrics.indexMs);statusBanner.append(readerIndexOwner,' · first text '+metrics.firstMs+' ms')}
  if(document.activeElement!==$('number')&&Number($('number').value)!==position+1)$('number').value=position+1;
  clearTimeout(saveTimer);saveTimer=setTimeout(save,300);
 }
 function reset(){
  clearComposerFrost();savedComposerCold=false;composerSceneTicket++;liveSceneText=null;liveSceneCold=null;
- clearCopyNotice();
+ clearStatus();
  expandedHistory=false;recentControl.hidden=true;clearErase();closeMargin();closePostMenu();
  activeWeather?.removeAttribute('data-weather-active');activeWeather=null;syncOriginalWeather(null);syncStillWeather([],null);syncSoundscapeScene([]);activeHeader?.removeAttribute('data-header-current');activeHeader=null;
  clearTimeout(saveTimer);clearTimeout(scrollIdle);scrollIdle=0;delete view.dataset.scrolling;cancelAnimationFrame(liveFrame);liveFrame=0;readingWindow=null;cancelAnimationFrame(frame);frame=0;cancelAnimationFrame(sizeFrame);sizeFrame=0;cancelAnimationFrame(resizeFrame);resizeFrame=0;
@@ -608,13 +599,13 @@ export function openHistory(f,options=null){
  if(!(f instanceof File))return;
  cancelHomeMotion();save();epoch++;worker?.terminate();reset();working=options;configureDisplay();initialAnchor=options?.anchor??null;document.dispatchEvent(new CustomEvent('starlight:opening',{detail:{working:!!options,id:options?.id??null}}));started=performance.now();metrics=freshMetrics();$('file').value='';$('cancel').hidden=false;$('cancel').disabled=false;
  worker=new Worker('/reader-worker.js',{type:'module'});
- worker.onerror=e=>{status.classList.remove('quiet-status');status.textContent='Ошибка чтения: '+e.message;pending.clear();readingWindow=null};
+ worker.onerror=e=>{showStatus('Ошибка чтения: '+e.message,{ttl:15000});pending.clear();readingWindow=null};
  worker.onmessage=({data:m})=>{
   if(m.epoch!==epoch)return;
-  if(m.type==='progress'){status.textContent='Индексирование файла: '+m.percent+'%';return}
+  if(m.type==='progress'){statusBanner.owned(readerIndexOwner,'Индексирование файла: '+m.percent+'%');return}
   if(m.type==='opened'){
    sourceCount=count=m.count;requestComposerScene();if(working?.revealNonstream){startSavedReveal(count-1);delete working.revealNonstream}document.body.dataset.reader='open';identity=working?'story:'+working.id:m.identity;document.dispatchEvent(new CustomEvent('starlight:opened',{detail:{name:m.name,working:!!working}}));heights=new Float64Array(count).fill(ESTIMATE);if(count)heights[0]+=EPIGRAPH;prefix=new HeightIndex(heights);width=view.clientWidth;messageGap=Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--message-gap'))||12;metrics.indexMs=Math.round(performance.now()-started);
-   status.classList.add('quiet-status');status.textContent=m.name+' · '+count+' сообщений · '+(working?'история':'только чтение')+' · index '+metrics.indexMs+' ms';$('number').max=count;
+   statusBanner.owned(readerIndexOwner,m.name+' · '+count+' сообщений · '+(working?'история':'только чтение')+' · index '+metrics.indexMs+' ms',{quiet:true});$('number').max=count;
    for(const id of ['first','last','number','jump'])$(id).disabled=!count;
    if(!count){document.dispatchEvent(new Event('starlight:empty-story'));return}
    let saved;try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')[identity]}catch{}
@@ -623,9 +614,9 @@ export function openHistory(f,options=null){
   if(m.type==='composer-scene'){if(m.ticket===composerSceneTicket){savedComposerCold=m.cold===true;updateComposerScene()}return}
   if(m.type==='row'&&m.request===request){const row=m.row;if(pending.get(row.id)!==m.request)return;pending.delete(row.id);cache.delete(row.id);cache.set(row.id,row);if(live&&row.id===sourceCount-1)live.base=row;if(!liveRow(row.id))replaceRow(row.id,row);schedule();return}
   if(m.type==='done'&&m.request===request){pending.clear();readingWindow=null;schedule();return}
-  if(m.type==='error'){status.classList.remove('quiet-status');status.textContent=m.text}
+  if(m.type==='error'){showStatus(m.text,{ttl:15000})}
  };
- status.classList.remove('quiet-status');status.textContent='Индексирование…';worker.postMessage({type:'open',epoch,file:f,allowEmpty:!!options});
+ showStatus('Индексирование…',{owner:readerIndexOwner,ttl:null});worker.postMessage({type:'open',epoch,file:f,allowEmpty:!!options});
 }
 $('file').addEventListener('change',()=>openHistory($('file').files?.[0]));
 view.addEventListener('scroll',()=>{const y=logicalTop();if(internalScrollTop!==null&&Math.abs(y-internalScrollTop)<1){internalScrollTop=null}else if(Math.abs(y-lastUserTop)>1){scrollUp=y<lastUserTop;internalScrollTop=null}lastUserTop=y;if(!selectionBox.contains(document.activeElement))clearErase();if(!marginBox.contains(document.activeElement))closeMargin();if(!view.dataset.scrolling)view.dataset.scrolling='true';clearTimeout(scrollIdle);scrollIdle=setTimeout(()=>{delete view.dataset.scrolling;scrollIdle=0;schedule()},140);schedule()},{passive:true});
@@ -646,7 +637,7 @@ mode.addEventListener('change',setMode);$('book-toggle').onclick=()=>{mode.value
 try{const saved=localStorage.getItem('starlight-reading-mode');if(['story','raw','book'].includes(saved))mode.value=saved}catch{}setMode();
 function configureDisplay(){clearRegexNotice();const target=epoch;display.configure(working?.preset??null,!!working?.id&&!working?.assistant,working?.assistant?null:working?.character??null).then(ok=>{if(ok&&target===epoch){for(const row of cache.values())delete row.displayText;for(const [id,node] of nodes){const row=liveRow(id)||cache.get(id);if(row&&node.dataset.temporary!=='true')replaceRow(id,row)}schedule()}})}
 document.addEventListener('starlight:display-rules',configureDisplay);
-export function closeHistory(character=null){cancelHomeMotion();save();epoch++;worker?.terminate();worker=null;reset();working=null;initialAnchor=null;$('cancel').hidden=true;$('cancel').disabled=true;status.classList.add('quiet-status');status.textContent=character?'Новая история · '+character.name:'История закрыта. Исходный файл не изменён.';document.dispatchEvent(new CustomEvent('starlight:closed',{detail:{character}}))}
+export function closeHistory(character=null){cancelHomeMotion();save();epoch++;worker?.terminate();worker=null;reset();working=null;initialAnchor=null;$('cancel').hidden=true;$('cancel').disabled=true;showStatus(character?'Новая история · '+character.name:'История закрыта. Исходный файл не изменён.',{quiet:true,ttl:null});document.dispatchEvent(new CustomEvent('starlight:closed',{detail:{character}}))}
 $('cancel').onclick=()=>{
  if(closingToHome)return;
  // Closing Assistant invalidates the current reader and pending story requests

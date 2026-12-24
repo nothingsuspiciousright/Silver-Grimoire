@@ -3,7 +3,7 @@ import {parseCommand,findReply} from './command-core.js';
 import {replyRequest,bindQuickReplies,quickRepliesEnabled} from './quick-replies.js';
 import {runInteractiveScript} from './stscript-dialog.js';
 import {cognitiveEnabled} from './cognitive-tools.js';
-import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex} from './reader.js';
+import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex,showStatus,clearStatus} from './reader.js';
 import EventSourceStream,{power_user,Stopwatch} from './silly-streaming.js';
 import {smoothStreamingEnabled,createSmoothPresenter,presentProviderStream} from './smooth-presenter.js';
 import {createGenerationLifecycle,eventSource,event_types,nexus_events,revisionEvents} from './nexus.js';
@@ -58,7 +58,7 @@ async function jobStatus(story,id=null){
 }
 function detachGeneration(){
  const g=generation;if(!g)return;
- generation=null;busy=false;g.detached=true;
+ generation=null;busy=false;g.detached=true;clearStatus(g);
  // Abort only the local reader, never the server-owned provider request.
  g.controller.abort();discardLive(false);
 }
@@ -68,19 +68,19 @@ async function stopGeneration(){
  // request. Pause presentation now, but keep the receipt stream alive so
  // a commit that won the race is adopted rather than misreported as lost.
  g.stopping=true;stop.disabled=true;stop.classList.add('orbit-stopping');
- commandStatus('✧ Остановка генерации…');
+ commandStatus('✧ Остановка генерации…',{owner:g,ttl:null});
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
  try{
   const r=await fetch('/api/generation-job/stop',{method:'POST',headers:jobHeaders,body:JSON.stringify({story:g.id,id:g.jobId}),signal:AbortSignal.timeout(5000)});
   if(!r.ok)throw Error('Не удалось подтвердить остановку. Попробуй ещё раз.');
   const {job}=await r.json();
   if(job?.state==='stopped-before-start'){g.explicitStop=true;g.controller.abort()}
-  else if(job?.state==='stopping'||job?.state==='stopped'){g.explicitStop=true;if(generation===g)commandStatus('✧ Остановка подтверждена · сохраняется полученный фрагмент')}
-  else if(job?.state==='saved'){if(generation===g)commandStatus('✧ Ответ уже сохранён · обновление истории')}
+  else if(job?.state==='stopping'||job?.state==='stopped'){g.explicitStop=true;if(generation===g)commandStatus('✧ Остановка подтверждена · сохраняется полученный фрагмент',{owner:g,ttl:null})}
+  else if(job?.state==='saved'){if(generation===g)commandStatus('✧ Ответ уже сохранён · обновление истории',{owner:g,ttl:null})}
   else if(job?.state!=='error')throw Error('Не удалось подтвердить остановку. Попробуй ещё раз.');
   g.stopReceipt=job;g.wakePoll?.();
  }catch(e){
-  if(generation===g){g.stopping=false;stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();commandStatus('Не удалось подтвердить остановку. Попробуй ещё раз.')}
+  if(generation===g){g.stopping=false;stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();commandStatus('Не удалось подтвердить остановку. Попробуй ещё раз.',{ttl:12000})}
  }
 }
 async function waitForJob(g,initial){
@@ -88,7 +88,7 @@ async function waitForJob(g,initial){
  while(!g.controller.signal.aborted&&generation===g){
   if(job&&!jobRunning(job))return job;
   if(g.stopReceipt){job=g.stopReceipt;g.stopReceipt=null;if(!jobRunning(job))return job}
-  if(job&&!g.stopping)commandStatus('✧ Генерация продолжается на сервере · можно вернуться позже');
+  if(job&&!g.stopping)commandStatus('✧ Генерация продолжается на сервере · можно вернуться позже',{owner:g,ttl:null});
   if(job||failures)await new Promise(resolve=>{const finish=()=>{clearTimeout(timer);if(g.wakePoll===finish)g.wakePoll=null;resolve()};const timer=setTimeout(finish,g.stopping?100:900);g.wakePoll=finish});
   if(g.stopReceipt){job=g.stopReceipt;g.stopReceipt=null;if(!jobRunning(job))return job}
   if(g.controller.signal.aborted||generation!==g)return null;
@@ -109,7 +109,7 @@ async function clearSubmittedDraft(job){
 async function followBackground(job,a){
  if(generation||busy||opening||active!==a)return;
  const g={id:a.id,jobId:job.id,controller:new AbortController(),submitted:true,stopping:false,background:true};
- generation=g;busy=true;sync();
+ clearStatus();generation=g;busy=true;sync();
  const ticket=serial;
  const still=()=>generation===g&&active?.id===a.id&&serial===ticket;
  try{
@@ -123,11 +123,11 @@ async function followBackground(job,a){
    }
    if(generation===g&&active?.id===a.id){
     if(adopted){await clearSubmittedDraft(done);commandStatus('✧ Ответ сохранён в истории')}
-    else commandStatus('Ответ сохранён на сервере · обнови историю, не повторяй запрос.');
+    else commandStatus('Ответ сохранён на сервере · обнови историю, не повторяй запрос.',{ttl:15000});
    }
-  }else if(done)commandStatus(done.state==='stopped'?'Генерация остановлена · проверь Recovery Vault':(done.message||'Генерация не завершилась')+' · проверь Recovery Vault');
-  else if(!g.controller.signal.aborted)commandStatus('Не удалось проверить фоновую генерацию. Открой историю снова, не повторяй запрос.');
- }finally{if(generation===g){generation=null;busy=false;sync();void refreshVaultNotice()}}
+  }else if(done)commandStatus(done.state==='stopped'?'Генерация остановлена · проверь Recovery Vault':(done.message||'Генерация не завершилась')+' · проверь Recovery Vault',{ttl:12000});
+  else if(!g.controller.signal.aborted)commandStatus('Не удалось проверить фоновую генерацию. Открой историю снова, не повторяй запрос.',{ttl:15000});
+ }finally{if(generation===g){clearStatus(g);generation=null;busy=false;sync();void refreshVaultNotice()}}
 }
 async function checkBackground(a){
  if(!a||active!==a||generation||busy||opening)return;
@@ -327,12 +327,12 @@ function discardOnExit(story,{unopened=false,closing=false}={}){
 }
 let marks=new Map(),marksSerial=0;
 function marksFor(row){return marks.get(active?.rowIds[row.id])??[]}
-async function refreshMarks(story){const ticket=++marksSerial;try{const data=await luminanceRequest({marks:story});if(ticket!==marksSerial||active?.id!==story)return;marks=new Map();for(const item of data.items){const rows=marks.get(item.message)??[];rows.push(item);marks.set(item.message,rows)}document.dispatchEvent(new Event('starlight:luminance'))}catch(e){if(active?.id===story){$('status').classList.remove('quiet-status');$('status').textContent=e.message}}}
+async function refreshMarks(story){const ticket=++marksSerial;try{const data=await luminanceRequest({marks:story});if(ticket!==marksSerial||active?.id!==story)return;marks=new Map();for(const item of data.items){const rows=marks.get(item.message)??[];rows.push(item);marks.set(item.message,rows)}document.dispatchEvent(new Event('starlight:luminance'))}catch(e){if(active?.id===story){showStatus(e.message,{ttl:12000})}}}
 export function mountStoryLuminance(parent,close){
  mountLuminance(parent,{current:currentStory,changed:id=>{if(active?.id===id)refreshMarks(id)},locate:async(target,guard)=>{
   if(!await openStory(target.story,target.index,guard))return;
   if(target.kind==='gold'&&target.variant!==target.chosen){if(active.revision!==target.revision||active.rowIds[target.index]!==target.message)throw Error('История изменилась; открой запись заново');if(!await operation({op:'select',message:target.message,variant:target.variant},target.index))throw Error('Не удалось открыть вариант')}
-  close();if(target.changed){$('status').classList.remove('quiet-status');$('status').textContent='Исходный текст изменился; первоначальный фрагмент сохранён в Luminance.'}
+  close();if(target.changed){showStatus('Исходный текст изменился; первоначальный фрагмент сохранён в Luminance.',{ttl:12000})}
  }});
 }
 function editTicket(row){return active&&active.rowIds[row.id]?{story:active.id,revision:active.revision,message:active.rowIds[row.id],index:row.id}:null}
@@ -417,7 +417,7 @@ async function operation(payload,anchor){
   void revisionEvents.committed(a,v,payload);
   if(ticket!==serial||active?.id!==a.id)return false;
   if(v.id===a.id){const adopted=await adoptRevision(a,v.revision,ticket,payload.op==='identity'||payload.op==='undo'||payload.op==='redo');if(adopted!==null)return adopted}return await openStory(v.id,anchor,()=>active?.id===a.id)
- }catch(e){if(active?.id===a.id){$('status').classList.remove('quiet-status');$('status').textContent=e.message;}return false}finally{busy=false;sync()}
+ }catch(e){if(active?.id===a.id){showStatus(e.message,{ttl:12000});}return false}finally{busy=false;sync()}
 }
 let resolveForm=null;
 function ask(title,{name=null,value=null,note=''}={}){
@@ -456,7 +456,7 @@ async function action(op,row,variant){
   const kind=variant?.kind,t=editTicket(row);let text=variant?.text??'';
   if(kind==='note'&&!variant?.anchor&&!variant?.noteId){const existing=marksFor(row).find(x=>x.kind==='note'&&!x.anchor),answer=await ask('Margin Notes · Заметка на полях',{value:existing?.text??'',note:'Личная заметка. Не отправляется модели.'});if(!answer)return false;text=answer.text}
   if(!t||active?.id!==t.story||active.revision!==t.revision||variant?.ticket&&(variant.ticket.story!==t.story||variant.ticket.revision!==t.revision||variant.ticket.message!==t.message))return false;
-  try{if(variant?.noteId){if(!marksFor(row).some(x=>x.kind==='note'&&x.id===variant.noteId))return false;await luminanceRequest({}, {op:variant.remove?'remove':'update',id:variant.noteId,text})}else await luminanceRequest({}, {op:'add',kind,story:t.story,message:t.message,revision:t.revision,text,...(variant?.anchor?{anchor:variant.anchor}:{})});await refreshMarks(t.story);if(kind==='quote'){$('status').classList.remove('quiet-status');$('status').textContent='✧ Цитата сохранена в Quote Garden'}return true}catch(e){$('status').classList.remove('quiet-status');$('status').textContent=e.message;return false}
+  try{if(variant?.noteId){if(!marksFor(row).some(x=>x.kind==='note'&&x.id===variant.noteId))return false;await luminanceRequest({}, {op:variant.remove?'remove':'update',id:variant.noteId,text})}else await luminanceRequest({}, {op:'add',kind,story:t.story,message:t.message,revision:t.revision,text,...(variant?.anchor?{anchor:variant.anchor}:{})});await refreshMarks(t.story);if(kind==='quote'){showStatus('✧ Цитата сохранена в Quote Garden')}return true}catch(e){showStatus(e.message,{ttl:12000});return false}
  }
  if(op==='inline-save'){
   const t=variant?.ticket;if(!t||t.story!==a.id||t.revision!==a.revision||t.message!==message)throw Error('История изменилась. Скопируй черновик, отмени редактирование и открой актуальный текст.');
@@ -477,7 +477,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  if(!active||busy)return;
  const targetTicket=targetRow?editTicket(targetRow):null;
  if(targetRow&&!targetTicket)return;
- if(hasPendingIdentityEdits()){const expected=active;try{await flushIdentityEdits()}catch(e){$('status').textContent='Правки карточки не сохранены: '+e.message;return}if(active?.id!==expected.id||busy)return}
+ if(hasPendingIdentityEdits()){const expected=active;try{await flushIdentityEdits()}catch(e){showStatus('Правки карточки не сохранены: '+e.message,{ttl:12000});return}if(active?.id!==expected.id||busy)return}
  const a=active,value=draft.value;let config;busy=true;sync();try{config=await narrativeConnection(a)}catch(e){commandStatus('Настройки генерации: '+e.message);return}finally{busy=false;sync()}if(active!==a||draft.value!==value||opening)return;
  if(targetTicket&&(a.id!==targetTicket.story||a.revision!==targetTicket.revision||a.rowIds[targetRow.id]!==targetTicket.message)){commandStatus('История изменилась. Открой сообщение заново.');return}
  if(!config||mode==='send'&&!value.trim()||mode==='opening'&&(a.messages!==0||a.assistant))return;
@@ -491,7 +491,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  if(!beginLive(mode,value,config.model,displayStreaming,targetRow)){commandStatus('История ещё не готова к генерации.');return}
  armChime();const magic=targetRow?{}:prepareMagic(a,mode);
  const controller=new AbortController(),ticket=serial;
- const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false};generation=g;busy=true;sync();
+ const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false};clearStatus();generation=g;busy=true;sync();
  const lifecycle=createGenerationLifecycle({story:a.id,revision:a.revision,mode,model:config.model,stream:config.stream,swipe});
  let saved=null,partial='',model=config.model,vaultId=null,runAfterAnswer=false;failedVault=null;
  const reducedMotion=()=>document.body.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -536,7 +536,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
    if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved);return}
    if(!valid())return;
    if(e.type==='vault'&&typeof e.id==='string')vaultId=e.id;
-   if(e.type==='vault-warning')commandStatus('Recovery Vault: не удалось записать контрольную точку. Скопируй текст перед закрытием.');
+   if(e.type==='vault-warning')commandStatus('Recovery Vault: не удалось записать контрольную точку. Скопируй текст перед закрытием.',{ttl:15000});
    if(e.type==='request'){if(e.model)model=e.model;await lifecycle.prepared({model,estimated:e.estimated,mediaCount:e.mediaCount})}
    if(e.type==='cognitive-tool')commandStatus('✧ Cognitive Tools · '+e.name);
    if(e.type==='delta'){
@@ -558,7 +558,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   console.info('[Starlight · Silly stream]',{stream:config.stream!==false,displayStreaming,smooth,deltaCount,firstDeltaMs:firstDelta===null?null:Math.round(firstDelta-started),deltaSpanMs:firstDelta===null?null:Math.round(lastDelta-firstDelta)});
   if(valid()){
    if((mode==='send'||clearCommand)&&draft.value===value){draft.value='';saveDraft(true)}
-   const restored=await recoverSaved();if(restored&&active?.id===a.id&&!controller.signal.aborted){playChime();runAfterAnswer=!targetRow;}else if(!restored)warnSaved();if(saved.globalVariableWarning)commandStatus('Ответ сохранён, но глобальные переменные не записаны: конфликт ревизии или ошибка хранилища.');
+   const restored=await recoverSaved();if(restored&&active?.id===a.id&&!controller.signal.aborted){playChime();runAfterAnswer=!targetRow;}else if(!restored)warnSaved();if(saved.globalVariableWarning)commandStatus('Ответ сохранён, но глобальные переменные не записаны: конфликт ревизии или ошибка хранилища.',{ttl:15000});
   }
  }catch(e){presenter?.dispose();if(valid()){
    if(!saved&&g.submitted&&!controller.signal.aborted&&!e.serverReported){
@@ -574,7 +574,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
    if((mode==='send'||clearCommand)&&draft.value===value){draft.value='';saveDraft(true)}
    if(!await recoverSaved())warnSaved();
   }else {if(vaultId)failedVault={id:vaultId,story:a.id,revision:a.revision,mode,draft:mode==='send'?value:''};updateLive(partial,model,(controller.signal.aborted||g.explicitStop)?'Остановлено · полученный текст не сохранён':e.message,!targetRow&&!!partial.trim()&&(controller.signal.aborted||g.explicitStop||e.recoverable===true||e instanceof TypeError))}}}
- finally{presenter?.dispose();if(generation===g){generation=null;busy=false;sync();void refreshVaultNotice();setTimeout(()=>void refreshVaultNotice(),1200)}
+ finally{presenter?.dispose();if(generation===g){clearStatus(g);generation=null;busy=false;sync();void refreshVaultNotice();setTimeout(()=>void refreshVaultNotice(),1200)}
   await lifecycle.finish({stopped:!!g.explicitStop||controller.signal.aborted&&!g.detached,adopted:runAfterAnswer,savedRevision:saved?.revision??null,messageCount:active?.id===a.id?active.messages:null});
  }
 }
@@ -659,7 +659,7 @@ export function mountRecoveryVault(parent,close){
  }
  const refresh=button('Обновить',()=>void load());root.prepend(refresh);return load();
 }
-function commandStatus(text){$('status').classList.remove('quiet-status');$('status').textContent=text}
+function commandStatus(text,options){showStatus(text,options)}
 async function runStoryScript(source,{clear=false,automation=null}={}){
  if(!active||busy||active.assistant)return false;
  const a=active,ticket=serial,original=draft.value;busy=true;sync();
@@ -714,7 +714,7 @@ $('narrative-redo').onclick=()=>operation({op:'redo'},Math.max(0,Number($('numbe
 $('narrative-clone').onclick=async()=>{const a=active;if(!a)return;const v=await ask('Клонировать историю',{name:a.title+' · копия'});if(v&&active===a)await operation({op:'clone',title:v.title},0)};
 $('brand-title').onclick=()=>$('narrative-rename').click();
 $('narrative-rename').onclick=async()=>{const a=active;if(!a)return;const v=await ask('Название истории',{name:a.title});if(v&&active===a)await operation({op:'rename',title:v.title},Math.max(0,Number($('number').value)-1))};
-$('narrative-refresh').onclick=async()=>{if(!active||busy)return;try{await openStory(active.id,Math.max(0,Number($('number').value)-1))}catch(e){$('status').textContent=e.message}};
+$('narrative-refresh').onclick=async()=>{if(!active||busy)return;try{await openStory(active.id,Math.max(0,Number($('number').value)-1))}catch(e){showStatus(e.message,{ttl:12000})}};
 export async function createFromImport(entry,guard,close){const existing=(await(await api('')).json()).stories.find(s=>s.source===entry.id&&!s.parent);const v=existing??await(await api('',{source:entry.id,title:entry.displayTitle.replace(/\.jsonl$/i,'')})).json();if(guard()&&await openStory(v.id,0,guard))close()}
 export function mountStories(parent,close,{query='',sort='recent'}={}){
  const root=el('section','working-list'),status=el('p','library-status','Загрузка историй…'),list=el('div','working-list');

@@ -423,6 +423,7 @@ isolatedTest('astrolabe explicitly stops the real detached generation after reop
   await expect.poll(async()=> (await backgroundReceipt(resumed,story))?.state).toBe('stopped');
   await expect.poll(()=>provider.closed).toBe(true);
   await expect(resumed.locator('#generation-stop')).toBeHidden();
+  await expect(resumed.locator('#status')).not.toContainText(/Остановка генерации|Остановка подтверждена|Генерация продолжается/);
   await expect(resumed.locator('.message[data-id="0"] .body')).toHaveText('Original opening');
   await expect(resumed.locator('#recovery-vault-notice')).toBeVisible();
   expect(provider.calls).toBe(1);
@@ -453,7 +454,18 @@ isolatedTest('astrolabe still stops an attached live request and retains its rec
   await expect(page.locator('#generation-stop')).toBeHidden();
   await expect(page.locator('.live-failed .live-error')).toContainText('Остановлено');
   await expect(page.locator('#recovery-vault-notice')).toBeVisible();
+  await expect(page.locator('#status')).not.toContainText(/Остановка генерации|Остановка подтверждена/);
+  await expect(page.locator('#status')).toHaveClass(/quiet-status/);
   expect(provider.calls).toBe(1);
+  // A new successful generation must not inherit the old stop notification.
+  await page.getByLabel('Черновик сообщения').fill('A new reply');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(2);
+  await expect(page.locator('#status')).not.toContainText(/Остановка генерации|Остановка подтверждена/);
+  provider.finish();
+  await expect(page.locator('.message[data-id="2"] .body')).toHaveText('Background first finished');
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  await expect(page.locator('#status')).not.toContainText(/Остановка генерации|Остановка подтверждена/);
  }finally{await provider.close()}
 });
 
