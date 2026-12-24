@@ -9,6 +9,7 @@ import {createLibrary} from '../lib/library-store.js';
 import {createNarrative} from '../lib/narrative-store.js';
 import {createIdentity} from '../lib/identity-store.js';
 import {createSpectrum} from '../lib/spectrum-store.js';
+import {createRecoveryVault} from '../lib/recovery-vault.js';
 const config={endpoint:'https://example.invalid/v1',model:'mock-model',key:'test-key',stream:true,usage:true};
 const signal=()=>new AbortController().signal;
 function streamResponse(events){
@@ -28,7 +29,7 @@ test('nonstream response, incomplete SSE, error and filter handling',async()=>{
  await assert.rejects(run(config,async()=>new Response('private response body',{status:503})),/HTTP 503/);
  await assert.rejects(run(config,async()=>streamResponse([event({choices:[{delta:{content:'partial'},finish_reason:'content_filter'}]}),'data: [DONE]\n\n'])),/content_filter/);
 });
-async function setup(t){const root=await mkdtemp(join(tmpdir(),'starlight-generation-'));t.after(()=>rm(root,{recursive:true,force:true}));const id=createIdentity(root),lib=createLibrary(root),n=createNarrative(root,lib,id),s=createSpectrum(root,n,id);const story=await n.create({title:'Mock',text:'Opening'});return {id,n,s,story,lib}}
+async function setup(t){const root=await mkdtemp(join(tmpdir(),'starlight-generation-'));t.after(()=>rm(root,{recursive:true,force:true}));const id=createIdentity(root),lib=createLibrary(root),n=createNarrative(root,lib,id),s=createSpectrum(root,n,id);const story=await n.create({title:'Mock',text:'Opening'});return {root,id,n,s,story,lib}}
 async function history(n,story){let text='';for await(const line of n.exportRows(story.id,story.revision))text+=line;return text.trim().split('\n').map(JSON.parse)}
 test('atomic send, regenerate and continue preserve old swipes and revision',async t=>{
  const {id,n,s,story}=await setup(t);let outgoing;
@@ -1263,4 +1264,20 @@ test('stop during preflight forwards the exact abort signal and never calls the 
  await assert.rejects(pending,/explicit preflight stop/);
  assert.equal(calls,0);
  assert.equal((await n.snapshot(story.id)).revision,story.revision);
+});
+
+
+test('provider error after narrative bytes preserves recoverable text; explicit safety outcome remains copy-only',async t=>{
+ const {root,id,n,s,story}=await setup(t),vault=createRecoveryVault(root,n,{interval:5});
+ const fragment='<ru>Already received text';
+ let calls=0,kind='network';
+ const generate=createGeneration(n,s,id,async()=>{calls++;return streamResponse([event({choices:[{delta:{content:fragment}}]}),event({error:kind==='network'?{code:'server_error',message:'upstream disconnected'}:{code:'content_filter',message:'request blocked by safety policy'}})])},null,()=>{},vault);
+ await assert.rejects(generate({story:story.id,revision:story.revision,draft:'Original draft',connection:config},signal(),()=>{}),e=>e.providerStreamInterrupted===true&&e.vaultRecoverable===true);
+ let entry=(await vault.list(story.id)).entries[0];assert.equal(entry.canRestore,true);assert.equal((await vault.get(entry.id)).text,fragment);assert.equal((await n.snapshot(story.id)).revision,story.revision);
+ const saved=await vault.restore(entry.id,{revision:story.revision});assert.equal(calls,1);assert.equal((await history(n,saved)).at(-1).mes,fragment);
+ kind='block';
+ await assert.rejects(generate({story:story.id,revision:saved.revision,draft:'Another draft',connection:config},signal(),()=>{}),e=>e.providerOutcome==='provider_block');
+ entry=(await vault.list(story.id)).entries[0];assert.equal(entry.status,'copy-only');assert.equal(entry.canRestore,false);assert.equal(entry.canRestoreLegacy,false);
+ await assert.rejects(vault.restore(entry.id,{revision:saved.revision,restoreLegacyCopyOnly:true}),e=>e.status===409);
+ assert.equal(calls,2);
 });

@@ -350,6 +350,7 @@ async function backgroundProvider(stream){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  return {endpoint:'http://127.0.0.1:'+server.address().port+'/v1',get calls(){return calls},get closed(){return closed},
   finish(){if(!response||response.destroyed)return;if(stream)response.end('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'finished'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');else response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({model:'mock',choices:[{message:{content:'Background finished'},finish_reason:'stop'}]}))},
+  fail(){if(response&&!response.destroyed)response.end('data: '+JSON.stringify({error:{code:'server_error',message:'upstream interrupted'}})+'\n\n')},
   close(){server.closeAllConnections();return new Promise(resolve=>server.close(resolve))}
  };
 }
@@ -805,4 +806,37 @@ for(const stripEn of [false,true])test('silver memory star stays before poses wh
  await ending.locator('summary').click();await expect(ending.locator('pre')).toHaveCount(2);
  expect(await ending.locator('pre').allTextContents()).toEqual([notes,delta]);
  await row.locator('.manuscript-recap summary').click();await expect(row.locator('.manuscript-recap .fold-content')).toHaveText('She started');
+});
+
+
+isolatedTest('interrupted provider response and legacy manual Vault UI restore without another provider request',async({page})=>{
+ const provider=await backgroundProvider(true);let restored=false;
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.getByLabel('Черновик сообщения').fill('Keep original user turn');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  provider.fail();
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  await expect(page.locator('#recovery-vault-notice')).toBeVisible();
+  // Actual new provider interruption is recoverable. Emulate the old
+  // receipt's UI metadata; the server-side legacy record is tested separately.
+  await page.route('**/api/recovery**',async route=>{
+   if(route.request().method()==='POST'){
+    const b=route.request().postDataJSON();if(b.op==='restore'){expect(b.restoreLegacyCopyOnly).toBe(true);restored=true}return route.continue();
+   }
+   const response=await route.fetch(),value=await response.json();
+   const legacy=e=>({...e,status:'copy-only',canRestore:false,canRestoreLegacy:e.canRestore===true});
+   await route.fulfill({response,json:Array.isArray(value.entries)?{...value,entries:value.entries.map(legacy)}:legacy(value)});
+  });
+  await page.locator('#recovery-vault-notice').click();
+  const manual=page.getByRole('button',{name:'Восстановить вручную',exact:true});
+  await expect(manual).toBeEnabled();
+  await expect(page.getByRole('button',{name:'→ Continue',exact:true})).toBeDisabled();
+  page.once('dialog',d=>d.accept());await manual.click();
+  await expect.poll(()=>restored).toBe(true);
+  await expect(page.locator('.message[data-id="2"]:not(.live-failed) .body')).toHaveText('Background first');
+  expect(provider.calls).toBe(1);
+  await expect(page.locator('#recovery-vault-notice')).toBeHidden();
+ }finally{await provider.close()}
 });

@@ -605,11 +605,11 @@ async function continueRestored(expected){
  if(await waitReader(expected)&&active?.id===expected&&!busy){await generate('continue');return}
  commandStatus('Фрагмент сохранён. Открой историю и нажми Continue.');
 }
-async function restoreVaultHere(entry,text,anchor){
+async function restoreVaultHere(entry,text,anchor,restoreLegacyCopyOnly=false){
  if(!active||busy||active.id!==entry.story||active.revision!==entry.revision)return false;
  const a=active,ticket=serial;busy=true;sync();
  try{
-  const v=await vaultApi('',{op:'restore',id:entry.id,revision:entry.revision,...(text===undefined?{}:{text})});
+  const v=await vaultApi('',{op:'restore',id:entry.id,revision:entry.revision,...(restoreLegacyCopyOnly?{restoreLegacyCopyOnly:true}:{}),...(text===undefined?{}:{text})});
   void revisionEvents.committed(a,v,{op:'recover-partial',mode:entry.mode});
   if(ticket!==serial||active?.id!==a.id)return false;
   const adopted=document.body.dataset.reader==='open'?await adoptRevision(a,v.revision,ticket):null;
@@ -633,7 +633,7 @@ export function mountRecoveryVault(parent,close){
     const card=el('section','panel-card recovery-entry'),meta=el('p','panel-note'),actions=el('div','recovery-entry-actions');
     const mode={opening:'Вступление',send:'Ответ',regenerate:'Свайп',continue:'Продолжение'}[entry.mode]??entry.mode;
     meta.textContent=mode+' · '+(entry.model||'Модель неизвестна')+' · '+entry.chars.toLocaleString('ru-RU')+' симв. · '+new Date(entry.updatedAt).toLocaleString();
-    card.append(el('h3','',entry.title||'История'),meta,el('p','panel-note',entry.status==='streaming'?'Генерация ещё идёт':entry.canRestore?'Можно восстановить в исходной истории':entry.status==='copy-only'?'Только копирование: генерация не завершилась штатно':'История изменилась или недоступна · можно скопировать'));
+    card.append(el('h3','',entry.title||'История'),meta,el('p','panel-note',entry.status==='streaming'?'Генерация ещё идёт':entry.canRestore?'Можно восстановить в исходной истории':entry.canRestoreLegacy?'Старый фрагмент: причина прерывания не записана. Можно вручную сохранить исходный текст без запроса.':entry.status==='copy-only'?'Только копирование: генерация не завершилась штатно':'История изменилась или недоступна · можно скопировать'));
     const details=el('details','recovery-details'),summary=el('summary','','Исходный фрагмент'),area=el('textarea');area.readOnly=true;area.rows=8;area.setAttribute('aria-label','Исходный фрагмент');details.append(summary,area);
     const fetchEntry=()=>vaultApi('?id='+encodeURIComponent(entry.id));
     details.ontoggle=async()=>{if(!details.open)return;try{const v=await fetchEntry();if(live())area.value=v.text}catch(e){status.textContent=e.message}};
@@ -642,16 +642,17 @@ export function mountRecoveryVault(parent,close){
     const discard=button('Удалить',safe(async()=>{if(!window.confirm('Удалить сохранённый фрагмент из Recovery Vault?'))return;await vaultApi('',{op:'discard',id:entry.id});void refreshVaultNotice();await load()}));
     const restore=async continuation=>{
      if(busy)throw Error('Дождись завершения текущей операции');
-     const v=await fetchEntry();if(!v.canRestore)throw Error('История изменилась; скопируй фрагмент');
+     const v=await fetchEntry(),legacy=!continuation&&v.canRestoreLegacy===true;if(!v.canRestore&&!legacy)throw Error('История изменилась; скопируй фрагмент');
+     if(legacy&&!window.confirm('В старой записи не сохранена причина прерывания. Восстановить только уже полученный текст в исходной истории? Новый запрос не отправится.'))return;
      if(continuation&&!selectedConnection(v.story))throw Error('Выбери подключение для Continue');
      if(active?.id!==v.story||active.revision!==v.revision){if(!await openStory(v.story,null,live))throw Error('Не удалось открыть историю')}
      if(!live()||active?.revision!==v.revision)return;
      const anchor=v.mode==='opening'?0:v.mode==='send'?active.messages+1:v.mode==='reply'?active.messages:active.messages-1;
-     if(!await restoreVaultHere(v,undefined,anchor))throw Error($('status').textContent||'Не удалось восстановить');
+     if(!await restoreVaultHere(v,undefined,anchor,legacy))throw Error($('status').textContent||'Не удалось восстановить');
      close();if(continuation)await continueRestored(v.story);
     };
-    const save=button('Восстановить',safe(()=>restore(false))),resume=button('→ Continue',safe(()=>restore(true)));
-    save.disabled=resume.disabled=!entry.canRestore;discard.disabled=entry.status==='streaming';
+    const save=button(entry.canRestoreLegacy?'Восстановить вручную':'Восстановить',safe(()=>restore(false))),resume=button('→ Continue',safe(()=>restore(true)));
+    save.disabled=!entry.canRestore&&!entry.canRestoreLegacy;resume.disabled=!entry.canRestore;discard.disabled=entry.status==='streaming';
     actions.append(copy,save,resume,discard);card.append(details,actions);items.append(card);
    }
   }catch(e){if(live()&&ticket===epoch)status.textContent=e.message}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createLibrary} from '../lib/library-store.js';
@@ -44,4 +44,20 @@ test('first streaming checkpoint is readable before request termination',async t
  let entry;const restarted=createRecoveryVault(root,narrative);
  try{for(let i=0;i<100;i++){try{entry=await restarted.get(session.id);break}catch(e){if(e.status!==404)throw e}await new Promise(r=>setTimeout(r,10))}assert.equal(entry?.text,'first chunk');assert.equal(entry?.status,'interrupted');assert.equal((await vault.get(session.id)).canRestore,false)}
  finally{await session.finish('interrupted')}
+});
+
+
+test('legacy copy-only fragment permits explicit manual restoration only at the exact source revision',async t=>{
+ const {root,narrative,vault}=await setup(t),s=await narrative.create({title:'Legacy',text:'Opening'});
+ const session=vault.begin({story:s.id,revision:s.revision,mode:'send',draft:'Original user turn'});
+ session.append('<ru>Existing fragment');await session.finish('copy-only');
+ const path=join(root,'recovery-vault',session.id+'.json'),r=JSON.parse(await readFile(path,'utf8'));
+ delete r.copyOnlyReason;await writeFile(path,JSON.stringify(r));
+ const entry=await vault.get(session.id);assert.equal(entry.canRestore,false);assert.equal(entry.canRestoreLegacy,true);
+ await assert.rejects(vault.restore(entry.id,{revision:s.revision}),e=>e.status===409);
+ await assert.rejects(vault.restore(entry.id,{revision:s.revision,restoreLegacyCopyOnly:true,text:'edited'}),e=>e.status===409);
+ await assert.rejects(vault.restore(entry.id,{revision:s.revision+1,restoreLegacyCopyOnly:true}),e=>e.status===409);
+ const saved=await vault.restore(entry.id,{revision:s.revision,restoreLegacyCopyOnly:true});assert.equal(saved.messages,3);assert.equal((await vault.list()).entries.length,0);
+ const rows=[];for await(const line of narrative.exportRows(saved.id,saved.revision))rows.push(JSON.parse(line));
+ assert.equal(rows[1].mes,'Original user turn');assert.equal(rows[2].mes,'<ru>Existing fragment');
 });
