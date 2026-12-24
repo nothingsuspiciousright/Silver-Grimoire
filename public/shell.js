@@ -32,7 +32,7 @@ const $=id=>document.getElementById(id);
 const groups=[
  ['Пространство',[['search','⌕','Scene Finder'],['character','♙','Персонажи'],['persona','✧','Персоны'],['gallery','▧','Celestial Gallery'],['lore','◇','Лорбуки']]],
  ['Повествование',[['memory','◈','Chronicle · Anima'],['summary','▱','Summary'],['arcana','♧','Arcana & Origin']]],
- ['Система',[['prompt','≋','Prompt Engine'],['regex','⌁','Regex & Macros'],['providers','⇄','Подключения'],['observatory','◉','Observatory'],['recovery','↻','Recovery Vault'],['appearance','☼','Appearance Studio'],['atmosphere','☾','Атмосфера'],['luminance','✦','Luminance'],['backup','▣','Backup Manager'],['starbridge','⇄','Starbridge · Переехать'],['migration','⇥','Migration Studio'],['settings','☷','Настройки']]]];
+ ['Система',[['prompt','≋','Prompt Engine'],['regex','⌁','Regex Studio'],['automation','✳','Spectrum · Макросы и автоматизация'],['providers','⇄','Подключения'],['observatory','◉','Observatory'],['recovery','↻','Recovery Vault'],['appearance','☼','Appearance Studio'],['atmosphere','☾','Атмосфера'],['luminance','✦','Luminance'],['backup','▣','Backup Manager'],['starbridge','⇄','Starbridge · Переехать'],['migration','⇥','Migration Studio'],['settings','☷','Настройки']]]];
 // One visual identity per navigation destination, across desktop, Atlas and Orbit.
 const sectionGlyphs=new Map(groups.flatMap(([,items])=>items.map(([key,glyph])=>[key,glyph])));
 sectionGlyphs.set('chatLore',sectionGlyphs.get('lore'));
@@ -67,7 +67,8 @@ const catalog={
  palimpest:"Ручная книга памяти",
  arcana:"Arcana & Diverse Origin",
  prompt:"Prompt Engine",
- regex:"Regex & Macros",
+ regex:"Regex Studio",
+ automation:"Spectrum · Макросы и автоматизация",
  providers:"Connection Profiles",
  observatory:"Observatory",
  recovery:"Recovery Vault",
@@ -203,7 +204,11 @@ function show(id,remember=true,diagnostic=null){
  if(id==='chatLore')mountIdentity(content,'lore',{chatOnly:true});
  if(['character','persona','gallery','lore'].includes(id))mountIdentity(content,id,id==='character'?{...(diagnostic??{}),selectedCharacterId:currentStory()?.identity?.character??selectedCharacter?.id??null}:{});
  if(id==='characterChats'){if(diagnostic?.characterId===ASSISTANT_SCOPE){$('panel-title').textContent='Чаты Assistant';$('panel-title').title='Чаты Assistant';content.append(button('‹ Профиль Assistant',()=>show('character',false,{characterId:ASSISTANT_SCOPE})))}mountCharacterChats(content,diagnostic?.characterId,()=>panel.close())}
- if(id==='regex'){stage(()=>mountRegexStudio(content,diagnostic));const drawer=el('details','panel-card');drawer.append(el('summary','','Переменные и автоматизация'));content.append(drawer);stage(()=>mountVariables(drawer));mountQuickReplies(drawer,currentStory)}
+ if(id==='regex')stage(()=>mountRegexStudio(content,diagnostic));
+ if(id==='automation'){
+  note('Продвинутые инструменты для авторов пресетов, карт и интерактивных историй. Макросы в пресетах работают автоматически. Для ручного запуска из поля ввода: /help, /qr имя, /stscript сценарий.');
+  mountVariables(content,{collapsed:true});mountQuickReplies(content,currentStory);
+ }
  if(id==='prompt')stage(()=>mountSpectrum(content));
  if(id==='memory'||id==='palimpest')mountMemory(content,id);
  if(id==='summary')mountSummary(content,()=>show('providers',false),()=>show('palimpest',false));
@@ -237,7 +242,7 @@ function show(id,remember=true,diagnostic=null){
  if(switching||opening){$('panel-title').focus({preventScroll:true});if(!['character','persona','gallery','lore','memory','palimpest','summary','regex','observatory','characterChats','luminance','prompt','providers','migration'].includes(id)&&document.body.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&typeof content.animate==='function'){const a=content.animate([{opacity:.64},{opacity:1}],{duration:180,easing:'cubic-bezier(.18,.78,.28,1)'});panelMotion=a;a.onfinish=()=>{if(panelMotion===a)panelMotion=null}}}
 }
 for(const event of ['pointerdown','wheel','touchstart','keydown'])content.addEventListener(event,()=>{delete content.dataset.velvetScroll},{passive:true});
-const nav=$('desktop-nav');function paintDesktopNav(){nav.replaceChildren();for(const [name,items] of groups){const visible=items;if(!visible.length)continue;nav.append(el('div','nav-group',name));for(const [key,glyph,label] of visible){const b=button('',()=>show(key),'nav-item');b.dataset.shortcut=key;b.dataset.shortcutGroup=name;b.append(sectionIcon(key),el('span','',label),el('small','','›'));nav.append(b)}}}syncStaticSectionIcons();paintDesktopNav();initWorkspace();
+const nav=$('desktop-nav');function paintDesktopNav(){nav.replaceChildren();for(const [name,items] of groups){const visible=items.filter(([key])=>key!=='automation');if(!visible.length)continue;nav.append(el('div','nav-group',name));for(const [key,glyph,label] of visible){const b=button('',()=>show(key),'nav-item');b.dataset.shortcut=key;b.dataset.shortcutGroup=name;b.append(sectionIcon(key),el('span','',label),el('small','','›'));nav.append(b)}}}syncStaticSectionIcons();paintDesktopNav();initWorkspace();
 // Offer a newly prepared volume once, only when the reader is idle and no other panel is open.
 const offeredChronicles=new Set();let chronicleOfferTimer=null,backgroundChronicle=null;
 function stopBackgroundChronicle(){const job=backgroundChronicle;if(!job)return;backgroundChronicle=null;job.host.replaceChildren();job.host.remove();job.notice.remove()}
@@ -256,7 +261,7 @@ function offerChronicle(){clearTimeout(chronicleOfferTimer);if(backgroundChronic
 eventSource.on(nexus_events.STORY_IDLE,detail=>{const ready=readyChronicle();if(ready?.id===detail?.story)offerChronicle()});document.addEventListener('starlight:opened',offerChronicle);panel.addEventListener('close',offerChronicle);
 eventSource.on(nexus_events.STORY_VIEW_CHANGED,detail=>{if(backgroundChronicle&&detail?.story!==backgroundChronicle.story)stopBackgroundChronicle()});
 eventSource.on(event_types.GENERATION_STARTED,()=>stopBackgroundChronicle());
-document.addEventListener('starlight:quick-reply-settings',()=>show('regex',false));
+document.addEventListener('starlight:quick-reply-settings',()=>show('automation',false));
 document.addEventListener('starlight:regex-diagnostic',e=>show('regex',false,e.detail?.refs??[]));
 document.querySelectorAll('[data-panel]').forEach(n=>n.addEventListener('click',()=>show(n.dataset.panel)));$('panel-close').onclick=closeAssistantPanel;$('panel-orbit-close').onclick=backPanel;panel.addEventListener('cancel',e=>{e.preventDefault();backPanel()});panel.addEventListener('click',e=>{if(e.target===panel)backPanel()});panel.addEventListener('close',()=>{if(panel.open)return;delete content.dataset.panelPending;content.removeAttribute('aria-busy');content.replaceChildren();finishPanelReorder();panelTrail.length=0;panelDescriptor=null;panelEpoch++;panelMotion?.cancel();panelMotion=null;if(lastTrigger?.isConnected)lastTrigger.focus({preventScroll:true})});
 function showHome(){

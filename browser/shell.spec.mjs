@@ -552,3 +552,48 @@ test('Observatory report guides distinguish numerical diagnostics from private c
  await page.evaluate(async story=>{const {openMemoryDelivery}=await import('/observatory.js');openMemoryDelivery({id:story,revision:1},{id:0,valid:[0],chosen:0,model:'fixture'},'b'.repeat(32))},story);
  await expect(page.locator('#memory-delivery [data-report="swipes"]')).toContainText('скрытую память');expect(providerCalls).toBe(0);
 });
+
+test('Spectrum automation is discoverable only in Atlas, with isolated tools and no ordinary chat clutter',async({page})=>{
+ await page.goto('/');
+ const content=page.locator('#panel-content');
+ let variableReads=0;
+ page.on('request',r=>{if(new URL(r.url()).pathname==='/api/variables/global')variableReads++});
+ await expect(page.locator('[data-shortcut="automation"],[data-panel="automation"],#quick-replies-toggle')).toHaveCount(0);
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await expect(content.locator('[data-section-key="automation"]')).toHaveCount(1);
+ await content.locator('[data-section-key="regex"]').click();
+ await expect(page.locator('#panel-title')).toHaveText('Regex Studio');
+ await expect(content.locator('.regex-studio')).toBeVisible();
+ await expect(content.locator('.variable-studio,.quick-reply-studio')).toHaveCount(0);
+ expect(variableReads).toBe(0);
+ await page.locator('#panel-orbit-close').click();
+ await content.locator('[data-section-key="automation"]').click();
+ await expect(page.locator('#panel-title')).toHaveText('Spectrum · Макросы и автоматизация');
+ await expect(content.locator(':scope > details > summary')).toHaveText([
+  '✧ Macros & Variables','✧ Quick Replies & Commands','✧ Celestial Workshop · STscript','✧ Celestial Library','✧ Cognitive Tools · Function Calling'
+ ]);
+ await expect(content.locator(':scope > details[open]')).toHaveCount(0);
+ expect(variableReads).toBe(0);
+ await content.locator('.variable-studio > summary').click();
+ await expect(content.locator('.variable-studio')).toHaveAttribute('open','');
+ await expect(content.getByText('Global Variables · библиотека',{exact:true})).toBeAttached();
+ await expect(content.getByRole('button',{name:'＋ Переменная'})).toBeVisible();
+ expect(variableReads).toBe(1);
+ await content.getByText('Native Macros · справочник',{exact:true}).click();
+ await expect(content.locator('.variable-reference[open]')).toContainText('{{char}} · {{user}} · {{original}} · {{lastMessage}}');
+ await content.locator('.variable-studio > summary').click();
+ await content.locator('.quick-reply-studio > summary').click();
+ await expect(content.getByRole('button',{name:'Импорт ST Quick Replies'})).toBeVisible();
+ await content.locator('.quick-reply-studio > summary').click();
+ await content.getByText('✧ Celestial Workshop · STscript',{exact:true}).click();
+ await content.getByLabel('STscript',{exact:true}).fill('/pass Hello | /echo');
+ await content.getByRole('button',{name:'Выполнить в песочнице'}).click();
+ await expect(content.locator('details').filter({has:page.getByLabel('STscript',{exact:true})}).locator(':scope > pre.panel-note')).toContainText('Hello');
+ await content.getByText('✧ Celestial Workshop · STscript',{exact:true}).click();
+ await content.getByText('✧ Cognitive Tools · Function Calling',{exact:true}).click();
+ await expect(content.getByLabel('Разрешить инструменты в текущем чате')).toBeDisabled();
+ expect(await content.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBeTruthy();
+ await page.locator('#panel-close').click();
+ await page.evaluate(()=>document.dispatchEvent(new Event('starlight:quick-reply-settings')));
+ await expect(page.locator('#panel-title')).toHaveText('Spectrum · Макросы и автоматизация');
+});

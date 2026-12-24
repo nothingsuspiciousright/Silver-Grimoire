@@ -2159,3 +2159,8 @@ body[data-motion=off] .guardian-petal,body[data-weather-effects=off] .guardian-p
  clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);
 }
 body:not([data-reading=book]) .book-ribbon-control{display:none!important}
+
+/* Spectrum: compact, touch-friendly advanced controls within Atlas only. */
+#panel[data-section="automation"] details>summary{cursor:pointer;min-height:34px;line-height:1.45;padding-block:6px;overflow-wrap:anywhere}
+#panel[data-section="automation"] .variable-scope>h3{line-height:1.45;overflow-wrap:anywhere}
+#panel[data-section="automation"] :is(textarea,input:not([type=checkbox]),select,pre){max-width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
