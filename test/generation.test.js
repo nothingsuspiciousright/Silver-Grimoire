@@ -1217,3 +1217,33 @@ test('explicit Psyche-only audit closes a source-verified transient candidate wi
  const next=await extract({story:story.id,revision:result.revision,auditOnly:true,psycheRepairOnly:true,connection:config,context:100000,maxOutput:8192},signal());
  assert.equal(next.auditStatus,'no-candidates');assert.equal(calls,1);
 });
+
+test('ordinary audit offers a bounded previous object-state option and binds exact later handoff proof',async t=>{
+ const {n}=await setup(t);
+ const {createEvidenceService}=await import('../lib/evidence-service.js');
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const old='Alice and Boris saw the engraved key K-731 inside the desk drawer.',later='Alice saw Carol take the same engraved key K-731 from the desk drawer and place it in the archive safe.';
+ const wrap=prose=>'<ru>'+prose+'</ru>\n<en><details closed><summary>recap</summary>They proceeded.</details></en>';
+ let story=await n.create({title:'Object relation fixture',text:wrap(old)});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text:wrap(later)});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'We waited.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ const mutate=async action=>{story=await n.mutate(story.id,{revision:story.revision,op:'memory',action})};
+ const candidate=(message,quote,slot,knows)=>({kind:'anima',category:'object',scope:'current',message,quote,text:quote,slot,hidden:true,knows});
+ await mutate({type:'evidence-batch',origin:'model',kind:'anima',from:1,to:1,items:[candidate(1,old,'object:engraved-key:location',['Alice','Boris'])]});
+ let state=(await n.memory(story.id,story.revision)).memory;const c=state.candidates[0];
+ await mutate({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Verified original.',privacy:'restricted',confirmedKnows:c.knows,permissionProof:c.knows.map(name=>({name,message:1,quote:old}))}]});
+ state=(await n.memory(story.id,story.revision)).memory;const prior=state.facts[0];assert.ok(prior);
+ await mutate({type:'evidence-batch',origin:'model',kind:'anima',from:2,to:2,items:[candidate(2,later,'object:archive-engraved-key:custody',['Alice','Carol'])]});
+ let calls=0;
+ const extract=createEvidenceService(n,null,async(url,o)=>{
+  calls++;const packet=JSON.parse(JSON.parse(o.body).messages.at(-1).content),c=packet.candidates[0];
+  assert.ok(c.objectSupersessionOptions.includes(prior.id));assert.ok(packet.existing.some(x=>x.id===prior.id&&x.quote===old));
+  const decisions=[{id:c.id,decision:'approve',reason:'Exact handoff with unchanged identity.',privacy:'restricted',confirmedKnows:['Alice','Carol'],permissionProof:['Alice','Carol'].map(name=>({name,message:2,quote:later})),objectSupersession:{from:prior.id,proof:{message:2,quote:later}}}];
+  return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const result=await extract({story:story.id,revision:story.revision,auditOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ assert.equal(calls,1);assert.equal(result.auditStatus,'completed');state=(await n.memory(story.id,result.revision)).memory;
+ assert.equal(state.facts.length,2);assert.equal(state.facts[1].objectSupersession?.from,prior.id);assert.equal(state.facts[1].objectSupersession?.quote,later);
+ assert.deepEqual(state.facts[0].knows,['Alice','Boris']);assert.deepEqual(state.facts[1].knows,['Alice','Carol']);
+});
