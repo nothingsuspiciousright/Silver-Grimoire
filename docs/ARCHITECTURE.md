@@ -1,8 +1,8 @@
 # ✧ Inside Starlight Constellations
 
-Current implementation overview · v0.5.0-dev.10 · December 2026
+Current implementation overview · v0.5.0-beta.1 · December 2026
 
-This document describes the working development snapshot, not the early First Light prototype and not a promise of a stable release. Detailed design documents and journals may contain older specifications. Follow the linked implementation and executable tests for the current behaviour.
+This document describes the public beta snapshot, not the early First Light prototype and not a promise of a stable release. Detailed design documents and journals may contain older specifications. Follow the linked implementation and executable tests for the current behaviour.
 
 ## 1. One local application, two boundaries
 
@@ -103,18 +103,18 @@ The current implementation reserves same-story restoration and generation agains
 
 [Generation jobs](../lib/generation-jobs.js) · [Recovery Vault](../lib/recovery-vault.js) · [Receipt implementation and limits](generation-recovery-receipts.md)
 
-Diagnostic tools remain intentionally visible in the preview. Observatory and Prompt Inspector let developers and players inspect assembled context, token allocations, memory eligibility, prefix changes, outgoing requests and usage reported by the provider. They are not a requirement for routine play and are not a substitute for a reliable automatic workflow. The local copy / export operations can include story content; inspect such files before sharing them.
+Diagnostic tools remain intentionally visible in the beta. Observatory and Prompt Inspector let developers and players inspect assembled context, token allocations, memory eligibility, prefix changes, outgoing requests and usage reported by the provider. They are not a requirement for routine play and are not a substitute for a reliable automatic workflow. The local copy / export operations can include story content; inspect such files before sharing them.
 
 ## 7. Verification and what remains
 
 The test laboratory uses synthetic histories, stable expected evidence, simulated errors and mock or loopback providers. It checks the actual compiled prompt, source retention, selected timeline, budget and outbound requests, not just individual helper functions. The latest seven reproduced defects were remedied and have executable regressions. See [the measured results](release-laboratory.md), including negative results and the post-fix recheck.
 
-The next validation boundaries are physical Android performance, actual providers and cache billing, model narrative A/B studies, generalization to previously unseen stories, full migration/packaging and remaining cross-layer edge cases. The development snapshot is useful for testing, but passing deterministic local checks does not establish those external properties.
+The next validation boundaries are physical Android performance, actual providers and cache billing, model narrative A/B studies, generalization to previously unseen stories, full migration/packaging and remaining cross-layer edge cases. The beta is useful for testing, but passing deterministic local checks does not establish those external properties.
 
 [Current acceptance](FINAL-ASCENSION.md) · [Handoff](../HANDOFF.md) · [Memory release gate](memory-release-gate.md) · [Mobile test policy](MOBILE-FIRST.md)
 
 ## Branch policy
 
 - `experiment/silly-streaming`: ongoing development, experiments, regression fixes and changes.
-- `main`: public working snapshot at this checkpoint, including diagnostic tooling; future stable snapshots are promoted here after acceptance.
-- No stable release tag or production-readiness claim is made by this documentation update. Existing tracked development installations stay on their chosen branch.
+- `main`: tested public beta, including diagnostic tooling; future release snapshots are promoted here after acceptance.
+- The beta is a prerelease, not a stable release or a production-readiness claim. Existing tracked development installations stay on their chosen branch.

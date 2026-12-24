@@ -10,9 +10,9 @@
 
 **A local-first AI roleplay and literary storytelling workspace, designed for stories that last.** Built for Android + Termux from the beginning, with a full desktop interface. Starlight brings the chat reader, character library, SillyTavern-compatible prompt tools, and source-aware long-term memory into one application.
 
-**Development preview · v0.5.0-dev.10 · Node.js 22+ · AGPL-3.0-only**
+**Public beta · v0.5.0-beta.1 · Node.js 22+ · AGPL-3.0-only**
 
-> Starlight is a working RP client under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. Active development takes place on [`experiment/silly-streaming`](https://github.com/nothingsuspiciousright/Silver-Grimoire/tree/experiment/silly-streaming). The `main` branch carries the current working preview with its diagnostic tools intact; subsequent stable snapshots will be promoted from the development branch. Neither this snapshot nor the active development branch is a certified stable release.
+> Silver Grimoire is a public beta under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. The `main` branch carries the tested beta; ongoing development takes place on [`experiment/silly-streaming`](https://github.com/nothingsuspiciousright/Silver-Grimoire/tree/experiment/silly-streaming).
 
 [Quick start](docs/QUICKSTART.md) · [Быстрый старт](docs/QUICKSTART.ru.md) · [How it works](docs/ARCHITECTURE.md) · [SillyTavern compatibility](#sillytavern-compatibility) · [Offline test laboratory](docs/release-laboratory.md) · [Current release gates](docs/FINAL-ASCENSION.md)
 
@@ -79,7 +79,7 @@ Requirements: Git, Node.js **22 or newer**, npm and a modern browser. A configur
 ```sh
 git clone https://github.com/nothingsuspiciousright/Silver-Grimoire.git
 cd Silver-Grimoire
-npm install --ignore-scripts --no-audit --no-fund
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 npm start
 ```
 
@@ -96,7 +96,7 @@ The default server is local; selected prompt content is sent to the configured m
 
 ## What has actually been tested?
 
-A clean checkout of the active preview was installed using the documented commands. Two independent desktop/mobile Chromium walkthroughs imported a V2 card and an ST preset, configured a loopback model through the UI, sent and saved a real reply, and reopened it without duplicate requests. Native Windows and Termux were not separately executed in those walkthroughs.
+A clean checkout of the preceding development preview was installed using the documented commands. Two independent desktop/mobile Chromium walkthroughs imported a V2 card and an ST preset, configured a loopback model through the UI, sent and saved a real reply, and reopened it without duplicate requests. Native Windows and Termux were not separately executed in those walkthroughs.
 
 The [offline release laboratory](docs/release-laboratory.md) (24 December 2026) uses disposable synthetic stories, local mock providers and actual compilation/recovery paths, not private user stories.
 
@@ -111,8 +111,10 @@ Install the pinned optional tokenizer pack with `npm run tokenizer:install` befo
 
 ### Known limits and release priorities
 
-- The development version's individual chat import currently has a **20,000-row / 64 MiB limit**. Larger synthetic memory workloads are not proof of larger file import support.
-- Physical Android RAM, battery, thermal behavior, keyboard and long-session measurements remain release gates. Desktop/mobile emulation is not a device benchmark.
+The pre-versioning integration run passed all three jobs ([GitHub Actions](https://github.com/nothingsuspiciousright/Silver-Grimoire/actions/runs/51640876299)). This beta is subject to the same full regression gate; passing tests do not establish universal compatibility or production readiness.
+
+- The beta's individual chat import currently has a **20,000-row / 64 MiB limit**. Larger synthetic memory workloads are not proof of larger file import support.
+- Physical Android RAM, battery, thermal behavior, keyboard and long-session measurements remain gates for a stable release. Desktop/mobile emulation is not a device benchmark.
 - Real-model narrative quality, previously unseen plots, actual provider caching and billing need separate evaluation. Local prefix stability cannot guarantee remote cache hits.
 - Compatibility is extensive but scoped: not all STscript host commands, third-party extensions or settings are supported.
 - Source-grounding and privacy depend on the evidence present. A genuinely mandatory memory set can exceed its budget; Starlight reports this instead of silently deleting protected information or increasing the configured limit. Some cross-layer edge cases remain tracked.
@@ -127,7 +129,7 @@ Install the pinned optional tokenizer pack with `npm run tokenizer:install` befo
 - [Identity and Worlds](docs/IDENTITY-WORLDS.md) · [Narrative Foundations](docs/NARRATIVE-FOUNDATIONS.md) · [Celestial Manuscript](docs/CELESTIAL-MANUSCRIPT.md) · [Mobile-first policy](docs/MOBILE-FIRST.md).
 - [Roadmap](ROADMAP.md) · [Core requirements](docs/CORE-REQUIREMENTS.md) · [Development roadmap](docs/DEVELOPMENT-ROADMAP.md) · [Historical TODO](TODO.md) — planned and historical items, not a feature checklist for the current build.
 
-For the development preview changes and limitations, see the [changelog](CHANGELOG.md).
+For the beta changes and limitations, see the [changelog](CHANGELOG.md).
 
 ## Credits and license
 

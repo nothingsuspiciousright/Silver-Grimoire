@@ -5,7 +5,7 @@
 **Silver Grimoire · Quick start**  
 [Русский](QUICKSTART.ru.md) · [Project home](../README.md)
 
-> Development preview. Try it on a separate library first and keep backups. The active preview is on `experiment/silly-streaming`; the default branch may be an older snapshot. These steps do not replace your existing SillyTavern installation.
+> Public beta. Try it on a separate library first and keep backups. These steps install the tested `main` branch; ongoing development is on `experiment/silly-streaming`. They do not replace your existing SillyTavern installation.
 
 ## 1 · Install and open the Grimoire
 
@@ -25,9 +25,9 @@ The [official Termux Node.js LTS package](https://github.com/termux/termux-packa
 **Windows:** install Git and Node.js, then open Command Prompt in the directory where you want to install the app. **Linux:** open a terminal with the same prerequisites.
 
 ```sh
-git clone --branch experiment/silly-streaming https://github.com/nothingsuspiciousright/Silver-Grimoire.git
+git clone --branch main https://github.com/nothingsuspiciousright/Silver-Grimoire.git
 cd Silver-Grimoire
-npm install --ignore-scripts --no-audit --no-fund
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 npm start
 ```
 
@@ -67,6 +67,6 @@ The Orbit menu opens the tools. **Observatory** can inspect assembled context. *
 - If the app does not open, check that the terminal is still running and that port 8787 is available.
 - If the model cannot answer, check the active connection, model ID, provider response and key. Never publish an API key or your private chat export.
 
-The clean preview installation and first-response workflow were verified on Linux with desktop and mobile Chromium and a local test provider, with no paid requests. This is not a separate native Windows or Termux test result.
+The preceding clean preview installation and first-response workflow were verified on Linux with desktop and mobile Chromium and a local test provider, with no paid requests. This is not a separate native Windows or Termux test result.
 
 *Every story is a star. Every world, a constellation.*

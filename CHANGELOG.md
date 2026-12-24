@@ -1,8 +1,8 @@
 # ✧ Silver Grimoire — changelog
 
-Changes are listed for the development preview. A release number and the promotion to `main` will be chosen after acceptance; this document is not a release tag.
+First public beta. Keep backups and try it on a separate library before moving important stories.
 
-## Unreleased
+## 0.5.0-beta.1 — 2026-12-24
 
 ### Reader and library
 
@@ -21,6 +21,7 @@ Changes are listed for the development preview. A release number and the promoti
 
 - Background generation and saved responses, immediate explicit stop with operation-scoped, expiring reader notifications, Recovery Vault for interrupted fragments, and guarded Continue/swipe behavior.
 - SillyTavern-style JSONL, V2 card and preset import, supported prompt macros/STscript, regex and model connection options. The compatibility scope is documented in [the comparison guide](docs/silly-compatibility.md).
+- Spectrum in Silver Control Atlas groups advanced macros, variables, Quick Replies, STscript, library and cognitive tools. Quick Replies are opt-in; enabling them restores the small ✧ control beside the composer.
 - Observatory and Prompt View explain downloadable and copyable diagnostic reports, distinguish recorded requests from current previews and identify reports that may contain private story material.
 - Settings Checkpoint now keeps three library-wide snapshots and a separate pre-restore safety copy, available even from home; existing per-story snapshots are preserved while their shared settings are projected into the new history. Restoring never writes individual story revisions. Backup Manager and Starbridge preserve local state and support guarded migrations. Updater checks active operations and avoids replacing a running writer; verified npm lockfile changes and flat pinned overrides use isolated npm ci with rollback on failure.
 
@@ -28,7 +29,8 @@ Changes are listed for the development preview. A release number and the promoti
 
 - Silver Grimoire is part of the Starlight Constellations ecosystem. Bilingual [quick start](docs/QUICKSTART.md) / [руководство](docs/QUICKSTART.ru.md), original astrolabe emblem, architecture, compatibility and release evidence.
 - Fresh-install walkthrough verified with a local mock provider, desktop/mobile Chromium, imported V2 card, selected ST preset, saved reply, and reopen without a duplicate request. No real provider charges.
-- Runtime dependency updates (Moment 2.31.0 and lodash-es 4.18.1), a reproducible npm lockfile, and 0 known vulnerabilities reported by the runtime npm audit. Local full test run: 1628 passed, 38 skipped, 0 failed, with the pinned tokenizer resources installed. All 534 bundled linguistic files passed byte verification. Licensing/provenance review is separate from feature tests. See [release acceptance](docs/FINAL-ASCENSION.md).
+- Runtime dependency updates (Moment 2.31.0 and lodash-es 4.18.1), a reproducible npm lockfile, and 0 known vulnerabilities reported by the runtime npm audit. Earlier local full test run: 1628 passed, 38 skipped, 0 failed, with the pinned tokenizer resources installed. All 534 bundled linguistic files passed byte verification. Licensing/provenance review is separate from feature tests. See [release acceptance](docs/FINAL-ASCENSION.md).
+- The pre-versioning [integration CI](https://github.com/nothingsuspiciousright/Silver-Grimoire/actions/runs/51640876299) passed upstream, browser and deployment jobs, including the Starbridge restart/rollback regression. The beta candidate is independently gated on the same full suite.
 
 ### Known limits
 
