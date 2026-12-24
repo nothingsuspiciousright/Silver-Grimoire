@@ -640,6 +640,7 @@ function paintAwakening(host,d,relevance){
  if(d.rerankState)line(panel,'BGE',d.rerankState==='synergy'?'Synergy · применена':d.rerankState==='fallback'?'Результат E5 сохранён':'Не применена');
  if(d.rerankReason)line(panel,'Причина BGE',reasons[d.rerankReason]??'Неизвестно');
  if(d.wideningState)line(panel,'BGE · расширение поиска',({'agreement':'Не нужно · E5 и BGE согласны','small-pool':'Не нужно · небольшой список','no-e5-admissions':'Не расширен · E5 не нашёл основной сигнал','deferred':'Отложено · базовый результат сохранён','complete':'Выполнено · новых '+fmt(d.wideAdded??0),'deadline':'Истекло окно · базовый результат сохранён','fallback':'Недоступно · базовый результат сохранён','not-attempted':'Не запускалось'})[d.wideningState]??'Неизвестно');
+ if(d.compoundRankPreserved>0)line(panel,'Составной вопрос · сохранён приоритет',fmt(d.compoundRankPreserved));
 
  if(d.sourceState)line(panel,'Поиск по исходным цитатам',({'complete':'Выполнен','complete-cache-unavailable':'Выполнен · кеш не сохранён','deadline':'Индекс подготавливается · обычный поиск сохранён','fallback':'Недоступен · обычный поиск сохранён','deferred':'Отложен · обычный поиск сохранён','not-attempted':'Не запускался'})[d.sourceState]??'Неизвестно');
  if(d.sourcePassages)line(panel,'Кеш исходных цитат',fmt(d.sourcePassages.hits??0)+' / '+fmt(d.sourcePassages.misses??0)+' попаданий / новых');

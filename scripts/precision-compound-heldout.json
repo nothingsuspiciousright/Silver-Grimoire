@@ -1,0 +1,167 @@
+[
+ {
+  "id": "theatre",
+  "player": "Alex",
+  "scene": "Alex was in the theatre lobby while the stagehands swept the floor.",
+  "entities": [
+   [
+    "Alex",
+    "Алекс"
+   ],
+   [
+    "Mira",
+    "Мира"
+   ],
+   [
+    "Miro",
+    "Миро"
+   ],
+   [
+    "Dana",
+    "Дана"
+   ],
+   [
+    "Sam",
+    "Сэм"
+   ]
+  ],
+  "records": [
+   {
+    "id": "scenery",
+    "text": "Mira commissioned a green forest backdrop for the evening performance.",
+    "original": "Mira ordered the painters to make a green forest backdrop for the evening performance."
+   },
+   {
+    "id": "costume",
+    "text": "Miro repaired a green stage coat for the matinee.",
+    "original": "Miro repaired the torn green stage coat for the matinee."
+   },
+   {
+    "id": "delay",
+    "text": "Dana believed the performance would be delayed because of a missing actor.",
+    "original": "In private Dana told Alex she thought a missing actor would delay the performance, but had not checked.",
+    "hidden": true,
+    "knows": [
+     "Dana",
+     "Alex"
+    ]
+   },
+   {
+    "id": "reason",
+    "text": "The performance was delayed because a stage lift failed, not because an actor was missing.",
+    "original": "Sam announced to the crew and Alex that every actor was present, but the stage lift had failed and forced a delay."
+   },
+   {
+    "id": "parcel",
+    "text": "Mira entrusted Alex with a sealed costume parcel.",
+    "original": "Mira asked Alex to carry the sealed costume parcel to the dressing room."
+   },
+   {
+    "id": "letter",
+    "text": "Sam handed Dana an invitation to the orchestra reception.",
+    "original": "Sam gave Dana the orchestra reception invitation after rehearsal."
+   },
+   {
+    "id": "past-role",
+    "text": "Miro was the substitute violinist.",
+    "original": "Miro served as the substitute violinist before the company vote.",
+    "kind": "anima",
+    "slot": "condition:miro:role"
+   },
+   {
+    "id": "now-role",
+    "text": "Miro is now the rehearsal conductor.",
+    "original": "At the company vote Miro was appointed rehearsal conductor and no longer substituted as violinist.",
+    "kind": "anima",
+    "slot": "condition:miro:role"
+   },
+   {
+    "id": "private-code",
+    "text": "Dana told Alex privately that the prop cupboard combination was 4182.",
+    "original": "Dana and Alex were alone when Dana whispered the prop cupboard combination 4182.",
+    "hidden": true,
+    "knows": [
+     "Dana",
+     "Alex"
+    ]
+   }
+  ],
+  "queries": [
+   {
+    "id": "two-objects",
+    "q": "What did Mira order, and what did Miro repair?",
+    "target": [
+     "scenery",
+     "costume"
+    ],
+    "foils": []
+   },
+   {
+    "id": "rumor-truth",
+    "q": "Почему Дана предполагала задержку и что на самом деле её вызвало?",
+    "target": [
+     "delay",
+     "reason"
+    ],
+    "foils": []
+   },
+   {
+    "id": "two-recipients",
+    "q": "Кто поручил Алексу посылку и кто передал Дане приглашение?",
+    "target": [
+     "parcel",
+     "letter"
+    ],
+    "foils": []
+   },
+   {
+    "id": "past-now",
+    "q": "What role did Miro have before the vote, and what does he do now?",
+    "target": [
+     "past-role",
+     "now-role"
+    ],
+    "foils": []
+   },
+   {
+    "id": "partial-unknown",
+    "q": "Что Дана сказала Алексу наедине и какой пароль у сейфа дирижёра?",
+    "target": [
+     "private-code"
+    ],
+    "foils": [],
+    "conditional": true
+   },
+   {
+    "id": "unrelated-unknown",
+    "q": "Who bought the lunar palace, and what was the price?",
+    "target": [],
+    "foils": [],
+    "negative": true
+   },
+   {
+    "id": "single",
+    "q": "Что Миро починил для дневного спектакля?",
+    "target": [
+     "costume"
+    ],
+    "foils": [
+     "scenery"
+    ]
+   }
+  ],
+  "noise": [
+   "backdrop",
+   "coat",
+   "parcel",
+   "invitation",
+   "theatre",
+   "rehearsal",
+   "actor",
+   "performance",
+   "orchestra",
+   "cupboard",
+   "lift"
+  ]
+ }
+]

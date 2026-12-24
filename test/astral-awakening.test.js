@@ -138,3 +138,18 @@ test('adaptive BGE widens only after a completed narrow result, memoizes pairs a
  assert.equal(absent.rerankState,'synergy');assert.equal(absent.wideningState,'no-e5-admissions');assert.equal(evaluated.length,24);
 
 });
+
+test('compound cue uses named interrogative topics rather than conjunctions, and never grants new candidates',async()=>{
+ const {compoundQuestionCue}=await import('../lib/astral-awakening.js');
+ const {preserveAgreedRanks}=await import('../lib/semantic-reranker.js');
+ const entities=[{id:'a',en:'Tess',ru:'Тесс'},{id:'b',en:'Niko',ru:'Нико'}];
+ assert(compoundQuestionCue('Что Тесс предположила и что реально произошло?',entities));
+ assert(compoundQuestionCue('Did Niko know, and what actually happened?',entities));
+ assert(!compoundQuestionCue('Who bought the lunar palace, and what was its price?',entities));
+ assert(!compoundQuestionCue('Tess walked and looked at the sky.',entities));
+ assert(!compoundQuestionCue('What did Niko say?',entities));
+ const a={id:'a',digest:'hash',rank:5,score:8,foreground:true},stale={id:'b',digest:'new',rank:4,foreground:true};
+ const out=preserveAgreedRanks([a,stale],[{id:'a',digest:'hash',rank:2},{id:'b',digest:'old',rank:1},{id:'c',digest:'else',rank:1}]);
+ assert.equal(out.promoted,1);assert.deepEqual(out.hits,[{...a,rank:2},stale]);
+ assert.equal(a.rank,5);
+});

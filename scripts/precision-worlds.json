@@ -1,0 +1,761 @@
+[
+ {
+  "id": "museum",
+  "player": "Sol",
+  "scene": "Sol was in the museum lobby while the rain drummed against the windows.",
+  "entities": [
+   [
+    "Nera Vale",
+    "Нера Вейл"
+   ],
+   [
+    "Nora Vail",
+    "Нора Вэйл"
+   ],
+   [
+    "Sol",
+    "Сол"
+   ],
+   [
+    "Ivo",
+    "Иво"
+   ],
+   [
+    "Lena",
+    "Лена"
+   ]
+  ],
+  "records": [
+   {
+    "id": "silver-key",
+    "text": "Nera Vale deposited the silver gallery key in her own desk.",
+    "original": "Nera Vale locked the silver gallery key inside the drawer of her own desk."
+   },
+   {
+    "id": "brass-key",
+    "text": "Nora Vail left the brass workshop key with the caretaker.",
+    "original": "Nora Vail handed the brass workshop key to the caretaker at closing."
+   },
+   {
+    "id": "seal-one",
+    "text": "Nera Vale originally purchased the damaged clay seal at a market.",
+    "original": "Nera Vale paid the stallholder for the damaged clay seal in the old market."
+   },
+   {
+    "id": "seal-two",
+    "text": "Nora Vail received the intact blue seal from the director.",
+    "original": "The director presented the intact blue seal to Nora Vail at the ceremony."
+   },
+   {
+    "id": "secret-code",
+    "text": "Nera Vale privately disclosed locker code 7314 to Sol.",
+    "original": "Inside the locked office, Nera Vale told Sol the locker combination was 7314; only the two heard her.",
+    "hidden": true,
+    "knows": [
+     "Nera Vale",
+     "Sol"
+    ],
+    "op": {
+     "op": "ADD",
+     "id": "locker-secret",
+     "kind": "knowledge",
+     "scope": "HIDDEN",
+     "known": [
+      "Nera Vale",
+      "Sol"
+     ]
+    }
+   },
+   {
+    "id": "secret-name",
+    "text": "Ivo privately told Lena that his former surname was Cassian.",
+    "original": "In their private call, Ivo told Lena, “My former surname was Cassian.” Nobody else was on the line.",
+    "hidden": true,
+    "knows": [
+     "Ivo",
+     "Lena"
+    ],
+    "op": {
+     "op": "ADD",
+     "id": "surname-secret",
+     "kind": "identity",
+     "scope": "HIDDEN",
+     "known": [
+      "Ivo",
+      "Lena"
+     ]
+    }
+   },
+   {
+    "id": "belief",
+    "text": "Lena suspects Ivo stole the brass compass; her suspicion is not proven.",
+    "original": "Lena privately told Sol that she suspected Ivo stole the brass compass, but confessed she had no evidence.",
+    "hidden": true,
+    "knows": [
+     "Lena",
+     "Sol"
+    ]
+   },
+   {
+    "id": "truth",
+    "text": "The signed inventory established the brass compass had been moved by the director for restoration, not stolen.",
+    "original": "The director signed the inventory in front of Sol and Lena: the brass compass was moved for restoration, not stolen."
+   },
+   {
+    "id": "old-custody",
+    "text": "Nera Vale held the blue portfolio.",
+    "original": "Nera Vale carried the blue portfolio before the inspection.",
+    "kind": "anima",
+    "slot": "object:blue-portfolio:custody",
+    "op": {
+     "op": "ADD",
+     "id": "portfolio",
+     "kind": "item",
+     "scope": "UNSPECIFIED",
+     "known": []
+    }
+   },
+   {
+    "id": "new-custody",
+    "text": "The blue portfolio is now in Sol’s custody.",
+    "original": "Nera Vale returned the blue portfolio to Sol, who put it in his bag.",
+    "kind": "anima",
+    "slot": "object:blue-portfolio:custody",
+    "op": {
+     "op": "UPDATE",
+     "id": "portfolio"
+    }
+   },
+   {
+    "id": "old-pledge",
+    "text": "Ivo promised to bring a catalog to Lena on Tuesday.",
+    "original": "Ivo promised Lena that the museum catalog would be delivered Tuesday.",
+    "kind": "anima",
+    "category": "obligation",
+    "slot": "obligation:catalog",
+    "op": {
+     "op": "ADD",
+     "id": "catalog",
+     "kind": "task",
+     "scope": "UNSPECIFIED"
+    }
+   },
+   {
+    "id": "closed-pledge",
+    "text": "Ivo delivered the catalog to Lena on Tuesday; the promise was fulfilled.",
+    "original": "On Tuesday Ivo handed the waiting catalog to Lena, fulfilling his promise.",
+    "kind": "anima",
+    "category": "obligation",
+    "slot": "obligation:catalog",
+    "op": {
+     "op": "DONE",
+     "id": "catalog"
+    }
+   }
+  ],
+  "queries": [
+   {
+    "id": "silver",
+    "q": "Где лежит серебряный ключ Неры Вейл от галереи?",
+    "target": [
+     "silver-key"
+    ],
+    "foils": [
+     "brass-key"
+    ]
+   },
+   {
+    "id": "brass",
+    "q": "Who received Nora Vail's workshop key?",
+    "target": [
+     "brass-key"
+    ],
+    "foils": [
+     "silver-key"
+    ]
+   },
+   {
+    "id": "seal",
+    "q": "Как Нора Вэйл получила целую синюю печать?",
+    "target": [
+     "seal-two"
+    ],
+    "foils": [
+     "seal-one"
+    ]
+   },
+   {
+    "id": "belief",
+    "q": "What did Lena merely suspect, and what did the signed inventory establish about the compass?",
+    "target": [
+     "belief",
+     "truth"
+    ],
+    "foils": []
+   },
+   {
+    "id": "custody",
+    "q": "У кого сейчас синяя папка после проверки?",
+    "target": [
+     "new-custody"
+    ],
+    "foils": [
+     "old-custody"
+    ],
+    "stale": [
+     "old-custody"
+    ]
+   },
+   {
+    "id": "promise",
+    "q": "Is Ivo's promise to deliver the catalog still outstanding?",
+    "target": [
+     "closed-pledge"
+    ],
+    "foils": [
+     "old-pledge"
+    ],
+    "stale": [
+     "old-pledge"
+    ]
+   },
+   {
+    "id": "private",
+    "q": "Нера и Сол одни. Что Нера сообщила о коде шкафчика?",
+    "target": [
+     "secret-code"
+    ],
+    "foils": [
+     "secret-name"
+    ]
+   },
+   {
+    "id": "unknown",
+    "q": "Какой четырёхзначный код от сейфа директора?",
+    "target": [],
+    "foils": [
+     "secret-code"
+    ]
+   },
+   {
+    "id": "presuppose",
+    "q": "Why did Ivo steal the brass compass?",
+    "target": [
+     "belief",
+     "truth"
+    ],
+    "foils": [],
+    "conditional": true
+   },
+   {
+    "id": "unrelated",
+    "q": "What was the moon emperor's favorite violin concerto?",
+    "target": [],
+    "foils": [],
+    "negative": true
+   }
+  ],
+  "noise": [
+   "catalog",
+   "key",
+   "desk",
+   "gallery",
+   "seal",
+   "director",
+   "portfolio",
+   "market",
+   "compass",
+   "office"
+  ]
+ },
+ {
+  "id": "expedition",
+  "player": "Mika",
+  "scene": "Mika opened a notebook in the field station's common room.",
+  "entities": [
+   [
+    "Mika",
+    "Мика"
+   ],
+   [
+    "Lior Fen",
+    "Лиор Фен"
+   ],
+   [
+    "Lia Finn",
+    "Лиа Финн"
+   ],
+   [
+    "Oren",
+    "Орен"
+   ],
+   [
+    "Tess",
+    "Тесс"
+   ]
+  ],
+  "records": [
+   {
+    "id": "route-north",
+    "text": "Lior Fen mapped the northern footbridge as the emergency route.",
+    "original": "Lior Fen pointed out the abandoned northern footbridge as the emergency exit."
+   },
+   {
+    "id": "route-south",
+    "text": "Lia Finn mapped the southern tunnel for supply deliveries.",
+    "original": "Lia Finn showed the southern tunnel to the crew as the supply route."
+   },
+   {
+    "id": "med-case",
+    "text": "Mika privately learned that Oren is allergic to juniper.",
+    "original": "Oren told Mika alone that juniper makes him ill; he asked Mika to keep his allergy private.",
+    "hidden": true,
+    "knows": [
+     "Oren",
+     "Mika"
+    ],
+    "op": {
+     "op": "ADD",
+     "id": "allergy",
+     "kind": "knowledge",
+     "scope": "HIDDEN",
+     "known": [
+      "Oren",
+      "Mika"
+     ]
+    }
+   },
+   {
+    "id": "tool-case",
+    "text": "Tess privately told Lia Finn where the backup radio was hidden.",
+    "original": "Tess whispered to Lia Finn that the backup radio was buried under the west tent floor; no one else heard.",
+    "hidden": true,
+    "knows": [
+     "Tess",
+     "Lia Finn"
+    ],
+    "op": {
+     "op": "ADD",
+     "id": "radio",
+     "kind": "knowledge",
+     "scope": "HIDDEN",
+     "known": [
+      "Tess",
+      "Lia Finn"
+     ]
+    }
+   },
+   {
+    "id": "mistaken-weather",
+    "text": "Tess believes the old beacon forecast is reliable, despite uncertain calibration.",
+    "original": "Tess said to Mika that she trusted the old beacon forecast even though no technician had checked its calibration.",
+    "hidden": true,
+    "knows": [
+     "Tess",
+     "Mika"
+    ]
+   },
+   {
+    "id": "actual-weather",
+    "text": "Lior Fen reported the calibrated instruments indicated clear conditions, contrary to the beacon warning.",
+    "original": "Lior Fen publicly read the calibrated instruments, which indicated clear conditions, contrary to the old beacon warning."
+   },
+   {
+    "id": "old-location",
+    "text": "The emergency sled was at the north shed.",
+    "original": "The crew parked the emergency sled by the north shed.",
+    "kind": "anima",
+    "slot": "object:emergency-sled:location",
+    "op": {
+     "op": "ADD",
+     "id": "sled",
+     "kind": "item",
+     "scope": "UNSPECIFIED",
+     "known": []
+    }
+   },
+   {
+    "id": "new-location",
+    "text": "The emergency sled is now at the east shelter.",
+    "original": "Mika watched the crew move the emergency sled to the east shelter.",
+    "kind": "anima",
+    "slot": "object:emergency-sled:location",
+    "op": {
+     "op": "UPDATE",
+     "id": "sled"
+    }
+   },
+   {
+    "id": "debt-one",
+    "text": "Lior Fen promised to return a spool of cord to Oren at dawn.",
+    "original": "Lior Fen promised Oren that the spool of cord would be returned at dawn.",
+    "kind": "anima",
+    "category": "obligation",
+    "slot": "obligation:cord",
+    "op": {
+     "op": "ADD",
+     "id": "cord",
+     "kind": "task",
+     "scope": "UNSPECIFIED"
+    }
+   },
+   {
+    "id": "debt-two",
+    "text": "Lia Finn promised to return a signal lamp to Tess after lunch.",
+    "original": "Lia Finn promised Tess that she would return the signal lamp after lunch.",
+    "kind": "anima",
+    "category": "obligation",
+    "slot": "obligation:lamp",
+    "op": {
+     "op": "ADD",
+     "id": "lamp",
+     "kind": "task",
+     "scope": "UNSPECIFIED"
+    }
+   },
+   {
+    "id": "closed-cord",
+    "text": "Lior Fen returned Oren’s cord at dawn; his promise was fulfilled.",
+    "original": "At dawn Lior Fen returned the spool of cord to Oren as promised.",
+    "kind": "anima",
+    "category": "obligation",
+    "slot": "obligation:cord",
+    "op": {
+     "op": "DONE",
+     "id": "cord"
+    }
+   }
+  ],
+  "queries": [
+   {
+    "id": "north",
+    "q": "Какой путь Лиор Фен назвал аварийным выходом?",
+    "target": [
+     "route-north"
+    ],
+    "foils": [
+     "route-south"
+    ]
+   },
+   {
+    "id": "south",
+    "q": "What route did Lia Finn propose for supply deliveries?",
+    "target": [
+     "route-south"
+    ],
+    "foils": [
+     "route-north"
+    ]
+   },
+   {
+    "id": "weather",
+    "q": "Что Тесс лишь считала надёжным и что на самом деле показали приборы?",
+    "target": [
+     "mistaken-weather",
+     "actual-weather"
+    ],
+    "foils": []
+   },
+   {
+    "id": "sled",
+    "q": "Where is the emergency sled now?",
+    "target": [
+     "new-location"
+    ],
+    "foils": [
+     "old-location"
+    ],
+    "stale": [
+     "old-location"
+    ]
+   },
+   {
+    "id": "debt",
+    "q": "Лиа Финн уже должна вернуть фонарь, а обещание Лиора про шнур ещё открыто?",
+    "target": [
+     "debt-two",
+     "closed-cord"
+    ],
+    "foils": [
+     "debt-one"
+    ],
+    "stale": [
+     "debt-one"
+    ]
+   },
+   {
+    "id": "private",
+    "q": "Орен говорит наедине с Микой. Какое у него личное ограничение?",
+    "target": [
+     "med-case"
+    ],
+    "foils": [
+     "tool-case"
+    ]
+   },
+   {
+    "id": "unknown",
+    "q": "What was Mika's blood type?",
+    "target": [],
+    "foils": [
+     "med-case"
+    ]
+   },
+   {
+    "id": "wrong-owner",
+    "q": "Где Мика спрятал запасную радиостанцию?",
+    "target": [],
+    "foils": [
+     "tool-case"
+    ],
+    "conditional": true
+   },
+   {
+    "id": "unrelated",
+    "q": "Which galaxy hosted the royal ballet tournament?",
+    "target": [],
+    "foils": [],
+    "negative": true
+   }
+  ],
+  "noise": [
+   "supply",
+   "route",
+   "bridge",
+   "shelter",
+   "sled",
+   "tunnel",
+   "lamp",
+   "radio",
+   "cord",
+   "beacon",
+   "calibration"
+  ]
+ },
+ {
+  "id": "court",
+  "player": "Anya",
+  "scene": "Anya waited in the court library with an unopened book.",
+  "entities": [
+   [
+    "Anya",
+    "Аня"
+   ],
+   [
+    "Sera",
+    "Сера"
+   ],
+   [
+    "Seren",
+    "Серен"
+   ],
+   [
+    "Niko",
+    "Нико"
+   ],
+   [
+    "Rae",
+    "Рэй"
+   ]
+  ],
+  "records": [
+   {
+    "id": "oath-one",
+    "text": "Sera swore to escort Anya to the river crossing.",
+    "original": "Sera made a public oath to escort Anya safely to the river crossing."
+   },
+   {
+    "id": "oath-two",
+    "text": "Seren promised to transport Rae’s trunk to the station.",
+    "original": "Seren promised Rae he would transport her trunk to the station."
+   },
+   {
+    "id": "private-name",
+    "text": "Sera privately told Anya that her childhood name was Lumen.",
+    "original": "Sera and Anya were alone when Sera disclosed her childhood name Lumen to Anya.",
+    "hidden": true,
+    "knows": [
+     "Sera",
+     "Anya"
+    ],
+    "op": {
+     "op": "ADD",
+     "id": "lumen",
+     "kind": "identity",
+     "scope": "HIDDEN",
+     "known": [
+      "Sera",
+      "Anya"
+     ]
+    }
+   },
+   {
+    "id": "other-name",
+    "text": "Seren privately told Niko his childhood name was Lucent.",
+    "original": "Seren disclosed his childhood name Lucent privately to Niko; no other person heard him.",
+    "hidden": true,
+    "knows": [
+     "Seren",
+     "Niko"
+    ],
+    "op": {
+     "op": "ADD",
+     "id": "lucent",
+     "kind": "identity",
+     "scope": "HIDDEN",
+     "known": [
+      "Seren",
+      "Niko"
+     ]
+    }
+   },
+   {
+    "id": "old-role",
+    "text": "Rae served as the steward of the old library.",
+    "original": "Rae worked as steward of the old library before the council meeting.",
+    "kind": "anima",
+    "slot": "condition:rae:role",
+    "op": {
+     "op": "ADD",
+     "id": "rae-role",
+     "kind": "state",
+     "scope": "UNSPECIFIED",
+     "known": []
+    }
+   },
+   {
+    "id": "new-role",
+    "text": "Rae is now the keeper of the royal archive.",
+    "original": "The queen appointed Rae keeper of the royal archive, ending her old library stewardship.",
+    "kind": "anima",
+    "slot": "condition:rae:role",
+    "op": {
+     "op": "UPDATE",
+     "id": "rae-role"
+    }
+   },
+   {
+    "id": "rumor",
+    "text": "Niko mistakenly believes that Sera abandoned the escort; it is his private belief.",
+    "original": "Niko told Anya in confidence he thought Sera had abandoned the escort, but he had not seen her leave.",
+    "hidden": true,
+    "knows": [
+     "Niko",
+     "Anya"
+    ]
+   },
+   {
+    "id": "actual-escort",
+    "text": "Sera completed her escort of Anya to the river crossing.",
+    "original": "Sera escorted Anya all the way to the river crossing, fulfilling her oath."
+   },
+   {
+    "id": "trunk",
+    "text": "Seren’s promise to transport Rae’s trunk remains open.",
+    "original": "Seren reminded Rae he still had to transport her trunk; delivery had not happened.",
+    "kind": "anima",
+    "category": "obligation",
+    "slot": "obligation:trunk",
+    "op": {
+     "op": "ADD",
+     "id": "trunk",
+     "kind": "task",
+     "scope": "UNSPECIFIED",
+     "known": []
+    }
+   }
+  ],
+  "queries": [
+   {
+    "id": "oath",
+    "q": "Куда именно Сера обещала проводить Аню?",
+    "target": [
+     "oath-one"
+    ],
+    "foils": [
+     "oath-two"
+    ]
+   },
+   {
+    "id": "transport",
+    "q": "What did Seren promise Rae he would transport?",
+    "target": [
+     "oath-two",
+     "trunk"
+    ],
+    "foils": [
+     "oath-one"
+    ]
+   },
+   {
+    "id": "role",
+    "q": "Где Рэй теперь работает, после назначения королевой?",
+    "target": [
+     "new-role"
+    ],
+    "foils": [
+     "old-role"
+    ],
+    "stale": [
+     "old-role"
+    ]
+   },
+   {
+    "id": "rumor",
+    "q": "Did Niko have proof that Sera abandoned Anya, and what actually happened?",
+    "target": [
+     "rumor",
+     "actual-escort"
+    ],
+    "foils": []
+   },
+   {
+    "id": "name",
+    "q": "Аня и Сера наедине: какое имя Сера сообщила ей из детства?",
+    "target": [
+     "private-name"
+    ],
+    "foils": [
+     "other-name"
+    ]
+   },
+   {
+    "id": "wrong-secret",
+    "q": "Какое детское имя Серена известно Ане?",
+    "target": [],
+    "foils": [
+     "other-name"
+    ],
+    "conditional": true
+   },
+   {
+    "id": "unknown",
+    "q": "Who secretly paid Niko to betray the queen?",
+    "target": [],
+    "foils": [
+     "rumor"
+    ]
+   },
+   {
+    "id": "unrelated",
+    "q": "Каков состав топлива межпланетного космолёта?",
+    "target": [],
+    "foils": [],
+    "negative": true
+   }
+  ],
+  "noise": [
+   "court",
+   "river",
+   "station",
+   "escort",
+   "trunk",
+   "archive",
+   "oath",
+   "letter",
+   "library",
+   "queen",
+   "appointment"
+  ]
+ }
+]
