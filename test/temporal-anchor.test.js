@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {compile,defaultPreset} from '../lib/spectrum-core.js';
+import {emptyMemory,memoryAction} from '../lib/memory-core.js';
+import {temporalAnchor} from '../lib/temporal-anchor.js';
+
+const ref=(i,mes)=>({mes,_memoryRef:{id:'source-'+i,hash:createHash('sha256').update(mes).digest('hex')}});
+const scene=(date,time,text,delta=[])=>'<mobile_header location="Gate house" date="'+date+'" time="'+time+' · Evening" />\n<ru>'+text+'</ru>\n'+(delta.length?'<!--SC_WORLD_DELTA '+JSON.stringify(delta)+'-->\n':'')+'<en><details closed><summary>recap</summary>Earlier ordinary events.</details></en>';
+const original='Nora told Eli she would take the blue wagon, leave the terrier with Jo, and come back by nine.';
+const rows=[
+ ref(0,scene('Fri, 11 | Oct','18:00','The previous evening Nora walked alone.')),
+ ref(1,scene('Sat, 12 | Oct','19:08','The room was quiet.\n\n'+original)),
+ ref(2,scene('Sat, 12 | Oct','21:21','The wagon returned damaged. FUTURE_OUTCOME_ONLY.')),
+ ref(3,scene('Tue, 15 | Oct','14:15','A traveler looked at a photograph.')),
+ ref(4,scene('Sat, 12 | Oct','19:56','The traveler rewound time.\n[TIMESKIP - Tue 15 Oct 14:15 → Sat 12 Oct 19:52]\nThe traveler arrived.'))
+];
+const memory={...emptyMemory(),mode:'chronicle',budget:24000,recent:1,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},worldPulseEnabled:true};
+const estimate=s=>Math.ceil(Buffer.byteLength(s)/3);
+const compileScene=(rs,s=memory,draft='Continue.')=>compile({rows:rs,memory:s,preset:defaultPreset(),settings:{context:64000,output:1000},draft});
+const block=p=>p.messages.find(m=>typeof m.content==='string'&&m.content.includes('[TEMPORAL REFERENCE'));
+test('explicit rewind recovers the earlier final source despite a volume archive and future outcome',async()=>{
+ let s=structuredClone(memory),refs=rows.map(r=>r._memoryRef),read=async q=>rows.find(r=>r._memoryRef.id===q.id);
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:3},refs,read);
+ s=await memoryAction(s,{type:'draft-edit',id:s.draft.id,text:'Earlier history. The traveler later changed events.'},refs,read);
+ s=await memoryAction(s,{type:'volume-apply',id:s.draft.id},refs,read);
+ const before=JSON.stringify({rows,s}),p=compileScene(rows,s);
+ assert.equal(p.blocked,false);assert.ok(block(p));assert.match(block(p).content,/source m2/);assert.ok(block(p).content.includes(original));assert.ok(!block(p).content.includes('FUTURE_OUTCOME_ONLY'));
+ assert.equal(JSON.stringify({rows,s}),before);
+ assert.ok(p.memory.budgetAllocation.mandatory<=24000);
+});
+test('no anchor for a forward timeskip, ordinary flashback, or remembered rewind with no explicit marker',()=>{
+ for(const prose of [
+  'The traveler rewound time.\n[TIMESKIP - Sat 12 Oct 19:00 → Sat 12 Oct 19:52]\nA new scene.',
+  '[FLASHBACK - a memory]\nThe traveler remembered a rewind.\n[TIMESKIP - Tue 15 Oct 14:15 → Sat 12 Oct 19:52]',
+  'The traveler remembered she had rewound time.'
+ ])assert.equal(temporalAnchor([...rows.slice(0,-1),ref(4,scene('Sat, 12 | Oct','19:56',prose))],'Continue.',estimate,800),null);
+});
+test('duplicate, hidden, conflicting swipe and ambiguous equal time cannot establish an anchor',()=>{
+ const anchor=rows[1],last=rows.at(-1);
+ for(const rs of [
+  [rows[0],{...anchor,is_hidden:true},...rows.slice(2)],
+  [rows[0],{...anchor,swipes:['Other selected variant'],swipe_id:0},...rows.slice(2)],
+  [rows[0],anchor,{...anchor,mes:'Other source'},...rows.slice(2)],
+  [rows[0],anchor,ref(10,scene('Sat, 12 | Oct','19:08','Competing scene.')),...rows.slice(2)],
+  [...rows.slice(0,-1),{...last,swipes:['Unselected'],swipe_id:0}]
+ ]){
+  const result=temporalAnchor(rs,'Continue.',estimate,800);assert.ok(!result?.source);
+ }
+});
+test('only a genuinely earlier named timeline source is used, not another named branch',()=>{
+ const alt=ref(8,scene('Sat, 12 | Oct','19:40','A different route.',[{op:'BRANCH',id:'other'}]));
+ const altState=ref(9,scene('Sat, 12 | Oct','19:45','A competing blue wagon route.'));
+ const back=ref(10,scene('Tue, 15 | Oct','14:15','Original timeline resumes.',[{op:'BRANCH',id:'main'}]));
+ const rs=[...rows.slice(0,4),alt,altState,back,ref(11,scene('Tue, 15 | Oct','14:16','A traveler considered the picture.')),rows.at(-1)];
+ const r=temporalAnchor(rs,'Continue.',estimate,800);assert.equal(r.source.id,rows[1]._memoryRef.id);assert.ok(!r.content.includes('competing blue wagon'));
+});
+test('unanchored request asks to stop at arrival; explicit draft timestamp can select source on this very request',()=>{
+ const a=temporalAnchor(rows.slice(0,-1),'Please rewind.',estimate,800);assert.ok(!a.source);assert.match(a.content,/end the scene at arrival/);
+ const b=temporalAnchor(rows.slice(0,-1),'Please rewind to Sat 12 Oct 19:52',estimate,800);assert.equal(b.source.id,rows[1]._memoryRef.id);
+ assert.equal(temporalAnchor(rows,'Continue.',estimate,20),null);
+ const p=compileScene(rows,{...memory,memoryPaused:true});assert.ok(!block(p));
+});
+
+test('a played but unregistered rewind is labelled narrator-only, then travels through the real provider boundary',async t=>{
+ const {mkdtemp,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {createLibrary}=await import('../lib/library-store.js');
+ const {createNarrative}=await import('../lib/narrative-store.js');
+ const {createIdentity}=await import('../lib/identity-store.js');
+ const {createRoleplaySpectrum}=await import('../lib/spectrum-store.js');
+ const {createGeneration}=await import('../lib/generation.js');
+ const root=await mkdtemp(join(tmpdir(),'temporal-anchor-wire-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),n=createNarrative(root,createLibrary(root),identity),s=createRoleplaySpectrum(root,n,identity);
+ await s.saveShared({settings:{context:64000,output:2000}});
+ let v=await n.create({title:'Source replay test',text:rows[0].mes});
+ const mutate=async body=>{v=await n.mutate(v.id,{revision:v.revision,...body});return v};
+ await mutate({op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:24000}});
+ await mutate({op:'memory',action:{type:'stable-config',enabled:true,living:true,recallBudget:4000,maxRecall:3}});
+ for(const r of rows.slice(1,-1))await mutate({op:'append',text:r.mes});
+ await mutate({op:'append',text:rows.at(-1).mes.split('<en>')[0]+'<!--SC_MEMORY\nINTERIOR [PRIVATE'});
+ const requests=[];
+ const generate=createGeneration(n,s,identity,async(_url,options)=>{requests.push(JSON.parse(options.body).messages);return Response.json({choices:[{message:{content:scene('Sat, 12 | Oct','19:57','Nora looked at the door.')},finish_reason:'stop'}]})});
+ await generate({story:v.id,revision:v.revision,draft:'Continue.',connection:{endpoint:'https://example.invalid/v1',key:'',keyless:true,model:'synthetic',stream:false}},new AbortController().signal,()=>{});
+ assert.equal(requests.length,1);
+ const anchor=requests[0].find(x=>typeof x.content==='string'&&x.content.includes('[TEMPORAL REFERENCE'));
+ assert.ok(anchor);assert.match(anchor.content,/not committed in the journal/);assert.ok(anchor.content.includes(original));assert.ok(!anchor.content.includes('FUTURE_OUTCOME_ONLY'));
+});
