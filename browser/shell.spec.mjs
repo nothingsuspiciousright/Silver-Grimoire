@@ -558,7 +558,8 @@ test('Spectrum automation is discoverable only in Atlas, with isolated tools and
  const content=page.locator('#panel-content');
  let variableReads=0;
  page.on('request',r=>{if(new URL(r.url()).pathname==='/api/variables/global')variableReads++});
- await expect(page.locator('[data-shortcut="automation"],[data-panel="automation"],#quick-replies-toggle')).toHaveCount(0);
+ await expect(page.locator('[data-shortcut="automation"],[data-panel="automation"]')).toHaveCount(0);
+ await expect(page.locator('#quick-replies-toggle')).toBeHidden();
  await page.locator('.header-actions [data-panel="settings"]').click();
  await expect(content.locator('[data-section-key="automation"]')).toHaveCount(1);
  await content.locator('[data-section-key="regex"]').click();

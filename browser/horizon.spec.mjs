@@ -117,13 +117,22 @@ test('workspace privacy is compact and panel rearrangement requires a long press
  await page.reload();await expect(page.locator('body')).toHaveAttribute('data-incognito','on');await page.locator('#orbit-toggle').click();expect(await orbit.locator(':scope > button[data-panel]').evaluateAll(nodes=>nodes.map(n=>n.dataset.panel).slice(0,2))).toEqual(['arcana','gallery']);await first.click();await expect(page.locator('#panel-title')).toHaveText('Celestial Gallery');
 });
 
-test('Quick Replies has no everyday toggle or composer shortcut and preserves saved opt-out',async({page})=>{
- await page.goto('/');await page.evaluate(()=>localStorage.setItem('starlight-quick-replies-enabled','off'));await page.reload();
- await page.getByRole('button',{name:'Меню',exact:true}).click();
- await expect(page.getByRole('checkbox',{name:'Включить Quick Replies'})).toHaveCount(0);
- await expect(page.locator('#quick-replies-toggle')).toHaveCount(0);
+test('Quick Replies opt-in is confined to Spectrum and restores the original composer star',async({page})=>{
+ await page.goto('/');await expect(page.locator('#quick-replies-toggle')).toBeHidden();
  expect(await page.evaluate(async()=>{const m=await import('/quick-replies.js');return m.quickRepliesEnabled()})).toBe(false);
- expect(await page.evaluate(()=>localStorage.getItem('starlight-quick-replies-enabled'))).toBe('off');
+ await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Quick reply '+Date.now());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+ await expect(page.locator('.message .body')).toHaveText('Opening');
+ const star=page.locator('#quick-replies-toggle');await expect(star).toBeHidden();
+ const openSettings=async()=>{await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.getByRole('checkbox',{name:'Включить Quick Replies'})).toHaveCount(0);await page.locator('[data-section-key="automation"]').click();await page.locator('.quick-reply-studio > summary').click()};
+ await openSettings();const toggle=page.getByRole('checkbox',{name:'Включить Quick Replies'});await expect(toggle).not.toBeChecked();await toggle.check();
+ expect(await page.evaluate(()=>localStorage.getItem('starlight-quick-replies-enabled'))).toBe('on');
+ const studio=page.locator('.quick-reply-studio');await studio.getByRole('button',{name:'＋ Реплика'}).click();const name=studio.getByLabel(/Название реплики/).last(),value=studio.getByLabel(/Текст реплики/).last();const label='Fixture '+Date.now();await name.fill(label);await value.fill('Test quick text');await studio.getByRole('button',{name:'Сохранить',exact:true}).click();await expect(studio.getByText('Сохранено',{exact:true})).toBeAttached();
+ await closePanels(page);await expect(star).toBeVisible();await expect(star).toHaveText('✧');expect((await star.boundingBox()).width).toBe(23);
+ await star.click();await expect(page.locator('#quick-replies-popover')).toBeVisible();await page.locator('#quick-replies-popover').getByRole('button',{name:label}).click();await expect(page.locator('#narrative-draft')).toHaveValue('Test quick text');
+ await page.reload();expect(await page.evaluate(async()=>{const m=await import('/quick-replies.js');return m.quickRepliesEnabled()})).toBe(true);
+ await openSettings();await expect(toggle).toBeChecked();await toggle.uncheck();expect(await page.evaluate(()=>localStorage.getItem('starlight-quick-replies-enabled'))).toBe('off');
+ await closePanels(page);await expect(star).toBeHidden();await page.reload();expect(await page.evaluate(async()=>{const m=await import('/quick-replies.js');return m.quickRepliesEnabled()})).toBe(false);await expect(star).toBeHidden();
 });
 
 test('book mode remains an icon without changing masthead width',async({page})=>{await page.setViewportSize({width:360,height:800});await page.goto('/');const b=page.locator('#book-toggle');await expect(b.locator('svg')).toHaveCount(1);await expect(b).toHaveText('');const width=(await b.boundingBox()).width;await b.click();await expect(b).toHaveAttribute('aria-pressed','true');await expect(b).toHaveAttribute('aria-label','Выйти из книжного режима');await expect(b.locator('svg')).toHaveCount(1);expect((await b.boundingBox()).width).toBe(width);await b.click();await expect(b).toHaveAttribute('aria-pressed','false');await expect(b.locator('svg')).toHaveCount(1)});

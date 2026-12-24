@@ -3,7 +3,7 @@
 Reference: https://docs.sillytavern.app/usage/st-script/ and upstream commit c96a1d0c6a8fccf458591829146f9df4acea4d9f.
 
 ## Where to find the tools in Silver Grimoire
-Open **Silver Control Atlas → Spectrum · Макросы и автоматизация**. The five collapsible sections expose Macros & Variables, Quick Replies & Commands, Celestial Workshop (STscript), Celestial Library, and Cognitive Tools. Regex Studio remains separate. Macro expansion still runs automatically for presets; type `/help`, `/qr name`, or `/stscript script` in the chat composer for explicit commands. Imported scripts and tool calling are not automatically enabled. This is a navigation change, not additional command or provider support.
+Open **Silver Control Atlas → Spectrum · Макросы и автоматизация**. The five collapsible sections expose Macros & Variables, Quick Replies & Commands, Celestial Workshop (STscript), Celestial Library, and Cognitive Tools. Regex Studio remains separate. Macro expansion still runs automatically for presets; type `/help`, `/qr name`, or `/stscript script` in the chat composer for explicit commands. Quick Replies are opt-in in their own section; the original ✧ appears by the composer only when enabled. Existing explicit on/off choices are preserved. Imported scripts and tool calling are not automatically enabled. This is a navigation change, not additional command or provider support.
 
 Install the existing npm dependencies, then explicitly run:
 

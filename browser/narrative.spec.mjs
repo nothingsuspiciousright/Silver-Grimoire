@@ -141,7 +141,7 @@ test('quick erase maps normal display spaces back to Braille source; editor rema
 test('historical itemization is available from a saved message without a fabricated context',async({page})=>{
  await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill('Itemization '+randomUUID());await page.locator('#narrative-text').fill('Imported opening');await page.locator('#narrative-confirm').click();
- await expect(page.locator('#quick-replies-toggle')).toHaveCount(0);
+ await expect(page.locator('#quick-replies-toggle')).toBeHidden();
  const star=page.locator('.message[data-id="0"] .post-model').getByRole('button',{name:'Статистика запроса',exact:true});
  const typography=await star.evaluate(e=>{const a=getComputedStyle(e),b=getComputedStyle(e.closest('.post-meta'));return {sameSize:a.fontSize===b.fontSize,sameFamily:a.fontFamily===b.fontFamily,sameLineHeight:a.lineHeight===b.lineHeight}});
  expect(typography).toEqual({sameSize:true,sameFamily:true,sameLineHeight:true});await star.click();
