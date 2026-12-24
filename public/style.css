@@ -2107,3 +2107,13 @@ body[data-theme=light] .memory-ending-star,body[data-theme=light] .manuscript-me
 .character-chat-family-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:7px 0 0;font-size:.83em;line-height:1.45;font-weight:300;color:var(--muted)}
 .character-chat-family-rows{display:grid;gap:8px;min-width:0;padding:0 8px 8px}
 .character-chat-family-nav .panel-note{margin:0}
+
+/* Chronicle is a view preference; advanced controls remain mounted, so
+   switching never discards unsaved settings or changes memory semantics. */
+#panel .chronicle-view-controls{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+#panel .chronicle-view-controls>button{flex:1 1 auto}
+#panel .chronicle-view-controls>button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#panel .chronicle-view-controls>.setting-toggle{flex-basis:100%;margin:3px 0}
+#panel .chronicle-simple{margin:10px 0;display:grid;gap:5px}
+#panel .chronicle-simple[hidden],#panel .chronicle-simple [hidden],#panel .chronicle-native[data-chronicle-view=simple] .memory-live,#panel .chronicle-native[data-chronicle-view=simple] .chronicle-technical-toggle,#panel .chronicle-native[data-chronicle-view=simple] .celestial-memory-switches>.panel-note,#panel .chronicle-native[data-chronicle-view=simple] .memory-body>[hidden],#panel .chronicle-native[data-chronicle-view=simple] .chronicle-dashboard>[hidden]{display:none!important}
+#panel .chronicle-simple-run{min-height:44px;width:100%}

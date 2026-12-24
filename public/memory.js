@@ -47,6 +47,9 @@ let sharedSettingsQueue=Promise.resolve();
 const offeredEvidence=new Set();
 const offeredMemoryJobs=new Set();
 const offeredRecoveryJobs=new Set();
+const chronicleViewKey='starlight-chronicle-advanced-default';
+function advancedDefault(){try{return localStorage.getItem(chronicleViewKey)!=='0'}catch{return true}}
+
 const completeJob=j=>j?.edited!==true&&j?.status==='ready'&&!!j.text?.trim()&&['stop','STOP','end_turn','stop_sequence','done'].includes(j.finish);
 export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onStatus=()=>{}}={}){
  const root=el('div','memory-view'+(mode==='memory'?' chronicle-native':'')),status=el('p','library-status'),body=el('div','memory-body');root.append(status,body);parent.append(root);
@@ -54,6 +57,37 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  const live=mode==='memory'?createMemoryLive():null;
  let serverAuditHeld=false;
  const needsAuditConsent=()=>serverAuditHeld||!!story&&auditAwaitingConsent(localStorage,story.id);
+ let simpleView=!background&&mode==='memory'&&!advancedDefault(),simpleChain=null,simpleStep=null,simpleButton=null,simpleInfo=null,simpleModeControls=null,simpleStopNode=null,simpleTimer=null,advancedNodes=[];
+ function syncSimple(){
+  if(!simpleButton?.isConnected)return;
+  simpleButton.disabled=!!(busy||remoteStatus?.busy||simpleChain||!simpleStep);
+  simpleButton.textContent=simpleChain?'✧ Обновляю память…':'✧ Обновить память';
+  simpleButton.setAttribute('aria-busy',String(!!simpleChain||busy));
+  if(simpleModeControls)for(const n of simpleModeControls)n.disabled=!!(simpleChain||busy);if(simpleStopNode?.isConnected){simpleStopNode.hidden=!simpleChain;simpleStopNode.disabled=!simpleChain}
+ }
+ function endSimple(message){
+  clearTimeout(simpleTimer);simpleTimer=null;simpleChain=null;
+  if(message&&same()){storedStatus=message;status.textContent=message}
+  syncOverview();syncSimple();
+ }
+ function applyChronicleView(){
+  root.dataset.chronicleView=simpleView?'simple':'advanced';
+  for(const n of advancedNodes)n.hidden=simpleView;
+  if(simpleInfo)simpleInfo.hidden=!simpleView;
+ }
+ function scheduleSimple(){
+  if(!simpleChain||busy||simpleTimer!==null||!same())return;
+  if(outcome?.state==='error'||outcome?.state==='stopped')return endSimple(outcome.text);
+  if(remoteStatus?.busy)return endSimple('Операция выполняется на сервере. Дождись завершения.');
+  if(!simpleStep)return endSimple(storedStatus||'✓ Память готова.');
+  const {key,button:target,label}=simpleStep;
+  if(simpleChain.seen.has(key)||simpleChain.seen.size>=6)return endSimple('Часть работы сохранена. Следующий запрос требует отдельного нажатия.'+(storedStatus?' '+storedStatus:''));
+  if(!target?.isConnected||target.disabled)return endSimple('Следующий этап недоступен. Проверь состояние в продвинутом режиме.');
+  simpleTimer=setTimeout(()=>{simpleTimer=null;if(!simpleChain||busy||!same()||simpleStep?.button!==target)return;
+   simpleChain.seen.add(key);storedStatus='✧ '+label;syncOverview();target.click();
+   if(!busy)scheduleSimple();
+  },0);
+ }
  let reviewing=false,feedbackTimer;
  function decisionStatus(text){
   status.textContent=text;status.classList.add('quarantine-result');
@@ -67,7 +101,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  }
  let operation=null,outcome=null,overviewNode=null,storedStatus='',remoteStatus=null,remoteTimer=null,automaticClick=false,quickAuditButton=null,quickAuditPending=0,quickAuditBlocked=false,quickAuditRecovery=null,auditCompleted=false;
  function syncAuditShortcut(){if(!quickAuditButton?.isConnected)return;const options={busy:busy||remoteStatus?.busy,blocked:quickAuditBlocked,completed:auditCompleted,awaitingConsent:needsAuditConsent()};const v=quickAuditRecovery?recoveryShortcutState(quickAuditPending,{...options,resume:quickAuditRecovery==='resume'}):auditShortcutState(quickAuditPending,options);quickAuditButton.textContent=v.label;quickAuditButton.disabled=v.disabled;quickAuditButton.setAttribute('aria-busy',String(v.running))}
- function syncOverview(){syncManualButtons();syncAuditShortcut();if(!overviewNode?.isConnected)return;const v=memoryOperationStatus({operation,busy,remote:remoteStatus,stored:storedStatus,outcome});if(background)onStatus(v.text);overviewNode.hidden=!v.text;overviewNode.textContent=v.text;overviewNode.dataset.state=v.state;overviewNode.setAttribute('aria-busy',String(v.state==='running'))}
+ function syncOverview(){syncManualButtons();syncAuditShortcut();syncSimple();if(!overviewNode?.isConnected)return;const v=memoryOperationStatus({operation,busy,remote:remoteStatus,stored:storedStatus,outcome});if(background)onStatus(v.text);overviewNode.hidden=!v.text;overviewNode.textContent=v.text;overviewNode.dataset.state=v.state;overviewNode.setAttribute('aria-busy',String(v.state==='running'))}
  function operationText(text){if(operation){operation.text=text;syncOverview()}}
  function remotePoll(){clearTimeout(remoteTimer);remoteTimer=null;if(remoteStatus?.busy&&!busy&&same())remoteTimer=setTimeout(()=>{remoteTimer=null;if(!busy&&same())run(()=>load(true))()},2000)}
  if(!story||story.assistant){note(body,'Открой рабочую RP-историю. Для Assistant сюжетная память не используется.');return}
@@ -88,7 +122,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   awakeningStatusNode=el('p','panel-note awakening-readiness');awakeningStatusNode.setAttribute('role','status');awakeningStatusNode.setAttribute('aria-live','polite');host.append(awakeningStatusNode);drawAwakeningStatus();
   if(!awakeningPending&&!awakeningTimer)void refreshAwakeningStatus();
  }
- const dialog=parent.closest('dialog'),observer=new MutationObserver(()=>{if(!root.isConnected||dialog&&!dialog.open){closeChronicleSettings?.();disposed=true;seq++;clearTimeout(remoteTimer);clearTimeout(autoTimer);clearTimeout(awakeningTimer);streamController?.abort();live?.dispose();observer.disconnect()}});observer.observe(parent,{childList:true});if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+ const dialog=parent.closest('dialog'),observer=new MutationObserver(()=>{if(!root.isConnected||dialog&&!dialog.open){closeChronicleSettings?.();disposed=true;seq++;clearTimeout(remoteTimer);clearTimeout(autoTimer);clearTimeout(simpleTimer);clearTimeout(awakeningTimer);streamController?.abort();live?.dispose();observer.disconnect()}});observer.observe(parent,{childList:true});if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
  async function reviseVolume(op,draftId,extra={}){
   const expected={...story};
   const r=await fetch('/api/chronicle',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op,story:expected.id,revision:expected.revision,draftId,...extra})});
@@ -111,6 +145,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  }
  // The next stage is scheduled only after the previous run releases its lock.
  function scheduleAutomatic(){
+  if(simpleView||simpleChain)return;
   if(busy||remoteStatus?.busy||outcome?.state==='error'||outcome?.state==='stopped'||!nextAutomatic||autoTimer!==null||!same())return;
   autoTimer=setTimeout(()=>{
    autoTimer=null;if(busy||remoteStatus?.busy||outcome?.state==='error'||outcome?.state==='stopped'||!same()||!nextAutomatic){if(background&&same()&&!busy)onSettled(outcome);return}
@@ -122,7 +157,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  function syncStopButtons(){for(const b of root.querySelectorAll('[data-memory-stop]')){b.hidden=!streamController;b.disabled=!streamController||streamController.signal.aborted;}}
  function stopButton(host,label){const b=button(host,label,()=>{if(operation){operation.stopping=true;syncOverview()}streamController?.abort();syncStopButtons()});b.dataset.memoryStop='true';b.hidden=!streamController;b.disabled=!streamController||streamController.signal.aborted;return b}
  function setStream(controller){streamController=controller;if(controller){operation={text:'подготовка запроса',stopping:false};outcome=null;syncOverview()}syncStopButtons()}
- const run=(fn,{singleAudit=false,localRecaps=false,reportError}={})=>async()=>{if(busy||!same()||singleAudit&&remoteStatus?.busy)return;const automated=automaticClick;if(singleAudit){clearTimeout(autoTimer);autoTimer=null;nextAutomatic=null}busy=true;liveRun=false;operation=null;syncOverview();const fields=chronicleFields,previous=fields.map(i=>i.disabled);try{const pendingSettings=flushChronicleSettings?.(!localRecaps);for(const i of fields)i.disabled=true;await pendingSettings;if(!same())return;await fn(automated);if(liveRun&&same())live?.finish(status.textContent||'Ответ получен · итог в карточке памяти')}catch(e){if(same()){const stopped=e.name==='AbortError'||operation?.stopping;status.textContent=stopped?'Запрос остановлен · проверь сохранённое состояние':e.message;reportError?.(status.textContent);outcome={state:stopped?'stopped':'error',text:stopped?'Запрос остановлен':'Ошибка запроса: '+e.message};if(liveRun)live?.finish(status.textContent);if(operation){try{await load(true)}catch{storedStatus='Сохранение не подтверждено. Открой память заново для проверки.'}}}}finally{liveRun=false;operation=null;fields.forEach((i,k)=>i.disabled=previous[k]);busy=false;syncStopButtons();syncOverview();remotePoll();if(singleAudit){nextAutomatic=null}else scheduleAutomatic();if(background&&autoTimer===null&&(!nextAutomatic||outcome?.state==='error'||outcome?.state==='stopped'||remoteStatus?.busy))onSettled(outcome)}};
+ const run=(fn,{singleAudit=false,localRecaps=false,reportError}={})=>async()=>{if(busy||!same()||singleAudit&&remoteStatus?.busy)return;const automated=automaticClick;if(singleAudit){clearTimeout(autoTimer);autoTimer=null;nextAutomatic=null}busy=true;liveRun=false;operation=null;syncOverview();const fields=chronicleFields,previous=fields.map(i=>i.disabled);try{const pendingSettings=flushChronicleSettings?.(!localRecaps);for(const i of fields)i.disabled=true;await pendingSettings;if(!same())return;await fn(automated);if(liveRun&&same())live?.finish(status.textContent||'Ответ получен · итог в карточке памяти')}catch(e){if(same()){const stopped=e.name==='AbortError'||operation?.stopping;status.textContent=stopped?'Запрос остановлен · проверь сохранённое состояние':e.message;reportError?.(status.textContent);outcome={state:stopped?'stopped':'error',text:stopped?'Запрос остановлен':'Ошибка запроса: '+e.message};if(liveRun)live?.finish(status.textContent);if(operation){try{await load(true)}catch{storedStatus='Сохранение не подтверждено. Открой память заново для проверки.'}}}}finally{liveRun=false;operation=null;fields.forEach((i,k)=>i.disabled=previous[k]);busy=false;syncStopButtons();syncOverview();remotePoll();if(simpleChain){nextAutomatic=null;scheduleSimple()}else if(singleAudit){nextAutomatic=null}else scheduleAutomatic();if(background&&autoTimer===null&&(!nextAutomatic||outcome?.state==='error'||outcome?.state==='stopped'||remoteStatus?.busy))onSettled(outcome)}};
  const action=a=>run(async()=>{story=await saveMemory(story,a);if(!same())return;await load();status.textContent='✧ Сохранено'});
  async function evidenceRequest(payload){
   liveRun=true;operationText(memoryProgressText(payload.auditOnly?'audit':'candidates','preparing'));live?.begin(payload.auditOnly?'audit':'candidates');
@@ -191,7 +226,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(!draft||job?.orphan)throw Error('Исходный черновик недоступен');
    const connection=chronicleConnection(profile.value,story.id);if(!connection)throw Error(profile.value===CURRENT_AUX_PROFILE?'Нет активного API-подключения истории. Выбери подключение.':'Выбери отдельный профиль');
    if(op==='resume'&&job&&result.value!==job.text){const r=await jobAction('edit',{text:result.value});job=r.job}
-   if((automation?.ask()??true)&&!confirm('Сжать '+(kind==='epoch'?'эпоху':'том')+' через API модели '+connection.model+'? Запрос расходует квоту.'))return;
+   if(!simpleChain&&(automation?.ask()??true)&&!confirm('Сжать '+(kind==='epoch'?'эпоху':'том')+' через API модели '+connection.model+'? Запрос расходует квоту.'))return;
    savePrefs();const expected={...story};liveRun=true;live?.begin(kind,op==='resume'?job?.text??'':'',true);if(op==='resume'&&job?.text)live?.text(kind,job.text);setStream(new AbortController());result.readOnly=true;stop.hidden=false;status.textContent=kind==='epoch'?'✧ Генерация эпохи…':'✧ Генерация тома…';operationText(memoryProgressText(kind,'preparing'));
    try{
     const r=await fetch('/api/chronicle',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},signal:streamController.signal,body:JSON.stringify({op,kind,story:expected.id,revision:expected.revision,draftId:draft.id,jobId:job?.id,connection,context:Number(context.value),maxOutput:Number(maxOutput.value),prompt:prompt.value,memoryReasoning:memoryReasoning(),includeEvidence:kind==='chronicle'&&!!automation?.includeEvidence?.()})});
@@ -220,7 +255,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(automated&&(!local()||result.value!==job?.text||!readyCheckpointRecovery(job,{enabled:!!automation?.apply(kind),protectedEpoch:!!draft?.protectedEpoch,busy:!!jobState?.busy})))return;
    if(result.value!==job?.text){show((await jobAction('edit',{text:result.value})).job)}
    const autoApply=!!automation?.apply(kind)&&completeJob(job)&&!draft?.protectedEpoch;
-   if(!automated&&!confirm(autoApply?'Применить завершённый сжатый '+(kind==='epoch'?'архив эпохи':'том')+'? Оригиналы останутся.':'Заменить текст локального черновика? Активный архив не изменится.'))return;
+   if(!automated&&!simpleChain&&!confirm(autoApply?'Применить завершённый сжатый '+(kind==='epoch'?'архив эпохи':'том')+'? Оригиналы останутся.':'Заменить текст локального черновика? Активный архив не изменится.'))return;
    const expected={...story},r=await jobAction('commit',{autoApply});story=await adoptMemoryRevision(expected,r.revision);if(same()){await load();status.textContent=autoApply?'✧ Сжатая память применена':'✧ Сохранено в черновик · осталось проверить и применить'}
   }));
   const exportBtn=button(aux,'Экспорт результата',()=>download({story:story.id,job:{...job,text:result.value}}));
@@ -248,10 +283,10 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  }
  async function fullExport(data){if(!data.pagedCollections)return data;const r=await fetch('/api/stories/'+data.story+'/memory?revision='+data.revision,{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Экспорт памяти · HTTP '+r.status);const full=await r.json();if(full.story!==data.story||full.revision!==data.revision||full.pagedCollections||!Array.isArray(full.memory?.evidenceAuditLog))throw Error('Неполный экспорт памяти');return full}
  function paint(data,jobState,localOnly){
-  const s=data.memory,pendingAudit=s.candidates.filter(c=>c.origin==='model'&&!c.auditRestored),pendingRecovery=pendingAudit.filter(c=>c.recoveryPending===true);nextAutomatic=null;quickAuditButton=null;quickAuditPending=0;quickAuditBlocked=false;quickAuditRecovery=null;body.replaceChildren();note(body,(story.title.replace(/(?:\s+·\s+(?:история|ветка))+$/u,'').trim()||story.title)+' · '+data.messages+' сообщений');if(mode==='summary'){renderSummary(data,s);return}
+  const s=data.memory,pendingAudit=s.candidates.filter(c=>c.origin==='model'&&!c.auditRestored),pendingRecovery=pendingAudit.filter(c=>c.recoveryPending===true);nextAutomatic=null;simpleStep=null;advancedNodes=[];simpleButton=null;simpleInfo=null;simpleModeControls=null;quickAuditButton=null;quickAuditPending=0;quickAuditBlocked=false;quickAuditRecovery=null;body.replaceChildren();note(body,(story.title.replace(/(?:\s+·\s+(?:история|ветка))+$/u,'').trim()||story.title)+' · '+data.messages+' сообщений');if(mode==='summary'){renderSummary(data,s);return}
   if(data.migrationMemory){const m=data.migrationMemory,d=details(body,'✧ Migration · '+(m.state==='review'?'память восстановлена':'память отложена'));note(d,'Тома: '+(m.imported??0)+' · пропущено: '+(m.skipped??0)+' · кандидаты Evidence: '+(m.evidenceCandidates??0));note(d,'Эпохи: '+(m.epochsImported??0)+' · пропущено: '+(m.epochsSkipped??0));note(d,m.reason);for(const v of m.volumeIssues??[])note(d,'Том #'+(v.from??'?')+'–'+(v.to??'?')+' · '+v.reason);for(const e of m.epochIssues??[])note(d,'Эпоха #'+e.index+' · '+e.reason);if(m.evidenceDeferred)note(d,'Не преобразовано: '+Object.entries(m.evidenceDeferred).map(([k,v])=>k+' '+v).join(' · '));note(d,'Исходный экспорт сохранён. Проверь память перед включением.');}
   const {plans,next:nextExtraction}=memoryExtractionPlans(data,localStorage,story.id),auditReceipt=jobState?.evidence?.auditReceipt??null;
-  const isBook=mode==='palimpest';let shared=null,settings,automation=null,volumeControls=null,quickVolume=null,epochOffer=null,activeEpochControls=null,epochReview=null,enableAutoEpoch=null,evidenceOffers=[],recoveryOffer=null,evidenceAutomation=()=>false,auditorSetting=()=> 'manual',dashboard=null,dashboardActions=null,prepareButton=null,extractButton=null,reviewButton=null,reviewShortcut=null,quarantineReview=null;
+  const isBook=mode==='palimpest';let shared=null,settings,automation=null,volumeControls=null,quickVolume=null,epochOffer=null,activeEpochControls=null,epochReview=null,enableAutoEpoch=null,evidenceOffers=[],recoveryOffer=null,evidenceAutomation=()=>false,auditorSetting=()=> 'manual',dashboard=null,dashboardActions=null,prepareButton=null,extractButton=null,reviewButton=null,reviewShortcut=null,quarantineReview=null,receiptButton=null,simpleApplyDraft=null;
   if(isBook){
    settings=section(body,'✧ Источник памяти');const source=select(settings,'Режим',[['off','Выключена'],['chronicle','Chronicle'],['palimpest','Ручная книга памяти']],s.mode),recent=field(settings,'Защищённые последние сообщения',s.recent,'number'),budget=field(settings,'Бюджет памяти (оценка)',s.budget,'number');
    button(settings,'Сохранить настройки',()=>action({type:'settings',mode:source.value,recent:Number(recent.value),budget:Number(budget.value)})());
@@ -261,16 +296,23 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const profileSnapshot={id:data.story,revision:data.revision};
    const profilePanel=mountNpcProfiles(body,data,{current:()=>same()&&currentStory()?.revision===profileSnapshot.revision,onSource:number=>{if(!same()||currentStory()?.revision!==profileSnapshot.revision){status.textContent='История изменилась; открой профиль снова.';return}const n=document.getElementById('number'),j=document.getElementById('jump');if(!n||!j||j.disabled)return;n.value=String(number);dialog?.close();j.click()}});
    body.insertBefore(profilePanel,settings);
+   if(!background){
+    const viewControls=el('div','chronicle-view-controls'),simple=button(viewControls,'Упрощённый',()=>{if(!busy&&!simpleChain){simpleView=true;clearTimeout(autoTimer);autoTimer=null;applyChronicleView();simple.setAttribute('aria-pressed','true');advanced.setAttribute('aria-pressed','false');syncSimple()}}),advanced=button(viewControls,'Продвинутый',()=>{if(!busy&&!simpleChain){simpleView=false;applyChronicleView();simple.setAttribute('aria-pressed','false');advanced.setAttribute('aria-pressed','true');syncSimple()}});
+    simple.setAttribute('aria-pressed',String(simpleView));advanced.setAttribute('aria-pressed',String(!simpleView));
+    const preferred=field(viewControls,'Продвинутый режим по умолчанию',advancedDefault(),'checkbox');
+    preferred.onchange=()=>{try{localStorage.setItem(chronicleViewKey,preferred.checked?'1':'0')}catch{preferred.checked=advancedDefault()}};
+    simpleModeControls=[simple,advanced,preferred];dashboard.append(viewControls);advancedNodes.push(settings,profilePanel);
+   }
    const switches=el('div','celestial-memory-switches');dashboard.append(switches);
    const settingsScope=data.chronicleSettings??{scope:'legacy',revision:0,settings:null},global=settingsScope.settings;
    const cfg=global??s.chronicleConfig??{},enabled=field(switches,'Память включена',s.mode==='chronicle'&&s.memoryPaused!==true,'checkbox');
    note(switches,'Живая память: сохраняет события, отношения и детали. При отключении данные остаются на диске.');
-   const includePreset=field(switches,'Включать пресет при запросе',global?.includePreset===true,'checkbox');
+   const includePreset=field(switches,'Включать пресет при запросе',global?.includePreset===true,'checkbox');includePreset.parentElement.classList.add('chronicle-technical-toggle');
    note(switches,'Эксперимент: добавляет активные текстовые блоки пресета в запросы Хроники, эпох, кандидатов и аудитора. Служебный формат ответа сохраняет приоритет.');
    const overview=el('p','chronicle-status');overviewNode=overview;overview.setAttribute('role','status');dashboard.append(overview);
    serverAuditHeld=jobState?.evidence?.auditAwaitingConsent===true;
    remoteStatus=jobState?.evidence?.busy?{busy:true,text:memoryProgressText(jobState.evidence.stage,jobState.evidence.state,jobState.evidence.characters??0)}:jobState?.busy?{busy:true,text:'сжатие памяти на сервере'}:null;
-   dashboardActions=el('div','chronicle-actions');dashboard.append(dashboardActions);
+   dashboardActions=el('div','chronicle-actions');dashboard.append(dashboardActions);advancedNodes.push(dashboardActions);
    const psycheDispositionCount=(s.evidenceReport?.results??[]).filter(x=>x.status==='psyche-only').length;
    if(psycheDispositionCount)note(dashboard,'✧ Сохранено в Psyche · '+psycheDispositionCount+' · перенос в Anima не нужен, оригиналы сохранены. Повторный аудит не требуется.');
    if(auditReceipt){
@@ -286,7 +328,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      await load(false,true);
      status.textContent=discard?'✧ Сохранённый вердикт удалён. Кандидаты остались.':v.auditStatus==='no-receipt'?'✧ Сохранённого вердикта больше нет.':'✧ Применено локально: '+(v.auditReplayApplied??0)+' · осталось '+(v.auditReplayPending??0)+(v.auditReplayPending?' · '+(v.report?.results?.find(r=>r.status==='error')?.reason??'решения сохранены для повторной проверки'):'');
     },{singleAudit:true,localRecaps:true});
-    if(auditReceipt.available){const b=button(dashboardActions,'✦ Применить сохранённый вердикт · без API',localReceiptAction(false));b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';}
+    if(auditReceipt.available){const b=receiptButton=button(dashboardActions,'✦ Применить сохранённый вердикт · без API',localReceiptAction(false));b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';}
     const discard=button(dashboardActions,'Удалить сохранённый вердикт',localReceiptAction(true));discard.dataset.memoryCheckpoint='true';discard.dataset.memoryManual='true';
    }
 
@@ -346,7 +388,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    note(eternal,'Применённые эпохи заменяют полные тома; оригиналы остаются на диске. Защищённые фрагменты сохраняются дословно. Неоднозначные или пересекающиеся эпохи остаются полными.');
    const epochEnabled=field(eternal,'Enable Epoch Distillation',global?.epochEnabled??(s.epochConfig?.enabled===true),'checkbox'),epochTarget=field(eternal,'Compression target (%)',global?.epochTarget??s.epochConfig?.target??40,'number');epochTarget.min=10;epochTarget.max=75;
    const autoEpochGen=field(eternal,'Automatically generate completed epochs',global?.autoGenerateEpochs!==false,'checkbox'),applyEpochGen=field(eternal,'Automatically apply completed epochs',global?.autoApplyEpochs!==false,'checkbox');
-   automation={includeEvidence:()=>evidenceAutomation(),ask:()=>askGen.checked,apply:kind=>kind==='epoch'?applyEpochGen.checked:applyGen.checked,generate:kind=>kind==='epoch'?autoEpochGen.checked&&epochEnabled.checked&&autoEpoch.checked:autoGen.checked&&auto.checked};
+   automation={includeEvidence:()=>!!simpleChain||evidenceAutomation(),ask:()=>askGen.checked,apply:kind=>!!simpleChain||(kind==='epoch'?applyEpochGen.checked:applyGen.checked),generate:kind=>kind==='epoch'?autoEpochGen.checked&&epochEnabled.checked&&autoEpoch.checked:autoGen.checked&&auto.checked};
    const stable=field(eternal,'Enable Stable Memory & Deep Archive',global?.stableEnabled??(s.stableConfig?.enabled===true),'checkbox'),recallBudget=field(eternal,'Deep Archive recall budget',global?.recallBudget??s.stableConfig?.recallBudget??4000,'number'),maxRecall=field(eternal,'Maximum recalled volumes',global?.maxRecall??s.stableConfig?.maxRecall??3,'number');recallBudget.min=0;recallBudget.max=32000;maxRecall.min=0;maxRecall.max=12;
    const living=field(switches,'Умный контекст',global?.livingEnabled??(s.stableConfig?.living===true),'checkbox');
    note(switches,'Подбирает воспоминания для текущей сцены. В спокойных сценах бюджет памяти может снижаться, а при необходимости автоматически растёт до заданного лимита в Memory Foundation, если хватает контекста модели.');
@@ -525,7 +567,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   const manual=isBook?field(create,'Текст книги (необязательно)','', 'textarea'):null;
   button(create,'Подготовить черновик',()=>action({type:isBook?'book-draft':'volume-draft',from:Number(from.value),to:Number(to.value),title:title.value,text:manual?.value})()).disabled=!isBook&&!!s.draft;
   const draft=isBook?s.bookDraft:s.draft;
-  if(draft){const d=isBook?section(body,'✦ Черновик · '+draft.title):details(body,'✦ Черновик · '+draft.title);if(!isBook){d.classList.add('memory-draft-panel');d.open=!!jobState?.job||!automation?.generate('chronicle')||!!draft.generationJob;}note(d,'#'+draft.from+'–'+draft.to+' · оригиналов вместо рекапов · '+draft.fallbacks);const t=field(d,'Текст черновика',draft.text,'textarea');if(isBook)auxiliary(d,draft,t,'palimpest');else if(s.chronicleStatus?.state==='stale-draft')note(d,'⚠ Источник изменился. Текст сохранён, но генерация и применение недоступны до восстановления исходника.');else volumeControls=chronicleGenerator(d,draft,t,jobState?.job?.kind==='epoch'?{...jobState,job:null,busy:true}:jobState,shared,'chronicle',automation);button(d,'Сохранить черновик',()=>action({type:isBook?'book-edit':'draft-edit',id:draft.id,text:t.value})());const applyDraft=button(d,'Применить сохранённый черновик',()=>{if(t.value!==draft.text){status.textContent='Сначала сохрани правки черновика';return}if(!isBook&&jobState?.job?.draftId===draft.id){status.textContent='Сначала сохрани или закрой генерацию тома';return}if(draft.finish&&!['stop','STOP','end_turn','stop_sequence','done'].includes(draft.finish)&&!confirm('Генерация могла быть неполной. Продолжить применение?'))return;if(confirm('Применить этот проверенный текст? Исходные сообщения не будут удалены.'))action({type:isBook?'book-apply':'volume-apply',id:draft.id})()});applyDraft.disabled=!isBook&&s.chronicleStatus?.state==='stale-draft';if(!isBook){
+  if(draft){const d=isBook?section(body,'✦ Черновик · '+draft.title):details(body,'✦ Черновик · '+draft.title);if(!isBook){d.classList.add('memory-draft-panel');d.open=!!jobState?.job||!automation?.generate('chronicle')||!!draft.generationJob;}note(d,'#'+draft.from+'–'+draft.to+' · оригиналов вместо рекапов · '+draft.fallbacks);const t=field(d,'Текст черновика',draft.text,'textarea');if(isBook)auxiliary(d,draft,t,'palimpest');else if(s.chronicleStatus?.state==='stale-draft')note(d,'⚠ Источник изменился. Текст сохранён, но генерация и применение недоступны до восстановления исходника.');else volumeControls=chronicleGenerator(d,draft,t,jobState?.job?.kind==='epoch'?{...jobState,job:null,busy:true}:jobState,shared,'chronicle',automation);button(d,'Сохранить черновик',()=>action({type:isBook?'book-edit':'draft-edit',id:draft.id,text:t.value})());const applyDraft=button(d,'Применить сохранённый черновик',()=>{if(t.value!==draft.text){status.textContent='Сначала сохрани правки черновика';return}if(!isBook&&jobState?.job?.draftId===draft.id){status.textContent='Сначала сохрани или закрой генерацию тома';return}if(draft.finish&&!['stop','STOP','end_turn','stop_sequence','done'].includes(draft.finish)&&!confirm('Генерация могла быть неполной. Продолжить применение?'))return;if(confirm('Применить этот проверенный текст? Исходные сообщения не будут удалены.'))action({type:isBook?'book-apply':'volume-apply',id:draft.id})()});applyDraft.disabled=!isBook&&s.chronicleStatus?.state==='stale-draft';if(!isBook&&draft.generationJob&&!draft.edited&&['stop','STOP','end_turn','stop_sequence','done'].includes(draft.finish)&&s.chronicleStatus?.state!=='stale-draft'&&!jobState?.job){simpleApplyDraft=button(d,'Применить завершённый том',action({type:'volume-apply',id:draft.id}));simpleApplyDraft.hidden=true;}if(!isBook){
     const linked=jobState?.job?.kind!=='epoch'&&jobState?.job?.draftId===draft.id?jobState.job:null;
     const remove=button(d,'Удалить черновик тома',run(async()=>{
      if(!confirm('Удалить черновик «'+draft.title+'»'+(linked?' и его сохранённую генерацию':'')+'? Сообщения, рекапы, факты и готовые тома останутся. Подготовку можно возобновить вручную.'))return;
@@ -584,7 +626,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const extractNext=run(async automated=>{
      const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Выбери API-профиль Хроники');
      if(automated&&manualOnly)return;
-     if(!confirm((manualOnly?'Этот диапазон уже запрашивался или был обработан не полностью. Повтор — отдельный платный запрос. ':'')+'Извлечь Genesis и Anima из оставшихся сообщений тома ('+count+' · '+rangeLabel+')? Сначала пробуем весь пакет; остаток потребует отдельного разрешения только при нехватке бюджета. '+(auditorSetting()==='manual'?'Факты требуют ручного утверждения.':'Astral Auditor выполнит дополнительный запрос и применит проверенные факты.')+''))return;
+     if(!simpleChain&&!confirm((manualOnly?'Этот диапазон уже запрашивался или был обработан не полностью. Повтор — отдельный платный запрос. ':'')+'Извлечь Genesis и Anima из оставшихся сообщений тома ('+count+' · '+rangeLabel+')? Сначала пробуем весь пакет; остаток потребует отдельного разрешения только при нехватке бюджета. '+(auditorSetting()==='manual'?'Факты требуют ручного утверждения.':'Astral Auditor выполнит дополнительный запрос и применит проверенные факты.')+''))return;
      if(automated&&!claimAutomaticAttempt(localStorage,story.id,'extract:'+plan.kind+':'+plan.signature))throw Error('Автоизвлечение уже запрашивалось для этого диапазона. Проверь состояние или запусти вручную.');
      const expected={...story};setStream(new AbortController());status.textContent='✧ Genesis / Anima · извлечение кандидатов…';
      try{const v=await evidenceRequest({story:expected.id,revision:expected.revision,automatic:automated,deferAudit:true,batchRecovery,signature:plan.signature,kind:plan.kind,from:plan.from,to:plan.to,context:Number(shared.context.value),maxOutput:Number(shared.maxOutput.value),memoryReasoning:shared.memoryReasoning(),prompt:'',mnemonic:true,connection});if(!same()||currentStory()?.revision!==expected.revision)return;story=await adoptMemoryRevision(expected,v.revision);if(same()){const fresh=await load(),remaining=memoryExtractionPlans(fresh,localStorage,story.id).next;status.textContent=v.report?.incomplete?'✧ Извлечение завершено с замечаниями: часть предложений не прошла проверку источников. Принятые кандидаты сохранены. Повтор доступен в расширенных настройках.':remaining?'✧ Пакет #'+v.range.from+'–'+v.range.to+' сохранён · осталось #'+remaining.from+'–'+remaining.to+(v.auditStatus==='deferred'?' · аудит отложен: '+v.auditError:''):v.auditStatus==='completed'?'✧ Astral Auditor · проверенные записи применены':v.auditStatus==='deferred'?'✧ Audit deferred · '+v.auditError:v.auditStatus==='partial'?'✧ Astral Auditor · осталось '+v.auditPending+' кандидатов':'✧ Извлечение завершено · кандидаты готовы к проверке'+(v.report?.rejectedProposals?' · отклонено предложений: '+v.report.rejectedProposals:'')}}finally{setStream(null)}
@@ -664,7 +706,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Choose Chronicle API profile');
      const held=needsAuditConsent();
      if(automated&&(held||!autoOffer||!evidenceAutomation()))return;
-     if(!automated&&(held||!shortcut&&automation.ask())&&!confirm('Отправить один запрос аудита для всех оставшихся кандидатов ('+pendingAudit.length+')? Если ответ не вместится, решения сохранятся, а следующий запрос потребует нового разрешения.'))return;
+     if(!automated&&!simpleChain&&(held||!shortcut&&automation.ask())&&!confirm('Отправить один запрос аудита для всех оставшихся кандидатов ('+pendingAudit.length+')? Если ответ не вместится, решения сохранятся, а следующий запрос потребует нового разрешения.'))return;
      if(automated&&!claimAutomaticAttempt(localStorage,story.id,autoOffer.key))throw Error('Этот набор кандидатов уже отправлялся автоматически.');
      if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту от повторного платного запроса.');
      const controller=new AbortController();setStream(controller);status.textContent='✧ Astral Auditor · весь пакет…';
@@ -976,6 +1018,37 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    for(const child of [...body.children])if(child!==dashboard&&child!==settings&&child!==body.firstElementChild)settings.append(child);
    // Preserve visible progress, errors and cancellation; other manual shortcuts live in the drawer.
    if(dashboardActions){const manual=section(settings,'Ручное управление');for(const child of [...dashboardActions.children])if(!child.hasAttribute('data-memory-stop')&&!child.hasAttribute('data-memory-checkpoint')&&child.textContent!=='Обновить состояние'&&!(child===quickAuditButton&&needsAuditConsent()))manual.append(child);}
+  }
+  if(dashboard&&settings&&!background){
+   simpleInfo=el('div','chronicle-simple');dashboard.append(simpleInfo);
+   note(simpleInfo,'Томов: '+s.volumes.length+' · фактов: '+s.facts.length+' · в архиве: '+s.volumes.reduce((n,v)=>n+(v.source?.length??0),0)+' сообщений');
+   const stage=(key,target,label)=>target?.isConnected&&!target.disabled?{key,button:target,label}:null;
+   const active=jobState?.job,phase=s.chronicleStatus?.state;
+   if(s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&!['stale','stale-draft','error','limit'].includes(phase)&&!active?.orphan){
+    if(auditReceipt)simpleStep=stage('receipt',receiptButton,'Применяю сохранённый вердикт');
+    else if(pendingRecovery.length)storedStatus='Продвинутый режим: заверши Astral Recovery.';
+    else if(pendingAudit.length)simpleStep=stage('audit',reviewButton,'Проверяю кандидатов');
+    else if(nextExtraction)simpleStep=stage('extract',extractButton,'Извлекаю факты');
+    else if(active?.edited)storedStatus='Отредактированный результат требует проверки в продвинутом режиме.';
+    else if(active?.kind==='epoch')simpleStep=stage('epoch',completeJob(active)?activeEpochControls?.commit:activeEpochControls?.resume,'Сжимаю эпоху');
+    else if(active)simpleStep=stage('volume',completeJob(active)?volumeControls?.commit:volumeControls?.resume,'Сжимаю том');
+    else if(s.draft?.generationJob)simpleStep=stage('apply',simpleApplyDraft,'Применяю готовый том');
+    else if(s.draft&&!s.draft.edited)simpleStep=stage('volume',volumeControls?.start,'Сжимаю том');
+    else if(!s.draft&&epochOffer&&automation?.generate('epoch'))simpleStep=stage('epoch',epochOffer.controls.start,'Сжимаю эпоху');
+    else if(!s.draft&&!simpleChain?.seen.has('volume')&&['ready','paused',undefined,null].includes(phase))simpleStep=stage('prepare',prepareButton,'Подготавливаю том');
+   }
+   if(!simpleStep&&pendingAudit.length&&!reviewButton&&!auditReceipt)storedStatus='Ожидается ручная проверка. Открой продвинутый режим.';
+   if(!simpleStep&&s.draft?.generationJob&&!simpleApplyDraft&&!active)storedStatus='Черновик требует проверки в продвинутом режиме.';
+   if(!simpleStep&&epochReview?.protectedCount)storedStatus='Защищённая эпоха требует явной проверки в продвинутом режиме.';
+   if(!simpleStep&&plans.length&&!nextExtraction)storedStatus='Оставшиеся диапазоны требуют отдельной ручной проверки.';
+   simpleButton=button(simpleInfo,'✧ Обновить память',()=>{
+    if(!simpleView||busy||remoteStatus?.busy||!simpleStep||simpleChain)return;
+    if((automation?.ask()||needsAuditConsent())&&!confirm('Обновить память: подготовить и сжать том, извлечь и проверить факты, применить завершённые результаты? Запросы могут расходовать квоту. Неполные ответы и спорные сведения не применяются автоматически.'))return;
+    clearTimeout(autoTimer);autoTimer=null;nextAutomatic=null;outcome=null;simpleChain={seen:new Set()};syncSimple();scheduleSimple();
+   });
+   simpleButton.className='chronicle-simple-run';
+   simpleStopNode=button(simpleInfo,'Остановить',()=>{if(operation){operation.stopping=true;syncOverview()}streamController?.abort();endSimple('Работа остановлена · сохранённые результаты остаются.');});simpleStopNode.hidden=true;
+   applyChronicleView();syncOverview();
   }
   syncManualButtons();
   if(localOnly||data.resizePending&&!jobState?.job)return;

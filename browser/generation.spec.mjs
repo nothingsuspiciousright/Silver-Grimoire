@@ -840,3 +840,60 @@ isolatedTest('interrupted provider response and legacy manual Vault UI restore w
   await expect(page.locator('#recovery-vault-notice')).toBeHidden();
  }finally{await provider.close()}
 });
+
+for(const scenario of ['complete','fallback','interrupted','partial'])isolatedTest('simplified Chronicle '+scenario+' cycle respects a single consent and preserves advanced settings',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const text='The fictional silver bell rang.';
+ async function post(path,data){const r=await page.request.post(origin+'/api/'+path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()}
+ let story=await post('stories',{title:'Simple Chronicle fixture',text});
+ story=await post('stories/'+story.id,{revision:story.revision,op:'append',text:'Another fictional scene.'});
+ const mutate=async action=>{story=await post('stories/'+story.id,{revision:story.revision,op:'memory',action});return story};
+ await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ const config={profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:false,askBeforeGeneration:true,autoExtractEvidence:true,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,auditorMode:'intelligent'};
+ await post('chronicle/settings',{revision:0,settings:config});
+ await page.evaluate(()=>{localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}))});
+ await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
+ let confirms=0,starts=0,commits=0,extractions=0,audits=0,job=null;
+ page.on('dialog',d=>{confirms++;void d.accept()});
+ await page.route('**/api/chronicle?story=*',async route=>{const r=await route.fetch(),v=await r.json();await route.fulfill({response:r,json:{...v,job}})});
+ await page.route('**/api/chronicle',async route=>{
+  const body=route.request().postDataJSON();
+  if(body.op==='start'){starts++;story={...story,revision:body.revision};expect(body.includeEvidence).toBe(true);job={id:'mock-job',kind:'chronicle',draftId:body.draftId,text:'The bell rang. [m1]',from:1,to:1,status:scenario==='interrupted'?'interrupted':'ready',finish:scenario==='interrupted'?'length':'stop'};
+   await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'job',job})+'\n'+JSON.stringify({type:'saved',job})+'\n'});return}
+  expect(body.op).toBe('commit');commits++;expect(body.autoApply).toBe(true);
+  await mutate({type:'volume-generated-apply',id:job.draftId,text:job.text,jobId:job.id,finish:'stop',sourceFrom:1,...(scenario==='fallback'?{}:{bundledEvidence:{kind:'both',items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:text,text},...(scenario==='partial'?[{kind:'genesis',category:'object',scope:'current',message:1,quote:text,text:'There is a silver bell.'}]:[])],questions:[],names:[],questionUpdates:[]}})});
+  job=null;await route.fulfill({json:{revision:story.revision}});
+ });
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ await page.route('**/api/evidence/extract',async route=>{
+  const body=route.request().postDataJSON();
+  const m=await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json();
+  if(!body.auditOnly){expect(scenario).toBe('fallback');extractions++;await mutate({type:'evidence-batch',origin:'model',volumeId:m.memory.volumes[0].id,kind:body.kind,from:body.from,to:body.to,items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:text,text}]});await route.fulfill({json:{revision:story.revision,range:{from:body.from,to:body.to},auditStatus:'pending',report:{}}});return}
+  audits++;const c=m.memory.candidates.find(x=>x.origin==='model');
+  await mutate({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Original establishes the event',privacy:'public'}]});
+  await route.fulfill({json:{revision:story.revision,auditStatus:scenario==='partial'?'partial':'completed',auditPending:scenario==='partial'?1:0}});
+ });
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
+ const memory=page.locator('.chronicle-native');
+ await memory.getByRole('button',{name:'Упрощённый',exact:true}).click();
+ await expect(memory).toHaveAttribute('data-chronicle-view','simple');
+ await expect(memory.getByText('Расширенные настройки',{exact:true})).toBeHidden();
+ await expect(memory.getByRole('checkbox',{name:'Включать пресет при запросе',exact:true})).toBeHidden();
+ await expect(memory.getByRole('checkbox',{name:'✧ Путешествия во времени',exact:true})).toBeVisible();
+ expect(starts).toBe(0);
+ const run=memory.getByRole('button',{name:'✧ Обновить память',exact:true});await run.click();
+ await expect.poll(()=>starts,{timeout:15000}).toBe(1);
+ await expect(memory.getByRole('button',{name:'✧ Обновить память',exact:true})).toBeVisible();
+ await expect(memory.getByRole('checkbox',{name:'Продвинутый режим по умолчанию'})).toBeEnabled();
+ expect([starts,commits,extractions,audits,confirms]).toEqual(scenario==='interrupted'?[1,0,0,0,1]:[1,1,scenario==='fallback'?1:0,1,1]);
+ const saved=await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json();
+ expect(saved.memory.volumes).toHaveLength(scenario==='interrupted'?0:1);expect(saved.memory.facts).toHaveLength(scenario==='interrupted'?0:1);
+ if(scenario==='partial')expect(saved.memory.candidates).toHaveLength(1);
+ if(['partial','interrupted'].includes(scenario))await expect(memory.locator('.chronicle-dashboard > .chronicle-status')).toContainText('Следующий запрос требует отдельного нажатия');
+ const settings=await (await page.request.get(origin+'/api/chronicle/settings',{headers})).json();expect(settings.settings.autoApplyVolumes).toBe(false);expect(settings.settings.autoGenerate).toBe(false);
+ await memory.getByRole('checkbox',{name:'Продвинутый режим по умолчанию'}).uncheck();
+ await page.locator('#panel-close').click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
+ await expect(memory).toHaveAttribute('data-chronicle-view','simple');
+ await memory.getByRole('button',{name:'Продвинутый',exact:true}).click();await expect(memory.getByText('Расширенные настройки',{exact:true})).toBeVisible();
+});
