@@ -271,6 +271,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    serverAuditHeld=jobState?.evidence?.auditAwaitingConsent===true;
    remoteStatus=jobState?.evidence?.busy?{busy:true,text:memoryProgressText(jobState.evidence.stage,jobState.evidence.state,jobState.evidence.characters??0)}:jobState?.busy?{busy:true,text:'сжатие памяти на сервере'}:null;
    dashboardActions=el('div','chronicle-actions');dashboard.append(dashboardActions);
+   const psycheDispositionCount=(s.evidenceReport?.results??[]).filter(x=>x.status==='psyche-only').length;
+   if(psycheDispositionCount)note(dashboard,'✧ Сохранено в Psyche · '+psycheDispositionCount+' · перенос в Anima не нужен, оригиналы сохранены. Повторный аудит не требуется.');
    if(auditReceipt){
     note(dashboard,auditReceipt.damaged?'Сохранённый вердикт повреждён; ни одна запись не будет подтверждена автоматически.':'✧ Сохранён уже оплаченный вердикт · '+auditReceipt.count+' записей · можно применить повторно без API.');
     const localReceiptAction=discard=>run(async()=>{
@@ -804,10 +806,13 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     }));
     mountMemoryPages(q,quarantined,(c,page)=>{const d=details(page,(c.audit?.status==='reject'?'Отклонено аудитором':'На ручной проверке')+' · '+c.text.slice(0,80),'record:'+c.id);note(d,c.text);note(d,'Вердикт: '+(c.audit?.reason??'—'));note(d,'Источник: #'+(c.message??'—')+' · '+c.quote);note(d,'Модуль: '+c.kind+' · '+c.scope+(c.slot?' · '+c.slot:''));if(c.hidden)note(d,'HIDDEN · '+(c.knows?.join(', ')||'NONE CONFIRMED'));for(const x of c.support??[])note(d,'Доп. источник #'+x.message+' · '+x.quote);
      if(c.nominaProof)note(d,'Имя в оригинале · '+c.nominaProof.ruQuote);
+     if(c.kind==='anima'&&c.slot?.startsWith('condition:psyche:'))note(d,'Если аудитор обнаружил лишь ситуативное чувство или сомнение, не обязательно превращать его в устойчивое состояние Anima. «Отклонить» убирает только неподтверждённого кандидата; оригинальная сцена и её заметки Psyche сохраняются. Повторная проверка нужна только при наличии новых доказательств.');
      if(ready)decisions(d,c);
     })
    }
-   const auditLog=details(auditorPanel,'Audit history · '+auditCount,'audit-history'),renderAudit=(x,page)=>note(page,x.status+' · '+x.reason);
+   const psycheOnlyCount=(s.evidenceReport?.results??[]).filter(x=>x.status==='psyche-only').length;
+   if(psycheOnlyCount)note(auditorPanel,'✧ Сохранено в Psyche · '+psycheOnlyCount+' · это ситуативная реакция или частное убеждение, не установленное устойчивое состояние Anima. Повторный аудит не нужен; оригинал и журнал сохранены.');
+   const auditLog=details(auditorPanel,'Audit history · '+auditCount,'audit-history'),renderAudit=(x,page)=>note(page,(x.status==='psyche-only'?'Сохранено в Psyche · без переноса в Anima':x.status)+' · '+x.reason);
    if(data.pagedCollections)mountRemoteMemoryPages(auditLog,{story:data.story,revision:data.revision,collection:'evidenceAuditLog',count:auditCount},async offset=>{const r=await fetch('/api/stories/'+data.story+'/memory-page?revision='+data.revision+'&collection=evidenceAuditLog&offset='+offset+'&limit=40',{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()},renderAudit,{current:()=>same()&&auditLog.isConnected&&currentStory()?.revision===data.revision});else mountMemoryPages(auditLog,s.evidenceAuditLog??[],renderAudit);
    const list=details(evidence,'Кандидаты · '+s.candidates.length,'candidates'),selected=[];note(list,'Сначала свежие события · от последних сообщений к первым.');
    const psychePending=s.candidates.filter(c=>c.origin==='model'&&c.kind==='anima'&&c.slot?.startsWith('condition:psyche:'));
@@ -825,7 +830,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
       const fresh=await load(false,true);if(!fresh)return;
       if(v.auditStatus==='completed'&&!fresh.memory.candidates.some(c=>c.origin==='model'&&!c.auditRestored)){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;}
       const ids=new Set(psychePending.map(c=>c.id)),results=(fresh.memory.evidenceReport?.results??[]).filter(x=>ids.has(x.id));
-      decisionStatus('✧ Anima · подтверждено '+results.filter(x=>x.status==='approve'||x.status==='consolidated').length+' · не подтверждено '+results.filter(x=>['quarantine','reject','error'].includes(x.status)).length+' · в очереди '+fresh.memory.candidates.filter(c=>ids.has(c.id)).length+(v.auditError?' · '+v.auditError:''));
+      decisionStatus('✧ Anima · подтверждено '+results.filter(x=>x.status==='approve'||x.status==='consolidated').length+' · не подтверждено '+results.filter(x=>['quarantine','reject','error'].includes(x.status)).length+' · сохранено только в Psyche '+results.filter(x=>x.status==='psyche-only').length+' · в очереди '+fresh.memory.candidates.filter(c=>ids.has(c.id)).length+(v.auditError?' · '+v.auditError:''));
      }finally{setStream(null)}
     },{singleAudit:true}));
     repair.dataset.memoryManual='true';

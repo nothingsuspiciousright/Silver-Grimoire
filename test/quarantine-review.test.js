@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyMemory} from '../lib/memory-core.js';
 import {evidenceAction,quarantineSources} from '../lib/evidence-core.js';
-import {auditFingerprint} from '../lib/astral-auditor.js';
+import {auditFingerprint,parseAuditResponse} from '../lib/astral-auditor.js';
 const refs=[{id:'one',hash:'a'},{id:'two',hash:'b'},{id:'three',hash:'c'}];
 const read=async ref=>({mes:({one:'The key was found.',two:'The lantern was lit.',three:'The door opened.'})[ref.id]});
 async function fixture(){
@@ -201,4 +201,30 @@ test('recovery can join separately verified earlier question, player reply and l
  await evidenceAction(s,{type:'evidence-audit',items:[v]},refs,localRead);
  assert.equal(s.facts.length,1,JSON.stringify(s.evidenceReport));const fact=s.facts[0];
  assert.equal(fact.source.id,'three');assert.deepEqual(fact.support.map(p=>p.source.id),['one','two']);assert.deepEqual(fact.knows,['Mira','Guard']);
+});
+
+
+test('Psyche-only disposition retains one source-local tentative reaction without retry or promotion',async()=>{
+ const original='Ada wondered if she was imagining things; she was uneasy for a moment.',annotation='Ada doubted the archivist.';
+ const rows=[{mes:'<ru>'+original+'</ru>\n<!--SC_MEMORY\nINTERIOR [BELIEF | owner: Ada | known: Ada]: '+annotation+'\n-->\n<en><details closed><summary>recap</summary>They spoke.</details></en>'}];
+ const refs=[{id:'private-scene',hash:'private-source'}],read=async ref=>rows[0];
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'anima',from:1,to:1,items:[{kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:ada:archivist-doubt',hidden:true,knows:['Ada'],message:1,quote:annotation,text:'Ada permanently distrusted the archivist.'}]},refs,read);
+ const c=s.candidates[0];assert.ok(c);
+ const item={id:c.id,decision:'reject',reason:'Only a tentative feeling is supported, not a lasting state.',privacy:'restricted',psycheOnlyProof:{message:1,quote:original}};
+ const parsed=parseAuditResponse(JSON.stringify({decisions:[item]}),[c.id])[0];
+ assert.deepEqual(parsed.psycheOnlyProof,item.psycheOnlyProof);
+ assert.throws(()=>parseAuditResponse(JSON.stringify({decisions:[{...item,decision:'approve'}]}),[c.id]));
+ const wrong=structuredClone(s);
+ await evidenceAction(wrong,{type:'evidence-audit',items:[{...parsed,fingerprint:auditFingerprint(c),psycheOnlyProof:{message:1,quote:'A fabricated quote'}}]},refs,read);
+ assert.equal(wrong.evidenceQuarantine.length,1);assert.equal(wrong.facts.length,0);
+ const other=structuredClone(s);other.candidates[0].knows=['Bea'];const different=other.candidates[0];
+ await evidenceAction(other,{type:'evidence-audit',items:[{...parsed,fingerprint:auditFingerprint(different)}]},refs,read);
+ assert.equal(other.evidenceQuarantine.length,1);assert.equal(other.facts.length,0);
+ await evidenceAction(s,{type:'evidence-audit',items:[{...parsed,fingerprint:auditFingerprint(c)}]},refs,read);
+ assert.equal(s.evidenceReport.results[0].status,'psyche-only');assert.equal(s.candidates.length,0);assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,0);
+ assert.deepEqual(s.evidenceAuditLog[0].archivedCandidate,c);
+ assert.equal(s.evidenceAuditLog[0].psycheOnlyProof.quote,original);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
+ assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,0);
 });

@@ -1195,3 +1195,25 @@ test('archive recovery applies a verified dialogue context in one ordinary audit
  assert.equal(m.facts.length,2);const eli=m.facts.find(f=>f.message===3),tess=m.facts.find(f=>f.message===9);assert.deepEqual(eli.knows,['Eli','Rosa']);assert.deepEqual(tess.knows,['Tess']);assert.deepEqual(tess.unconfirmedKnows,['Rian']);assert(tess.hidden);
  assert.equal(m.evidenceQuarantine.length,1);assert.match(m.evidenceQuarantine[0].audit.reason,/not supplied in original prose/);
 });
+
+test('explicit Psyche-only audit closes a source-verified transient candidate with no repeat request',async t=>{
+ const {n}=await setup(t);
+ const {createEvidenceService}=await import('../lib/evidence-service.js');
+ const original='Ада подумала,⠀что могла ошибиться, и ощутила короткое беспокойство.',annotation='Ada doubted the archivist.';
+ let story=await n.create({title:'Transient Psyche fixture',text:'<ru>'+original+'</ru>\n<!--SC_MEMORY\nINTERIOR [BELIEF | owner: Ada | known: Ada]: '+annotation+'\n-->\n<en><details closed><summary>recap</summary>They spoke.</details></en>'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'We continued.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'anima',from:1,to:1,items:[{kind:'anima',category:'condition',scope:'current',message:1,quote:annotation,text:'Ada permanently distrusts the archivist.',slot:'condition:psyche:ada:archivist-doubt',hidden:true,knows:['Ada']}]}});
+ let calls=0;
+ const extract=createEvidenceService(n,null,async(url,o)=>{
+  calls++;const packet=JSON.parse(JSON.parse(o.body).messages.at(-1).content);assert.equal(packet.candidates.length,1);
+  const c=packet.candidates[0],decisions=[{id:c.id,decision:'reject',reason:'The original confirms only a short-lived concern.',privacy:'restricted',psycheOnlyProof:{message:1,quote:original.replaceAll('⠀',' ')}}];
+  return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const result=await extract({story:story.id,revision:story.revision,auditOnly:true,psycheRepairOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ assert.equal(result.auditStatus,'completed');assert.equal(result.report.results[0].status,'psyche-only');
+ const saved=(await n.memory(story.id,result.revision)).memory;
+ assert.equal(saved.candidates.length,0);assert.equal(saved.facts.length,0);assert.equal(saved.evidenceQuarantine.length,0);assert.equal(saved.evidenceAuditLog[0].psycheOnlyProof.quote,original);
+ const next=await extract({story:story.id,revision:result.revision,auditOnly:true,psycheRepairOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ assert.equal(next.auditStatus,'no-candidates');assert.equal(calls,1);
+});
