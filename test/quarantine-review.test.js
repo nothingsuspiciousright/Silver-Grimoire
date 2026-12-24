@@ -186,3 +186,19 @@ test('manual approval repairs only exact original citations, keeping the audit t
  assert.equal(s.facts[0].auditRevision.previousCitations.length,2);
  await approve([first,last]);assert.equal(s.facts.length,1);
 });
+
+test('recovery can join separately verified earlier question, player reply and later disclosure without granting new holders',async()=>{
+ const rows=[{mes:'A guard asked Mira whether she had sent the sealed letter.'},{mes:'To the council only.',is_user:true},{mes:'The guard heard Mira’s answer and privately postponed the hearing.'}];
+ const localRead=async ref=>rows[refs.indexOf(ref)];
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[{kind:'genesis',message:2,quote:rows[1].mes,text:'Mira told the guard she sent the sealed letter to the council.',category:'event',scope:'current',hidden:true,knows:['Mira','Guard']}]},refs,localRead);
+ const a=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a),reason:'Bare quote lacks speaker and addressee'}]},refs,localRead);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,localRead);
+ const c=s.candidates[0],v={...audit(c,'approve'),privacy:'restricted',supportProof:[{message:1,quote:rows[0].mes}],disclosureProof:{message:3,quote:rows[2].mes},confirmedKnows:['Mira','Guard'],permissionProof:[{name:'Mira',message:2,quote:rows[1].mes},{name:'Guard',message:3,quote:rows[2].mes}]};
+ const invalid=structuredClone(s);
+ await evidenceAction(invalid,{type:'evidence-audit',items:[{...v,confirmedKnows:['Mira','Guard','Stranger'],permissionProof:[...v.permissionProof,{name:'Stranger',message:3,quote:rows[2].mes}]}]},refs,localRead);
+ assert.equal(invalid.facts.length,0);
+ await evidenceAction(s,{type:'evidence-audit',items:[v]},refs,localRead);
+ assert.equal(s.facts.length,1,JSON.stringify(s.evidenceReport));const fact=s.facts[0];
+ assert.equal(fact.source.id,'three');assert.deepEqual(fact.support.map(p=>p.source.id),['one','two']);assert.deepEqual(fact.knows,['Mira','Guard']);
+});

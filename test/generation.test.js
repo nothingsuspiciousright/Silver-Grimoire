@@ -1147,3 +1147,39 @@ test('a branch inherits only Lacuna questions and closures from its retained sou
  assert.equal(branch.questions.length,1);assert.equal(branch.questions[0].status,'open');assert.equal(branch.questions[0].resolution,undefined);
  assert.equal(s.questions[0].status,'resolved');
 });
+
+test('archive recovery applies a verified dialogue context in one ordinary audit, never another candidate’s context',async t=>{
+ const {n}=await setup(t);
+ const {createEvidenceService}=await import('../lib/evidence-service.js');
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const shared=await n.chronicleSettings.get();
+ await n.chronicleSettings.save({revision:shared.revision,settings:{auditorMode:'intelligent',recent:1,budget:20000,recapsPerVolume:20,volumesPerEpoch:5,reservePercent:10,context:100000,maxOutput:8192}});
+ const before='Rosa asked Eli whether he had sent the sealed letter.',reply='To the council only.',after='Rosa heard Eli’s answer and postponed the hearing.';
+ let story=await n.create({title:'Dialogue recovery fixture',text:before});
+ for(const [role,text] of [['user',reply],['assistant',after],['assistant','Kai asked Bea whether the parcel arrived.'],['user','Yes, yesterday.'],['assistant','Kai thanked Bea.']])story=await n.mutate(story.id,{revision:story.revision,op:'append',role,text});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'both',from:1,to:6,items:[
+  {kind:'genesis',message:2,quote:reply,text:'Eli told Rosa he sent the letter to the council.',category:'event',scope:'current',hidden:true,knows:['Eli','Rosa']},
+  {kind:'genesis',message:5,quote:'Yes, yesterday.',text:'Bea told Kai the parcel arrived yesterday.',category:'event',scope:'current',hidden:true,knows:['Bea','Kai']}
+ ]}});
+ let m=(await n.memory(story.id,story.revision)).memory;
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:m.candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Bare quote lacks speaker and addressee'}))}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-requeue-recovery'}});
+ let calls=0;
+ const extract=createEvidenceService(n,null,async(url,o)=>{
+  calls++;
+  const p=JSON.parse(JSON.parse(o.body).messages.at(-1).content);
+  const a=p.candidates.find(c=>c.message===2),b=p.candidates.find(c=>c.message===5);
+  assert.deepEqual(a.dialogueSources,[1,3]);assert.deepEqual(b.dialogueSources,[4,6]);
+  const decisions=[
+   {id:a.id,decision:'approve',reason:'Original question, reply and received disclosure',privacy:'restricted',supportProof:[{message:1,quote:before}],disclosureProof:{message:3,quote:after},confirmedKnows:['Eli','Rosa'],permissionProof:[{name:'Eli',message:2,quote:reply},{name:'Rosa',message:3,quote:after}]},
+   {id:b.id,decision:'approve',reason:'Incorrectly uses unrelated adjacent context',privacy:'restricted',supportProof:[{message:3,quote:after}],confirmedKnows:['Kai'],permissionProof:[{name:'Kai',message:3,quote:after}]}
+  ];
+  return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ assert.equal(calls,1);assert.equal(out.auditStatus,'completed');
+ m=(await n.memory(story.id,out.revision)).memory;
+ assert.equal(m.facts.length,1);assert.deepEqual(m.facts[0].knows,['Eli','Rosa']);assert.equal(m.facts[0].message,3);
+ assert.equal(m.evidenceQuarantine.length,1);assert.match(m.evidenceQuarantine[0].audit.reason,/not supplied in original prose/);
+});

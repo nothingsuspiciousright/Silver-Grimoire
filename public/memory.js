@@ -655,7 +655,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const recover=run(async()=>{
      const connection=chronicleConnection(shared.profile.value,story.id);
      if(!connection){revealStatus(true);throw Error('Выбери профиль API для Хроники.')}
-     if(!confirm('Astral Recovery: сверить по указанным оригиналам '+(recoveryPending.length||recoverable.length)+' записей по архиву? Отправляется максимально большой пакет. Разрешить следующие платные пакеты только при успешном уменьшении числа оставшихся записей? Ошибка или отсутствие прогресса остановит проверку.'))return;
+     if(!confirm('Astral Recovery: сверить по указанным оригиналам '+(recoveryPending.length||recoverable.length)+' записей по архиву? При нехватке контекста реплики добавятся ближайшие оригинальные сообщения. Отправляется максимально большой пакет. Разрешить следующие платные пакеты только при успешном уменьшении числа оставшихся записей? Ошибка или отсутствие прогресса остановит проверку.'))return;
      if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
      reviewing=false;
      operation={text:'Astral Recovery · подготовка оригиналов',stopping:false};outcome=null;syncOverview();revealStatus(true);

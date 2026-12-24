@@ -766,3 +766,29 @@ test('Chronos later audit offers a source-local observation of an older reviewed
  assert(fork.facts.some(f=>f.id===target.id));assert.equal(fork.facts.find(f=>f.id===target.id).individualAwareness,undefined);
  assert.equal(saved.individualAwareness.length,1);
 });
+
+test('dialogue recovery supplies only adjacent original context for a bare player reply, not other branches or recaps',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const {resolveAuditProof}=await import('../lib/audit-source-packet.js');
+ const rows=[
+  {mes:'Unrelated archive.'},
+  {mes:'<ru>Rosa asked Eli, "Did you send the sealed letter?"</ru><en>Invented recipient.</en>'},
+  {mes:'"Yes, to the council only."',is_user:true},
+  {mes:'<ru>Rosa heard Eli’s answer and postponed the hearing.</ru><en>Invented audience.</en>'},
+  {mes:'Other unrelated archive.'}
+ ].map((r,i)=>({...r,_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const c={id:'reply',kind:'genesis',origin:'model',message:3,source:rows[2]._memoryRef,quote:rows[2].mes,text:'Eli told Rosa he sent the sealed letter to the council.',category:'event',scope:'current',hidden:true,knows:['Eli','Rosa'],recoveryPending:true,recoveryReason:'Bare quote lacks speaker and addressee'};
+ const make=rs=>buildAuditInput({async *contextRows(){yield*rs}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async()=>1000},{revision:1,messages:rs.length,memory:{candidates:[c],facts:[],entities:[]}});
+ const p=await make(rows),packet=JSON.parse(p.messages[1].content);
+ assert.deepEqual(packet.candidates[0].dialogueSources,[2,4]);
+ assert.deepEqual(packet.evidence.map(e=>e.message).sort((a,b)=>a-b),[2,3,4]);
+ assert(!p.messages[1].content.includes('Invented recipient')&&!p.messages[1].content.includes('Invented audience')&&!p.messages[1].content.includes('Unrelated archive'));
+ assert(resolveAuditProof(packet,{message:2,quote:'Rosa asked Eli'},p.proofOriginals));
+ assert(resolveAuditProof(packet,{message:4,quote:'Rosa heard Eli’s answer'},p.proofOriginals));
+ assert.equal(resolveAuditProof(packet,{message:4,quote:'Invented audience'},p.proofOriginals),null);
+ const other=rows.map((r,i)=>i===3?{...r,mes:r.mes+'<!--SC_WORLD_DELTA [{"op":"BRANCH","id":"other"}]-->'}:r);
+ const f=JSON.parse((await make(other)).messages[1].content);
+ assert.deepEqual(f.candidates[0].dialogueSources,[2]);
+ const excluded=rows.map((r,i)=>i===1?{...r,is_hidden:true}:r);
+ assert.deepEqual(JSON.parse((await make(excluded)).messages[1].content).candidates[0].dialogueSources,[4]);
+});
