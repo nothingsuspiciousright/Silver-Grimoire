@@ -87,3 +87,37 @@ test('a played but unregistered rewind is labelled narrator-only, then travels t
  const anchor=requests[0].find(x=>typeof x.content==='string'&&x.content.includes('[TEMPORAL REFERENCE'));
  assert.ok(anchor);assert.match(anchor.content,/not committed in the journal/);assert.ok(anchor.content.includes(original));assert.ok(!anchor.content.includes('FUTURE_OUTCOME_ONLY'));
 });
+
+test('generic dramatic prompt still receives a firm arrival boundary before the model chooses a jump',()=>{
+ const p=compileScene(rows.slice(0,4),memory,'She could not remain idle.');
+ const rule=p.messages.find(m=>typeof m.content==='string'&&m.content.includes('[REWIND BOUNDARY]'));
+ assert.ok(rule);assert.match(rule.content,/original scenes beneath compressed volumes and epochs/);
+ assert.match(rule.content,/MUST END the narrative on arrival/);
+ assert.match(rule.content,/before ANY subsequent dialogue, message, action, or parallel scene/);
+ assert.match(rule.content,/close the normal format, recap and applicable branch marker/);
+ assert.match(rule.content,/overrides minimum post length/);
+ assert.equal(block(p),undefined);
+ const off=compileScene(rows.slice(0,4),{...memory,memoryPaused:true},'She could not remain idle.');
+ assert.ok(!off.messages.some(m=>typeof m.content==='string'&&m.content.includes('[REWIND BOUNDARY]')));
+});
+
+test('weekday-only rewind arrow uses explicit date change and prior scene, with exact dialogue in order',()=>{
+ const dialogue='"I will take the blue wagon."\n\nEli set down his cup.\n\n"Come back by nine," Jo said.';
+ const originalRow=ref(21,scene('Сб, 12 | Окт','19:08',dialogue));
+ const prior=ref(22,scene('Вт, 15 | Окт','13:35','The traveler considered the photograph.'));
+ const returned='The traveler rewound time.\n[DATE CHANGE - Сб, 12 | Окт]\n[TIMESKIP - Вт 13:38 ↩ Сб 19:08]\nThe traveler arrived.';
+ const r=temporalAnchor([originalRow,prior,ref(23,scene('Сб, 12 | Окт','19:08',returned))],'Continue.',estimate,1000);
+ assert.equal(r.source.id,originalRow._memoryRef.id);
+ assert.match(r.content,/Recorded destination time matches/);
+ assert.ok(r.content.includes(dialogue));assert.ok(!r.content.includes('[…]'));
+ assert.match(r.content,/preserve its wording verbatim and actions in source order/);
+ const previousDay=ref(26,scene('Пн, 14 | Окт','16:15','A quiet apartment.'));
+ const advanced=returned.replace('The traveler rewound time.','[LOCATION CHANGE - Dorm room · Вт, 15 | Окт · 13:35]\nThe traveler rewound time.');
+ const afterAdvance=temporalAnchor([originalRow,previousDay,ref(27,scene('Сб, 12 | Окт','19:08',advanced))],'Continue.',estimate,1000);
+ assert.equal(afterAdvance.source.id,originalRow._memoryRef.id);
+ for(const invalid of [returned.replace('[DATE CHANGE - Сб, 12 | Окт]\n',''),returned.replace('Вт 13:38','Ср 13:38'),returned.replace('Сб 19:08','Вс 19:08')]){
+  assert.equal(temporalAnchor([originalRow,prior,ref(24,scene('Сб, 12 | Окт','19:08',invalid))],'Continue.',estimate,1000),null);
+ }
+ const earlier=temporalAnchor([originalRow,prior,ref(25,scene('Сб, 12 | Окт','19:52',returned.replace('Сб 19:08','Сб 19:52')))],'Continue.',estimate,1000);
+ assert.match(earlier.content,/Earlier baseline only: not the exact arrival time/);
+});
