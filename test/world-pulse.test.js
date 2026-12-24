@@ -226,3 +226,78 @@ test('Living Awareness isolates branches and optional malformed annotations cann
  assert.equal(returned.awareness.events.length,1);
  assert.equal(returned.awareness.histories[0].current.message,2);
 });
+
+test('complete original journal tolerates bounded text overflow without truncating or relaxing reviewed proposals',async()=>{
+ const {cleanAnimaProposal}=await import('../lib/world-pulse/aeterna.mjs');
+ const text='A witnessed event. '.repeat(25).trim();
+ assert.ok(text.length>400&&text.length<=480);
+ const original=row(0,reply('Alice keeps a sealed letter.',[{...add,text}]));
+ const replay=replayAnima([original]);
+ assert.equal(replay.active[0].text,text);
+ assert.equal(replay.errors.length,0);
+ const later=row(1,reply('Alice waits.',[{op:'UPDATE',id:add.id,text:'B'.repeat(480)}]));
+ assert.equal(replayAnima([original,later]).active[0].text.length,480);
+ const oversized=row(1,reply('Alice waits.',[{op:'UPDATE',id:add.id,text:'B'.repeat(481)}]));
+ assert.equal(replayAnima([original,oversized]).active[0].text,text);
+ const proposal={op:'UPDATE',id:add.id,expectedText:text,text:'A brief change.',evidence:[{ref:0,quote:'Alice keeps a sealed letter.'}]};
+ assert.equal(cleanAnimaProposal(proposal,[0]).animaProposal.expectedText,text);
+ assert.deepEqual(cleanAnimaProposal({...proposal,text},[0]),{});
+});
+
+test('identical metadata on an original update is harmless; changed audience is never applied',()=>{
+ const original=row(0,reply('Alice knows the room.',[{op:'ADD',id:'room_location',kind:'location',text:'First room',scope:'HIDDEN',known:['Alice','Bea'],lifetime:'day'}]));
+ const update={op:'UPDATE',id:'room_location',text:'Second room',scope:'HIDDEN',known:['Bea','Alice'],kind:'location',lifetime:'day'};
+ const accepted=replayAnima([original,row(1,reply('Alice and Bea enter the second room.',[update]))]);
+ assert.equal(accepted.active[0].text,'Second room');
+ assert.deepEqual(accepted.active[0].known,['Alice','Bea']);
+ assert.equal(accepted.errors.length,0);
+ const denied=replayAnima([original,row(1,reply('Alice enters alone.',[{...update,known:['Alice']}]))]);
+ assert.equal(denied.active[0].text,'First room');
+ assert.deepEqual(denied.active[0].known,['Alice','Bea']);
+ assert.equal(denied.errors.length,1);
+});
+
+test('isolated original audience conflicts retain independent operations but cannot disclose changed rows',()=>{
+ const original=row(0,reply('Alice knows the room.',[{op:'DAY',date:'2013-10-12'},{op:'CLOCK',time:'18:00'},{op:'ADD',id:'room_location',kind:'location',text:'First room',scope:'HIDDEN',known:['Alice']},add]));
+ const conflict={op:'UPDATE',id:'room_location',text:'A private second room',scope:'HIDDEN',known:['Bea']};
+ const independent={op:'ADD',id:'garden_note',kind:'knowledge',text:'Charlie read the garden note',scope:'HIDDEN',known:['Charlie']};
+ const next=ops=>row(1,reply('Independent scenes.',ops));
+ const replay=replayAnima([original,next([conflict,independent,{op:'CLOCK',time:'18:15'}])]);
+ assert.equal(replay.active.find(r=>r.id==='room_location').text,'First room');
+ assert.deepEqual(replay.active.find(r=>r.id==='room_location').known,['Alice']);
+ assert.deepEqual(replay.active.find(r=>r.id==='garden_note').known,['Charlie']);
+ assert.equal(replay.time,'18:15');
+ assert.equal(replay.recoveredBlocks,1);
+ assert.equal(replay.errors.length,1);
+ const diag=projectWorldPulse([original,next([conflict,independent,{op:'CLOCK',time:'18:15'}])],memory).diagnostics;
+ assert.equal(diag.rejectedBlocks,0);assert.equal(diag.deferredOperations,1);assert.equal(diag.recoveredBlocks,1);
+ for(const unsafe of [
+  [conflict,independent,{op:'UPDATE',id:'unknown_id',text:'missing'}],
+  [conflict,independent,{op:'DAY',date:'2013-10-13'}],
+  [conflict,independent,{op:'UPDATE',id:'room_location',text:'duplicate target'}],
+  [conflict,independent,{op:'REVEAL',id:add.id,known:['Bea']}],
+  [{...conflict,known:42},independent],
+  [conflict,independent,{op:'CLOCK',time:'17:59'}]
+ ]){
+  const failed=replayAnima([original,next(unsafe)]);
+  assert.equal(failed.active.some(r=>r.id==='garden_note'),false);
+  assert.equal(failed.time,'18:00');
+  assert.equal(failed.recoveredBlocks,0);
+ }
+});
+
+test('existing state updates remain atomic even alongside an isolated audience conflict',()=>{
+ const original=row(0,reply('Alice knows the room.',[{op:'ADD',id:'room_location',kind:'location',text:'First room',scope:'HIDDEN',known:['Alice']},add]));
+ const conflict={op:'UPDATE',id:'room_location',text:'Second room',scope:'HIDDEN',known:['Bea']};
+ const done={op:'DONE',id:add.id,text:'Delivered.'};
+ const replay=replayAnima([original,row(1,reply('Ambiguous report.',[conflict,done]))]);
+ assert.equal(replay.active.find(r=>r.id===add.id).status,'active');
+ assert.equal(replay.errors.length,1);
+ assert.equal(replay.recoveredBlocks,0);
+ const independent={op:'ADD',id:'garden_note',kind:'knowledge',text:'Charlie read a note',scope:'HIDDEN',known:['Charlie']};
+ const partial=replayAnima([original,row(1,reply('Ambiguous report.',[conflict,done,independent]))]);
+ assert.equal(partial.active.find(r=>r.id===add.id).status,'active');
+ assert.equal(partial.active.find(r=>r.id==='garden_note').status,'active');
+ assert.equal(partial.recoveredBlocks,1);
+ assert.equal(partial.errors.filter(x=>x.partial).length,2);
+});
