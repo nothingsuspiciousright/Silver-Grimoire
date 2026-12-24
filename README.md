@@ -1,4 +1,6 @@
-# ✧ Starlight Constellations
+# ✧ Silver Grimoire
+
+*Part of the Starlight Constellations ecosystem.*
 
 *Every story is a star. Every world, a constellation.*
 
@@ -6,7 +8,7 @@
 
 **Development preview · v0.5.0-dev.10 · Node.js 22+ · AGPL-3.0-only**
 
-> Starlight is a working RP client under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. Active development takes place on [`experiment/silly-streaming`](https://github.com/nothingsuspiciousright/Starlight-Constellations/tree/experiment/silly-streaming). The `main` branch carries the current working preview with its diagnostic tools intact; subsequent stable snapshots will be promoted from the development branch. Neither this snapshot nor the active development branch is a certified stable release.
+> Starlight is a working RP client under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. Active development takes place on [`experiment/silly-streaming`](https://github.com/nothingsuspiciousright/Silver-Grimoire/tree/experiment/silly-streaming). The `main` branch carries the current working preview with its diagnostic tools intact; subsequent stable snapshots will be promoted from the development branch. Neither this snapshot nor the active development branch is a certified stable release.
 
 [How it works](docs/ARCHITECTURE.md) · [SillyTavern compatibility](#sillytavern-compatibility) · [Offline test laboratory](docs/release-laboratory.md) · [Current release gates](docs/FINAL-ASCENSION.md)
 
@@ -69,8 +71,8 @@ Compatibility is tested at the **outbound HTTP boundary**, not merely by importi
 Requirements: Git, Node.js **22 or newer**, npm and a modern browser. A configured provider is needed for AI generation, but not for reading, searching, editing or building a local prompt preview.
 
 ```sh
-git clone https://github.com/nothingsuspiciousright/Starlight-Constellations.git
-cd Starlight-Constellations
+git clone https://github.com/nothingsuspiciousright/Silver-Grimoire.git
+cd Silver-Grimoire
 npm install --ignore-scripts --no-audit --no-fund
 npm start
 ```

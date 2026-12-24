@@ -9,8 +9,8 @@ This checks the real pinned SillyTavern application, not a reimplementation of i
 - Node.js `24.24.0`; Playwright `1.56.1`. Two independently launched standard audits used Chromium `158.0.8127.0` (Sparticuz headless) and Playwright Chromium Headless Shell `141.0.7390.37`.
 
 ```sh
-git clone https://github.com/nothingsuspiciousright/Starlight-Constellations.git
-cd Starlight-Constellations
+git clone https://github.com/nothingsuspiciousright/Silver-Grimoire.git
+cd Silver-Grimoire
 git checkout --detach 185786ccd55a5ec28cc8c778961c5621b4fd0101
 git submodule update --init --depth 1 vendor/sillytavern
 npm install --ignore-scripts --no-audit --no-fund --no-save --package-lock=false @playwright/test@1.56.1
@@ -58,3 +58,9 @@ For five exact-match fixtures, every individual pre-transport message cost in St
 A supplemental direct macro run used a temporary copy of the same audit harness with only the Starlight invocation changed from exported portable `macro()` to `evaluateOriginal()` in the vendored engine. The actual upstream browser macro engine was unchanged. All 28 fixtures passed again, with zero warnings; the temporary harness was removed. This checks the listed neutral macro fixtures, not exhaustive syntax, and does not claim upstream matches Starlight's intentional comment-safety corrections.
 
 Exact transport parity for these cases does not establish parity for every preset, extensions/STscript, all tokenizer allocation modes, native provider routing, or real provider caching, authorisation, generation quality, or billing. Both clients used the same synthetic loopback response. This independent report is not a declaration that the entire release CI is green; separate regression and browser jobs must be examined on their own.
+
+## Release recheck · current Silver Grimoire development branch (2026-12-24)
+
+Rechecked revision `5ceb6cb08c9f1c9c80737b13d76d19f972269b35` runtime files against the published worktree and the same real upstream reference `c96a1d0c6a8fccf458591829146f9df4acea4d9f`. The 20 ordinary HTTP comparisons and 28 upstream macro comparisons still pass. Six of seven legacy fixtures match; literal historical macro preservation is the same deliberate exception. Local Gemma tokenizer measurements still use the native SentencePiece approximation, not billed token usage. The strict original macro/STscript suite ran 180 tests without skips; 71 additional focused regression tests passed. New `test/compat-cross-layer-wire.test.js` drives an imported ST preset and JSONL, persistent STscript variable, macro comments, U+2800 recap text, depth-sensitive prompt regex, display-only isolation, real local tokenizer, and send/swipe over a real HTTP loopback mock provider. It verifies original rows and stored swipes, no unexpected macro writes, and no paid model calls. Both the old and new GitHub HTTPS remotes resolved to the identical stable and working branch SHAs after the repository rename.
+
+The desktop and mobile Chromium preset/Regex Studio and real browser-to-loopback wire suites passed 48/48.
