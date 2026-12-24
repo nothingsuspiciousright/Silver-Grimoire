@@ -7,6 +7,7 @@ import {createLibrary} from '../lib/library-store.js';
 import {createNarrative} from '../lib/narrative-store.js';
 import {createEvidenceService} from '../lib/evidence-service.js';
 import {createAuditVerdictReceipts} from '../lib/audit-verdict-receipts.js';
+import {makeBackup,restoreBackup} from '../lib/library-backup.js';
 
 const signal=()=>new AbortController().signal;
 async function fixture(t){
@@ -118,4 +119,20 @@ test('per-item storage/application error retains only unresolved verdict and unr
  assert.equal(await paid.awaitingAudit(x.v.id),true);assert.equal(await paid.awaitingAudit(other.id),true);
  assert.ok(await receipts.read(other.id));assert.equal(await receipts.read(x.v.id),null);
  assert.equal(x.calls(),1);assert.equal((await x.n.memory(x.v.id)).memory.facts.length,2);
+});
+
+
+test('verified backup preserves proof-resolved pending audit verdicts for local replay after restore',async t=>{
+ const x=await fixture(t),parent=await mkdtemp(join(tmpdir(),'astral-restored-'));t.after(()=>rm(parent,{recursive:true,force:true}));
+ await assert.rejects(x.service(x.body,signal()),/Auxiliary request failed/);assert.equal(x.calls(),1);
+ const archive=join(parent,'backup'),restored=join(parent,'restored');
+ await makeBackup(x.root,archive);await restoreBackup(archive,restored);
+ const n=createNarrative(restored,createLibrary(restored)),service=createEvidenceService(n,null,x.fetcher,new Set(),restored);
+ assert.equal((await service.status(x.v.id)).auditReceipt.count,2);
+ const result=await service({story:x.v.id,revision:x.v.revision,auditOnly:true,auditReplay:true},signal());
+ assert.equal(result.auditReplayApplied,2);assert.equal(x.calls(),1);
+ const facts=(await n.memory(x.v.id,result.revision)).memory.facts;
+ assert.equal(facts.length,2);assert.deepEqual(facts.find(f=>f.hidden).knows,['Ada','Ben']);
+ assert.equal((await service.status(x.v.id)).auditReceipt,null);
+ assert.equal((await x.service.status(x.v.id)).auditReceipt.count,2); // source unchanged
 });

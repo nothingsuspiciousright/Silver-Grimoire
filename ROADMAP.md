@@ -6,6 +6,8 @@
 
 ### Current checkpoint and evidence
 
+- **24 Dec checkpoint:** [HANDOFF](HANDOFF.md) records certified rewind/common history, object continuity, memory-instruction metering, World Pulse recovery, real Android owner reader metrics, Starbridge on two isolated supervised installations, and backup/update fault testing. The real two-phone move and current GitHub CI remain open; continue LR06 compatibility and LR07 release readiness without merging main. The older dated milestones below are historical.
+
 - LR01 complete. Verified application baseline [8c9ea87](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/8c9ea87f6143d71896413ea419b0cc866b0d9218) on `experiment/silly-streaming`. All three jobs passed in [50483427153](https://github.com/nothingsuspiciousright/Starlight-Constellations/actions/runs/50483427153). See [Final Ascension](docs/FINAL-ASCENSION.md) for the evidence and the remaining acceptance work.
 - Already implemented on this branch — Assistant editing, ZIP chat import and character merge, chat sorting, untouched empty-chat cleanup, streaming switch, updater cover, connection key retention and the first Starbridge package. Verify reported failures separately.
 - The latest Chronicle changes handle unknown candidate types in the audit, check Psyche ownership, distinguish actual end citations from dates, refresh source numbering and keep extraction bundled for larger volumes. Existing volumes retain their original interpretation. No production story was rewritten.
@@ -68,7 +70,7 @@ First functional increment implemented at owner request on 2026-12-18. Keep the 
 - At the end of each coherent batch, update HANDOFF with branch, commit, changed files, tests actually run/results, open defects and exact next action. Update Final Ascension/TODO when evidence or acceptance changes; update this roadmap when priorities change.
 - On resuming a new chat: read this section, Final Ascension and latest HANDOFF; verify current branch head and CI; continue first unresolved item. Historical checkpoints must not override the owner-confirmed working branch.
 
-**Next action** — LR04. Check whether interrupted or missing recaps survive continuation, swipe selection and reload correctly. Inspect what the next turn and Chronicle actually receive using local responses.
+**Next action** — LR06/LR07. Verify pinned compatibility and update/backup/restore evidence, obtain an inspectable green CI for the exact candidate, and keep the native two-phone transfer and actual provider tests marked external until available.
 
 ---
 

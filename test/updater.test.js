@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,copyFile} from 'node:fs/promises';
+import fs,{mkdtemp,mkdir,writeFile,readFile,rm,copyFile} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFile,spawn} from 'node:child_process';
@@ -144,4 +145,36 @@ test('failed remote fetch does not advance the checked-out branch',async t=>{
  await git(client,'remote','set-url','origin',join(root,'missing-remote.git'));
  await assert.rejects(inspectUpdate(client,{fetchRemote:true}),/Fetch failed \[remote-access\]/);
  assert.equal(await git(client,'rev-parse','HEAD'),head);
+});
+
+
+test('updater restores prior runtime packages when fast-forward fails after package promotion',async t=>{
+ const {root,writer,client,session,publish}=await fixture(t),args=v=>({expected:v.head,target:v.target,session:session.id,pid:process.pid});
+ await writeFile(join(writer,'.gitignore'),'node_modules/\n');
+ await publish('// ignored packages');await applyUpdate(client,args(await inspectUpdate(client,{fetchRemote:true})));
+ const sentinel=join(root,'synthetic-data');await writeFile(sentinel,'must remain untouched');
+ const modules=join(client,'node_modules'),indexLock=join(client,'.git','index.lock');
+ await mkdir(join(modules,'old'),{recursive:true});await writeFile(join(modules,'old','sentinel'),'previous packages');
+ await writeFile(join(writer,'package.json'),'{"name":"fixture","version":"2.0.0","dependencies":{"new":"1.0.0"},"engines":{"node":">=22"}}');
+ await publish("const fs=require('node:fs'); if(!fs.existsSync('node_modules/new/package.json'))throw Error('missing dependency');");
+ const info=await inspectUpdate(client,{fetchRemote:true});
+ const installer=async tree=>{await mkdir(join(tree,'node_modules','new'),{recursive:true});await writeFile(join(tree,'node_modules','new','package.json'),'{"name":"new","version":"1.0.0"}');return true};
+ const rename=fs.rename;let promoted=0;
+ // Reproduce a Git lock race in the disposable checkout only after the
+ // staged runtime is promoted; Git itself must reject the fast-forward.
+ fs.rename=async function(from,to){await rename(from,to);if(to===modules&&from.endsWith('staged-modules')){promoted++;await writeFile(indexLock,'synthetic external Git lock',{flag:'wx'})}};
+ syncBuiltinESMExports();
+ try{
+  await assert.rejects(applyUpdate(client,args(info),{installer}),/Fast-forward failed/);
+  assert.equal(promoted,1);
+ }finally{fs.rename=rename;syncBuiltinESMExports();await rm(indexLock,{force:true})}
+ assert.equal(await git(client,'rev-parse','HEAD'),info.head);
+ assert.equal(await readFile(join(modules,'old','sentinel'),'utf8'),'previous packages');
+ await assert.rejects(readFile(join(modules,'new','package.json')),e=>e.code==='ENOENT');
+ assert.equal(await readFile(sentinel,'utf8'),'must remain untouched');
+ assert.equal((await inspectUpdate(client)).dirty,false);
+ const result=await applyUpdate(client,args(info),{installer});
+ assert.equal(result.head,info.target);assert.equal(result.dependenciesUpdated,true);
+ assert.equal(JSON.parse(await readFile(join(modules,'new','package.json'),'utf8')).version,'1.0.0');
+ assert.equal(await readFile(sentinel,'utf8'),'must remain untouched');
 });

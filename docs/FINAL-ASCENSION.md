@@ -2,6 +2,14 @@
 
 2026-12-13 · v0.5.0-dev.10 · experiment/silly-streaming
 
+## 24 December 2026 · FA05 / FA07 evidence (not closure)
+
+- Actual Android report: 985-message story, 292 ms first visible, 6 maximum DOM cards, 96 cached records and no recorded long tasks. Separate emulated mobile browser fixture: 10,000 messages. A 3,000+ message on-device performance run is not established.
+- Starbridge: two independently supervised disposable installations via desktop/mobile Chromium, full synthetic 1,000-message file transfer, invalid key rejection, source retained, restart, story/volume/fact/selected-swipe and scoped browser state equality, local stub continuation, old installation rollback. Actual network disconnect/resume and every directory rename boundary tested. Two actual phones remain a separate acceptance check.
+- Backup/Restore: saved built-in prompt settings and pending audit verdict receipts included, hidden staging before publication, fault-injected restore and updater dependency rollback. 145/145 targeted tests and two browser UI smokes passed. No physical power-loss or fresh Windows-restart claim.
+- Current remote CI for parent c77918f failed without steps/logs on repeated attempts; local tests are independent evidence. No tag or main merge pending exact-revision CI and remaining gates. Full detail in [HANDOFF](../HANDOFF.md).
+
+
 ## 20 December 2026 · LR04 recap checks
 
 - [7c66f57](https://github.com/nothingsuspiciousright/Starlight-Constellations/commit/7c66f57a35176b4a7357cd3320f67485c2993a8c) covers display at each stream prefix, legacy notes, malformed or duplicate blocks, selected swipes, World Pulse placement, quotation ownership, recap depths three and four, original source fallback and reloading a volume. One mocked request preserved two psychological annotations, an open question and a restricted quote candidate. It approved no facts automatically.

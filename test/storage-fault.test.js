@@ -211,3 +211,83 @@ test('storage fault: schema2 memory and historical row references are checked to
  await assert.rejects(makeBackup(data,join(root,'broken-packed')),/Missing or damaged story row/);
  assert.match(await exported(r,s.id,1),/A recorded promise/);
 });
+
+test('backup manager: SIGKILL during copy or before publication never exposes a partial backup; after publication backup is verified',{skip:process.platform==='win32'},async t=>{
+ const {data,narrative,openStore}=await setup(t),s=await narrative.create({title:'Crash backup fixture',text:'Preserve exact input'});
+ const original=await exported(narrative,s.id,0),selection=await createLibrarySelection(data),manager=createBackupManager(selection,data);
+ const cwd=fileURLToPath(new URL('..',import.meta.url));
+ const fixture=`
+ import fs from 'node:fs/promises';import {syncBuiltinESMExports} from 'node:module';
+ import {createLibrarySelection} from './lib/library-selection.js';
+ import {createBackupManager} from './lib/backup-manager.js';
+ const [data,phase]=process.argv.slice(1),copy=fs.copyFile,rename=fs.rename;
+ const halt=()=>{process.kill(process.pid,'SIGKILL');return new Promise(()=>{})};
+ fs.copyFile=async (from,to,...args)=>{
+  if(phase==='copy'&&to.startsWith(data+'.backups/')&&to.includes('.tmp/')){await fs.writeFile(to,'partial backup');return halt()}
+  return copy(from,to,...args);
+ };
+ fs.rename=async(from,to)=>{
+  if(to.startsWith(data+'.backups/backup-')&&from.endsWith('.tmp')){
+   if(phase==='after')await rename(from,to);
+   return halt();
+  }
+  return rename(from,to);
+ };
+ syncBuiltinESMExports();
+ await createBackupManager(await createLibrarySelection(data),data).create();
+ throw Error('backup interruption hook was not hit');`;
+ for(const [idx,phase] of ['copy','before','after'].entries()){
+  const p=spawn(process.execPath,['--input-type=module','-e',fixture,data,phase],{cwd,stdio:['ignore','pipe','pipe']});
+  let err='';p.stderr.on('data',c=>err+=c);const [code,signal]=await once(p,'exit');assert.equal(code,null,err);assert.equal(signal,'SIGKILL',err);
+  // A fresh manager sees only completed backup names. Interrupted temporary
+  // directories are warnings (never selectable and never auto-deleted).
+  const list=await createBackupManager(await createLibrarySelection(data),data).list();
+  assert.equal(list.entries.length,phase==='after'?1:0);
+  assert.equal(list.warnings,Math.min(idx+1,2));
+  for(const b of list.entries)assert.equal((await manager.verify(b.id)).verified,true);
+  assert.equal(await exported(openStore(),s.id,0),original);
+ }
+ const completed=await manager.create();assert.equal((await manager.verify(completed.id)).verified,true);
+ assert.equal((await manager.list()).entries.length,2);
+ assert.equal((await selection.current()).id,'original');
+});
+
+test('restore manager: SIGKILL before and after committed-library rename never replaces selected library',{skip:process.platform==='win32'},async t=>{
+ const {data,narrative,openStore}=await setup(t),s=await narrative.create({title:'Original',text:'Exact immutable row'});
+ const selection=await createLibrarySelection(data),manager=createBackupManager(selection,data),backup=await manager.create();
+ await narrative.mutate(s.id,{revision:0,op:'rename',title:'Current live title'});
+ const cwd=fileURLToPath(new URL('..',import.meta.url));
+ const fixture=`
+ import fs from 'node:fs/promises';import {syncBuiltinESMExports} from 'node:module';
+ import {createLibrarySelection} from './lib/library-selection.js';
+ import {createBackupManager} from './lib/backup-manager.js';
+ const [data,id,phase]=process.argv.slice(1),rename=fs.rename;
+ fs.rename=async(from,to)=>{if(to.startsWith(data+'.migrations/restore-')&&from.endsWith('.tmp')){
+  if(phase==='after')await rename(from,to);process.kill(process.pid,'SIGKILL');return new Promise(()=>{});
+ }return rename(from,to)};
+ syncBuiltinESMExports();
+ await createBackupManager(await createLibrarySelection(data),data).restore(id);
+ throw Error('restore interruption hook was not hit');`;
+ for(const phase of ['before','after']){
+  const p=spawn(process.execPath,['--input-type=module','-e',fixture,data,backup.id,phase],{cwd,stdio:['ignore','pipe','pipe']});
+  let err='';p.stderr.on('data',c=>err+=c);const [code,signal]=await once(p,'exit');assert.equal(code,null,err);assert.equal(signal,'SIGKILL',err);
+  const restarted=await createLibrarySelection(data),list=await restarted.list();
+  assert.equal((await restarted.current()).id,'original');
+  assert.equal(list.entries.length,phase==='after'?2:1);
+  assert.equal((await openStore().snapshot(s.id)).title,'Current live title');
+  assert.equal((await manager.verify(backup.id)).verified,true);
+  const restored=list.entries.find(e=>e.restored);
+  if(restored){
+   const restoredStore=createNarrative(restored.root,createLibrary(restored.root));
+   assert.equal((await restoredStore.snapshot(s.id)).title,'Original');
+   assert.match(await exported(restoredStore,s.id,0),/Exact immutable row/);
+  }
+ }
+ const retried=await manager.restore(backup.id);
+ assert.equal((await selection.current()).id,'original');
+ assert.equal((await selection.list()).entries.length,3);
+ const chosen=await selection.select(retried.id,'original');
+ assert.equal((await createNarrative(chosen.root,createLibrary(chosen.root)).snapshot(s.id)).title,'Original');
+ await selection.select('original',retried.id);
+ assert.equal((await openStore().snapshot(s.id)).title,'Current live title');
+});
