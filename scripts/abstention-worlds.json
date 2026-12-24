@@ -1,0 +1,686 @@
+[
+  {
+    "id": "glassworks",
+    "player": "Iona",
+    "scene": "At the remote guesthouse Iona shut the window and waited for the kettle. Nobody discussed the factory.",
+    "chains": [
+      {
+        "id": "oven",
+        "events": [
+          [
+            "oven-a",
+            "A cracked refractory tile let cold air into the enamel kiln."
+          ],
+          [
+            "oven-b",
+            "The batch of turquoise enamel blistered in the kiln."
+          ],
+          [
+            "oven-c",
+            "The council postponed the opening of the tiled fountain."
+          ]
+        ]
+      },
+      {
+        "id": "canal",
+        "events": [
+          [
+            "canal-a",
+            "A carpenter installed the wrong hinge on the canal lock gate."
+          ],
+          [
+            "canal-b",
+            "The lock gate jammed at high tide."
+          ],
+          [
+            "canal-c",
+            "The library's shipment of rare atlases reached the quay a week late."
+          ]
+        ]
+      },
+      {
+        "id": "choir",
+        "events": [
+          [
+            "choir-a",
+            "The choir director lost her voice after rehearsing in the cold hall."
+          ],
+          [
+            "choir-b",
+            "The Sunday choral recital was cancelled."
+          ],
+          [
+            "choir-c",
+            "The west hall was reassigned to the children's chess tournament."
+          ]
+        ]
+      }
+    ],
+    "other": [
+      [
+        "doctor",
+        "The district doctor took a train to visit her sister, not a patient."
+      ],
+      [
+        "letter",
+        "Celia hid the unfinished letter to her brother beneath a blue ceramic bowl."
+      ],
+      [
+        "fountain",
+        "The gardener planted white irises around the old courtyard fountain."
+      ],
+      [
+        "enamel",
+        "The jeweler glazed a copper brooch with amber enamel."
+      ],
+      [
+        "gate",
+        "Two council guards checked every visitor's invitation at the town gate."
+      ],
+      [
+        "library",
+        "The librarian gave Anton a copy of an astronomy textbook."
+      ],
+      [
+        "choir",
+        "A visitor from abroad paid for repairs to the choir's piano."
+      ],
+      [
+        "clock",
+        "The clockmaker replaced the spring of the school clock."
+      ],
+      [
+        "tile",
+        "A mason replaced the missing white tile outside the bakery."
+      ],
+      [
+        "post",
+        "The postmaster sent the overdue tax invoice to the mayor."
+      ],
+      [
+        "boat",
+        "The ferryman offered wool blankets to passengers caught in the rain."
+      ],
+      [
+        "concert",
+        "The pianist played an improvised tune for a child who missed her father."
+      ],
+      [
+        "chess",
+        "The chess champion lent her spare set to a young neighbor."
+      ],
+      [
+        "canary",
+        "A canary escaped from a cage in the florist's shop."
+      ],
+      [
+        "atlas",
+        "Anton made a pencil drawing of the tidal flats in his notebook."
+      ],
+      [
+        "oven",
+        "The baker placed rye dough in a small brick oven before dawn."
+      ],
+      [
+        "weather",
+        "A lightning storm interrupted the night's astronomy lesson."
+      ],
+      [
+        "tickets",
+        "A conductor inspected the theater tickets at the door."
+      ],
+      [
+        "dress",
+        "Iona bought a secondhand green coat from a tailor."
+      ],
+      [
+        "key",
+        "A stablehand returned a brass key found in the hay."
+      ],
+      [
+        "medicine",
+        "The pharmacist wrapped a bottle of cough syrup in brown paper."
+      ],
+      [
+        "bridge",
+        "An engineer measured the arch under the stone bridge."
+      ],
+      [
+        "museum",
+        "The museum acquired a painted porcelain horse."
+      ],
+      [
+        "student",
+        "Celia copied the poem from her childhood schoolbook into her diary."
+      ],
+      [
+        "garden",
+        "The groundskeeper burned wet leaves after the storm."
+      ],
+      [
+        "fish",
+        "A fisherman swapped his last trout for a loaf of bread."
+      ],
+      [
+        "stone",
+        "The sculptor polished the lion statue near the station."
+      ],
+      [
+        "wine",
+        "A merchant gave the innkeeper three bottles of plum wine."
+      ],
+      [
+        "shawl",
+        "Anton returned Iona's gray shawl at the entrance to the chapel."
+      ],
+      [
+        "map",
+        "The surveyor marked an uncharted path across the marsh."
+      ],
+      [
+        "bell",
+        "The sacristan rang a small bell before morning prayers."
+      ],
+      [
+        "apple",
+        "A child dropped an apple on the cobblestones."
+      ],
+      [
+        "book",
+        "The bookbinder repaired the torn cover of Celia's diary."
+      ],
+      [
+        "inn",
+        "The innkeeper reserved a room with a view of the river."
+      ],
+      [
+        "roof",
+        "A roofer repaired a leak over the council records room."
+      ],
+      [
+        "needle",
+        "The seamstress pricked her finger repairing a sleeve."
+      ],
+      [
+        "wineglass",
+        "Celia cracked a wineglass while drying the dishes."
+      ],
+      [
+        "tram",
+        "The new tram route passed the market instead of the station."
+      ],
+      [
+        "mirror",
+        "The barber hung an antique mirror facing the street."
+      ],
+      [
+        "gloves",
+        "The apothecary left his leather gloves in the reading room."
+      ]
+    ],
+    "queries": [
+      [
+        "p1",
+        "Почему открытие фонтана пришлось отложить?",
+        "oven",
+        ""
+      ],
+      [
+        "p2",
+        "Что вышло из ошибки плотника с петлёй шлюза?",
+        "canal",
+        ""
+      ],
+      [
+        "p3",
+        "Почему шахматисты вдруг получили западный зал?",
+        "choir",
+        ""
+      ],
+      [
+        "p4",
+        "Why did the turquoise glaze develop bubbles?",
+        "oven",
+        ""
+      ],
+      [
+        "p5",
+        "How did the rare map books get delayed?",
+        "canal",
+        ""
+      ],
+      [
+        "p6",
+        "К чему привела потеря голоса у хормейстера?",
+        "choir",
+        ""
+      ],
+      [
+        "n1",
+        "Какого цвета было пальто Ионы?",
+        "",
+        "dress"
+      ],
+      [
+        "n2",
+        "Why was the piano repaired?",
+        "",
+        "choir"
+      ],
+      [
+        "n3",
+        "Где Селия спрятала письмо?",
+        "",
+        "letter"
+      ],
+      [
+        "n4",
+        "Why did the district doctor take the train?",
+        "",
+        "doctor"
+      ],
+      [
+        "n5",
+        "Кто затянул налоговый платеж мэра?",
+        "",
+        "post"
+      ],
+      [
+        "n6",
+        "Has the lock gate been replaced with a new one?",
+        "canal",
+        ""
+      ],
+      [
+        "n7",
+        "Почему дирижёр заболел воспалением лёгких?",
+        "choir",
+        ""
+      ],
+      [
+        "n8",
+        "What color were the mayor's ballroom slippers?",
+        "",
+        ""
+      ],
+      [
+        "n9",
+        "Кто взял взятку за открытие фонтана?",
+        "oven",
+        ""
+      ],
+      [
+        "n10",
+        "Why did the jeweler change the brooch's color?",
+        "",
+        "enamel"
+      ],
+      [
+        "n11",
+        "Почему врач уехал из больницы после ночной смены?",
+        "",
+        ""
+      ],
+      [
+        "n12",
+        "What caused the delay in the airport baggage carousel?",
+        "",
+        ""
+      ],
+      [
+        "n13",
+        "Почему сгорела печь у кузнеца в соседнем городе?",
+        "",
+        ""
+      ],
+      [
+        "n14",
+        "Who stole the silver crown from the palace?",
+        "",
+        ""
+      ]
+    ]
+  },
+  {
+    "id": "ridge",
+    "player": "Вера",
+    "scene": "Вера присела на ступеньки гостиничного крыльца, машинально погладила кошку и поправила воротник.",
+    "chains": [
+      {
+        "id": "radio",
+        "events": [
+          [
+            "radio-a",
+            "Мокрая ветка оборвала фидер антенны горной радиостанции."
+          ],
+          [
+            "radio-b",
+            "Радиостанция не приняла сигнал о переносе вечернего рейса."
+          ],
+          [
+            "radio-c",
+            "Картографы напрасно ждали машину на северном перевале."
+          ]
+        ]
+      },
+      {
+        "id": "flour",
+        "events": [
+          [
+            "flour-a",
+            "Мельник перепутал мешок ржаной муки с мешком гречневой."
+          ],
+          [
+            "flour-b",
+            "Тесто для праздничного каравая оказалось ломким и не поднялось."
+          ],
+          [
+            "flour-c",
+            "Свадебную церемонию перенесли на следующее утро."
+          ]
+        ]
+      },
+      {
+        "id": "film",
+        "events": [
+          [
+            "film-a",
+            "Архивариус случайно оставил коробку негативов у горячей печной трубы."
+          ],
+          [
+            "film-b",
+            "Снимки старой экспедиции потеряли изображение от перегрева."
+          ],
+          [
+            "film-c",
+            "Редакция сняла с печати юбилейный альбом о горном заповеднике."
+          ]
+        ]
+      }
+    ],
+    "other": [
+      [
+        "antenna",
+        "Мальчик смастерил проволочную антенну для домашнего приёмника."
+      ],
+      [
+        "wedding",
+        "Невеста заказала венок из белых полевых цветов."
+      ],
+      [
+        "camera",
+        "Вера одолжила Феде запасной объектив для портретной съёмки."
+      ],
+      [
+        "road",
+        "На южной дороге ремонтировали обрушившийся водосток."
+      ],
+      [
+        "mill",
+        "Мельник угостил пастуха тёплой кашей."
+      ],
+      [
+        "voice",
+        "Учительница охрипла после долгого урока пения."
+      ],
+      [
+        "archive",
+        "Архивариус записал в журнал старую грамоту с гербом уезда."
+      ],
+      [
+        "bus",
+        "Последний рейс автобуса до посёлка отправлялся в 18:10."
+      ],
+      [
+        "map",
+        "Картограф нашёл новый родник около тропы к лесной хижине."
+      ],
+      [
+        "box",
+        "Федя сделал деревянную коробку для рыболовных крючков."
+      ],
+      [
+        "dress",
+        "Портниха вернула Вере тёмно-синее платье с новым воротником."
+      ],
+      [
+        "bread",
+        "Пекарь намазал ломтик ржаного хлеба брусничным вареньем."
+      ],
+      [
+        "doctor",
+        "Врач измерил давление сторожу и выписал ему направление к терапевту."
+      ],
+      [
+        "cat",
+        "Рыжая кошка уснула на подоконнике гостиницы."
+      ],
+      [
+        "phone",
+        "Дежурный телефонист записал номер лесничего."
+      ],
+      [
+        "hike",
+        "Двое туристов нашли поляну с колокольчиками."
+      ],
+      [
+        "watch",
+        "Часовщик починил карманные часы начальнику станции."
+      ],
+      [
+        "flute",
+        "Старик подарил внучке деревянную флейту."
+      ],
+      [
+        "ink",
+        "Редактор купил новую бутылочку чернил для переписки."
+      ],
+      [
+        "book",
+        "Библиотекарь заклеил надорванную страницу гербария."
+      ],
+      [
+        "horse",
+        "Конюх провёл гнедую лошадь к водопою."
+      ],
+      [
+        "door",
+        "Слесарь заменил заедающий замок в дверях амбара."
+      ],
+      [
+        "apples",
+        "Повар испёк яблочный пирог на воскресный обед."
+      ],
+      [
+        "river",
+        "На берегу нашли лодку, потерянную во время паводка."
+      ],
+      [
+        "letter",
+        "Федя получил письмо от сестры из приморского города."
+      ],
+      [
+        "stove",
+        "Печник сложил кирпичную печь в доме портнихи."
+      ],
+      [
+        "ticket",
+        "Вера нашла в кармане старый билет на поезд до столицы."
+      ],
+      [
+        "lamp",
+        "Смотритель заменил перегоревшую лампу на лестнице."
+      ],
+      [
+        "glasses",
+        "Потерянные очки вернули фотографу на почте."
+      ],
+      [
+        "tea",
+        "Постоялец попросил стакан крепкого чая без сахара."
+      ],
+      [
+        "museum",
+        "В школьном музее выставили часы первого лесничего."
+      ],
+      [
+        "bridge",
+        "Инженер проверил деревянные опоры моста."
+      ],
+      [
+        "coat",
+        "Картограф оставил промокшее пальто на вешалке в посёлке."
+      ],
+      [
+        "paint",
+        "Художник смешал охру с белилами для пейзажа."
+      ],
+      [
+        "chess",
+        "Школьник выиграл районный шахматный турнир."
+      ],
+      [
+        "doll",
+        "Вера отремонтировала сломанную заводную куклу племянницы."
+      ],
+      [
+        "ring",
+        "Жених забыл кольцо в нагрудном кармане пальто."
+      ],
+      [
+        "curtain",
+        "Хозяйка гостиницы выстирала кружевные занавески."
+      ],
+      [
+        "song",
+        "Федя записал колыбельную своей бабушки на магнитофон."
+      ],
+      [
+        "seal",
+        "Почтальон поставил сургучную печать на заказное письмо."
+      ]
+    ],
+    "queries": [
+      [
+        "p1",
+        "Why did the survey party wait for nothing at the northern mountain pass?",
+        "radio",
+        ""
+      ],
+      [
+        "p2",
+        "Why was the wedding put off until the next day?",
+        "flour",
+        ""
+      ],
+      [
+        "p3",
+        "Why did the commemorative book about the reserve never go to press?",
+        "film",
+        ""
+      ],
+      [
+        "p4",
+        "Что вызвало потерю радиосвязи с перенесённым рейсом?",
+        "radio",
+        ""
+      ],
+      [
+        "p5",
+        "Что привело к тому, что праздничное тесто не поднялось?",
+        "flour",
+        ""
+      ],
+      [
+        "p6",
+        "What happened after the old photographic negatives were heated?",
+        "film",
+        ""
+      ],
+      [
+        "n1",
+        "What kind of wreath did the bride order?",
+        "",
+        "wedding"
+      ],
+      [
+        "n2",
+        "Почему мальчик делал антенну для домашнего радио?",
+        "",
+        "antenna"
+      ],
+      [
+        "n3",
+        "Where did Vera find the train ticket?",
+        "",
+        "ticket"
+      ],
+      [
+        "n4",
+        "What did the doctor prescribe to the watchman?",
+        "",
+        "doctor"
+      ],
+      [
+        "n5",
+        "Why did the surveyor discover a spring?",
+        "",
+        "map"
+      ],
+      [
+        "n6",
+        "Who deliberately destroyed the photographic negatives?",
+        "film",
+        ""
+      ],
+      [
+        "n7",
+        "Who sabotaged the wedding by poisoning the bread?",
+        "flour",
+        ""
+      ],
+      [
+        "n8",
+        "Какого цвета было платье мэра на балу?",
+        "",
+        ""
+      ],
+      [
+        "n9",
+        "Did the mountain radio station receive a distress call from a crashed airplane?",
+        "radio",
+        ""
+      ],
+      [
+        "n10",
+        "Кто выкрал объектив Феди из гостиницы?",
+        "",
+        "camera"
+      ],
+      [
+        "n11",
+        "Why did the physician leave the hospital after surgery?",
+        "",
+        ""
+      ],
+      [
+        "n12",
+        "Что случилось с антеннами на космическом корабле?",
+        "",
+        ""
+      ],
+      [
+        "n13",
+        "Why did the baker burn his croissants in Paris?",
+        "",
+        ""
+      ],
+      [
+        "n14",
+        "Кто украл сапфировую корону из дворца?",
+        "",
+        ""
+      ]
+    ]
+  }
+]

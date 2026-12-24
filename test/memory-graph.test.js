@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {memoryGraph,planGraphRecall} from '../lib/memory-graph.js';
+import {memoryGraph,planGraphRecall,focusedChainAdmission} from '../lib/memory-graph.js';
 import {emptyMemory,projectMemory,memoryAction} from '../lib/memory-core.js';
 import {evidenceRowMap} from '../lib/evidence-sources.js';
 const record=(id,index,extra={})=>({id,index,line:'RECORD '+id+' · '+id,f:{id,kind:'genesis',category:'event',scope:'current',hidden:false,knows:[],text:id,...extra}});
@@ -104,4 +104,21 @@ test('cyclic and densely overlapping graph visits nodes once without recursive o
  assert.equal(pinned.diagnostics.pinnedComponents,1);assert.equal(pinned.groups.length,0);
  const small=memoryGraph(rows.slice(0,3),[link('ab','r0','r1','r2','related'),link('bc','r1','r2','r0','related'),link('ca','r2','r0','r1','related')]);
  const p=planGraphRecall(small);assert.equal(p.groups.length,1);assert.equal(p.groupedIds.size,3);assert.equal(p.groupedLinks.size,3);
+});
+
+
+test('single explicit question requires an independently relevant optional chain anchor',()=>{
+ const facts=[record('a',0,{text:'The sapphire compass broke.'}),record('b',1,{text:'The western bridge collapsed.'}),record('c',2,{text:'The painted garden gate jammed.'}),record('d',3,{text:'The gardener repaired a flowerpot.'}),record('direct',4,{text:'The library opened at noon.'})];
+ const groups=planGraphRecall(memoryGraph(facts,[link('ab','a','b'),link('cd','c','d')])).groups;
+ const query='Why did the crossing fall?';
+ const hit=(id,score,view='cross',foreground=true)=>({id,digest:createHash('sha256').update(facts.find(x=>x.id===id).f.text).digest('hex'),score:8,rank:1,similarity:.79,view,foreground,...(view==='cross'?{crossScore:score}:{})});
+ const select=(primary,hits)=>focusedChainAdmission(groups,facts,{query,primary,linguistic:{dense:{query,hits}}});
+ assert.deepEqual([...select(query,[hit('b',-2),hit('c',-9,'fact')])],['graph:a']);
+ assert.deepEqual([...select(query,[hit('direct',-1),hit('c',-9,'fact')])],[]);
+ assert.deepEqual([...select(query,[hit('b',-2,'cross',false)])],[]);
+ assert.deepEqual([...select(query,[{...hit('b',-2),digest:'stale'}])],[]);
+ assert.equal(select('They entered the garden.',[hit('b',-2)]),null);
+ assert.equal(select('Why did the bridge fall? Who arrived?', [hit('b',-2)]),null);
+ assert.equal(select('Why did the bridge fall and who arrived?', [hit('b',-2)]),null);
+ assert.deepEqual([...select('Почему рухнула переправа?',[hit('b',-2)])],['graph:a']);
 });
