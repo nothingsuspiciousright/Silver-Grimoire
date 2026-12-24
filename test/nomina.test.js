@@ -108,6 +108,28 @@ test('explicit Nomina correction of a sourced name survives an earlier fork with
  const branch=inheritStableMemory(s,[{id:'earlier',hash:'b'}]);
  assert.equal(branch.entities.length,1);assert.equal(branch.entities[0].ru,'Оминис Мракс');
  assert.doesNotMatch(nominaProjection(branch.entities),/Future alias/);
+ assert.equal(branch.entities[0].sourcedAliases,undefined);
+ assert.deepEqual(s.entities[0].sourcedAliases.aliases_en,['Future alias']);
+ const {projectMemory}=await import('../lib/memory-core.js');
+ const activeRow={mes:'Ominis Gaunt publicly uses the alias Future alias.',_memoryRef:ref};
+ const earlier={mes:'Before the introduction.',_memoryRef:{id:'earlier',hash:'b'}};
+ const tail={mes:'Latest scene.',_memoryRef:{id:'tail',hash:'c'}};
+ const compiled=(memory,rows)=>projectMemory({...memory,evidenceConfig:{genesis:true,anima:true}},rows,'','Ominis Gaunt').blocks.map(b=>b.content).join('\n');
+ assert.match(compiled(s,[earlier,activeRow,tail]),/Future alias/);
+ assert.doesNotMatch(compiled(s,[earlier,{...activeRow,_memoryRef:{...ref,hash:'changed'}},tail]),/Future alias/);
+ assert.doesNotMatch(compiled(branch,[earlier,tail]),/Future alias/);
+ assert.match(compiled(branch,[earlier,tail]),/Оминис Мракс/);
+});
+
+test('explicit author-reviewed variants remain available after correction and an earlier fork',async()=>{
+ const {inheritStableMemory}=await import('../lib/stable-memory.js');
+ let s={...emptyMemory(),mode:'chronicle',entities:[{id:'name',en:'Ominis Gaunt',ru:'Оминис Гонт',aliases_en:['Scene alias'],aliases_ru:[],source:ref,quote:'Ominis Gaunt'}]};
+ s=await memoryAction(s,{type:'evidence-entity-aliases',id:'name',reviewed:true,aliases_en:['Omi'],aliases_ru:['Оми']},[ref],async()=>row);
+ assert.equal(s.entities[0].aliasesByUser,true);
+ importNomina(s,'Ominis Gaunt — Оминис Мракс');
+ const branch=inheritStableMemory(s,[{id:'earlier',hash:'b'}]);
+ assert.match(nominaProjection(branch.entities),/Omi/);assert.match(nominaProjection(branch.entities),/Оми/);
+ assert.doesNotMatch(nominaProjection(branch.entities),/Scene alias/);
 });
 
 test('Nomina avoids paid backfill for wholly registered exact pairs, never for ambiguous or novel hints',async()=>{
@@ -141,4 +163,37 @@ test('manual quarantine confirmation checks the Russian original and the English
  assert.deepEqual(s.evidenceReport.results,[{id:c.id,status:'approve'}]);
  assert.equal(s.facts.length,0);assert.equal(s.evidenceQuarantine.length,0);
  assert.equal(s.entities[0].ru,pair.ru);assert.equal(s.entities[0].en,pair.en);
+});
+
+test('Nomina source-bound aliases follow the selected named timeline and restore on return',async()=>{
+ const {projectMemory}=await import('../lib/memory-core.js');
+ const {addNominaVariants,publicVariantProof}=await import('../lib/nomina.js');
+ const envelope=(text,ops)=>'<ru>'+text+'</ru>\n'+(ops?'<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n':'')+'<en><details><summary>recap</summary>Story continues.</details></en>';
+ const make=(id,text,ops)=>({mes:envelope(text,ops),_memoryRef:{id,hash:id}});
+ const first=make('first','Анна Мэй публично сказала всем: «Зовите меня Верба».');
+ const north=make('north','The north timeline began.',[{op:'BRANCH',id:'north'}]);
+ const alias=make('alias','Анна Мэй публично сказала всем: «Зовите меня Сова».');
+ const third=make('return','The main timeline resumed.',[{op:'BRANCH',id:'main'}]);
+ const fourth=make('north-again','Return north.',[{op:'BRANCH',id:'north'}]);
+ const user={is_user:true,mes:'What name is appropriate?',_memoryRef:{id:'last',hash:'last'}};
+ const e={id:'a',en:'Anna May',ru:'Анна Мэй',aliases_en:[],aliases_ru:['Сова'],source:alias._memoryRef};
+ const proof=publicVariantProof(first,e,{lang:'ru',name:'Верба',quote:'Анна Мэй публично сказала всем: «Зовите меня Верба».'});
+ assert(proof);addNominaVariants(e,{variants:[proof]},first._memoryRef);
+ const s={...emptyMemory(),mode:'chronicle',budget:24000,entities:[e],evidenceConfig:{genesis:true,anima:true}};
+ importNomina(s,'Anna May — Анна Мей');
+ const block=rows=>projectMemory(s,[...rows,user],'','Anna May').blocks.map(b=>b.content.match(/\[NOMINA[\s\S]*?\[\/NOMINA\]/)?.[0]??'').join('');
+ const inNorth=block([first,north,alias]);assert.match(inNorth,/Сова/);assert.doesNotMatch(inNorth,/Верба/);
+ const inMain=block([first,north,alias,third]);assert.match(inMain,/Верба/);assert.doesNotMatch(inMain,/Сова/);
+ const northAgain=block([first,north,alias,third,fourth]);assert.equal(northAgain,inNorth);
+ assert.equal(s.entities[0].aliasProofs.length,1);assert.deepEqual(s.entities[0].sourcedAliases.aliases_ru,['Сова']);
+});
+
+test('Nomina author spelling persists while a reset removes only aliases owned by that volume',async()=>{
+ const {removeVolumeEvidence}=await import('../lib/volume-evidence.js');
+ const {addNominaVariants}=await import('../lib/nomina.js');
+ const s={...emptyMemory(),entities:[{id:'a',en:'Anna May',ru:'Анна Мэй',aliases_en:['Owl'],aliases_ru:[],source:ref,volumeId:'v'}]};
+ addNominaVariants(s.entities[0],{variants:[{name:'Willow',lang:'en',quote:'Anna May publicly said call me Willow.'}]},{id:'other',hash:'other'},'independent');
+ importNomina(s,'Anna May — Анна Мей');
+ const v={id:'v',source:[ref]};removeVolumeEvidence(s,v,[ref],{resetApproved:true});
+ assert.equal(s.entities[0].canonicalByUser,true);assert.equal(s.entities[0].id,'a');assert.equal(s.entities[0].sourcedAliases,undefined);assert.equal(s.entities[0].aliasProofs[0].name,'Willow');
 });

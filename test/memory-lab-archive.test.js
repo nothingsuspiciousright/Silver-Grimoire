@@ -227,9 +227,15 @@ test('Lab: explicit author spelling correction keeps historic public aliases and
  assert(proof);addNominaVariants(canonical,{variants:[proof]},source);
  const state={entities:[canonical]};
  importNomina(state,'Frank Bowers — Френк Бауэрс');
- const e=state.entities[0];assert.equal(e.id,'f');assert.deepEqual(e.aliases_en,['Frankie']);assert.deepEqual(e.aliases_ru,['Фрэнки']);
- assert(validatedNominaAliases(e,new Map([['v',{hash:'v',row}]] )).aliases_ru.includes('Ворон'));
- assert(!validatedNominaAliases(e,new Map()).aliases_ru.includes('Ворон'));
+ const e=state.entities[0];assert.equal(e.id,'f');assert.deepEqual(e.aliases_en,[]);assert.deepEqual(e.aliases_ru,[]);
+ assert.deepEqual(e.sourcedAliases,{aliases_en:['Frankie'],aliases_ru:['Фрэнки'],source:{id:'c',hash:'c'}});
+ const canonicalRow={mes:envelope('Фрэнк Бауэрс, также известный как Фрэнки, вошёл.','Frank Bowers, also called Frankie, entered.')};
+ const active=validatedNominaAliases(e,new Map([['c',{hash:'c',row:canonicalRow}],['v',{hash:'v',row}]]));
+ assert.deepEqual(active.aliases_en,['Frankie']);assert.deepEqual(active.aliases_ru,['Фрэнки','Ворон']);
+ const older=validatedNominaAliases(e,new Map([['c',{hash:'c',row:canonicalRow}]]));
+ assert.deepEqual(older.aliases_en,['Frankie']);assert.deepEqual(older.aliases_ru,['Фрэнки']);
+ const noSource=validatedNominaAliases(e,new Map());assert.deepEqual(noSource.aliases_en,[]);assert.deepEqual(noSource.aliases_ru,[]);
+ assert.deepEqual(validatedNominaAliases(e,new Map([['c',{hash:'c',row:{...canonicalRow,swipes:[canonicalRow.mes,'Different'],swipe_id:1}}]])).aliases_en,[]);
 });
 test('Lab: restricted real-name disclosure is not a nickname or registry alias; named recipient remains proposed for audit',async()=>{
  const {nominaMarkerCandidates}=await import('../lib/nomina.js');

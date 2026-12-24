@@ -10,7 +10,7 @@ import {auditFingerprint} from '../lib/astral-auditor.js';
 import {replayAnima} from '../lib/world-pulse/anima.mjs';
 import {journalRows} from '../lib/world-pulse/source-timeline.mjs';
 import {applyQuestionUpdates,projectLacunaQuestions} from '../lib/lacuna.js';
-import {psycheTemporalSegments} from '../lib/psyche-marker-hints.js';
+import {namedTemporalSegments} from '../lib/psyche-marker-hints.js';
 const random=seed=>{let s=seed>>>0||1;return n=>{s^=s<<13;s^=s>>>17;s^=s<<5;return (s>>>0)%n;}};
 const people=['Iris','Orin','Mara','Tess'];
 const timelineNames=['main','north','south'];
@@ -220,8 +220,7 @@ test('generative memory · 12 audited three-world stories, 72 randomly-selected 
  assert.equal(checked,12*6);
 });
 
-const diagnostic=reason=>process.env.STARLIGHT_STRICT_GENERATIVE==='1'?{}:{todo:reason};
-test('generative memory · auxiliary extraction and volume prior-state hints must not route alternate branch custody as current',diagnostic('Prior Anima hints currently group by slot and audience, not named source branch'),async()=>{
+test('generative memory · auxiliary extraction and volume prior-state hints must not route alternate branch custody as current',async()=>{
  const {buildEvidenceInput}=await import('../lib/evidence-service.js');
  const {buildAuxiliaryInput}=await import('../lib/memory-auxiliary.js');
  const {rs,records,s}=await auditedArchive(1);
@@ -241,18 +240,19 @@ test('generative memory · auxiliary extraction and volume prior-state hints mus
   const hints=getHints(data);
   const wrong=hints.filter(h=>records.some(r=>r.branch!=='main'&&r.custody===h.text));
   observed.push({entry,wrong});
+  assert.ok(hints.some(h=>h.text===records[0].custody),entry+' must retain main prior state, not suppress all hints');
  }
  assert.deepEqual(observed.map(x=>x.wrong.length),[0,0],'Auxiliary wrong-branch states: '+JSON.stringify(observed));
 });
 
-test('generative memory · a question closed by original evidence after a named timeline return stays resolved',diagnostic('Lacuna conservatively separates uninterrupted temporal segments, including return to a named world'),async()=>{
+test('generative memory · a question closed by original evidence after a named timeline return stays resolved',async()=>{
  const rs=[row(0,environment('Iris asks who sent the unsigned letter.')),row(1,environment('A different timeline starts.',[{op:'BRANCH',id:'north'}])),row(2,environment('The other story ended.')),row(3,environment('The main timeline resumes.',[{op:'BRANCH',id:'main'}])),row(4,environment('Orin admitted that he sent the unsigned letter.'))];
  const s=memory(),q={id:'synthetic-question',text:'Who sent the unsigned letter?',source:rs[0]._memoryRef,message:1,status:'open'};
  s.questions=[q];
  const quote='Orin admitted that he sent the unsigned letter.';
  const result=await applyQuestionUpdates(s,[{id:q.id,status:'resolved',answer:'Orin sent the letter.',message:5,source:rs[4]._memoryRef,sourceKind:'original',quote}],refs(rs),reader(rs),'synthetic-volume');
  assert.equal(result.length,1,'original source in resumed main should close same-branch Lacuna');
- assert.equal(projectLacunaQuestions(s.questions,refs(rs),psycheTemporalSegments(rs,{transitionRowsUnknown:true,meanwhileSameTimeline:true}))[0].status,'resolved');
+ assert.equal(projectLacunaQuestions(s.questions,refs(rs),namedTemporalSegments(rs))[0].status,'resolved');
 });
 
 test('generative memory · 12 audited selected-source mutations preserve exact claims, never reuse old private permission, then restore on undo',async()=>{
@@ -271,4 +271,103 @@ test('generative memory · 12 audited selected-source mutations preserve exact c
   checked++;
  }
  assert.equal(checked,12);
+});
+
+test('Lacuna named return validates earlier prefix, exact original proof, ambiguity and reopening',async()=>{
+ const question='Iris asks who sent the unsigned letter.',answer='Orin admitted that he sent the unsigned letter.';
+ const branch=x=>environment('The '+x+' timeline begins.',[{op:'BRANCH',id:x}]);
+ const tryClose=async (texts,origin=0,mutator=null,quote=answer)=>{
+  const rs=texts.map((text,i)=>row(i,text));if(mutator)mutator(rs);
+  const s=memory();s.questions=[{id:'q',text:question,source:rs[origin]._memoryRef,message:origin+1,status:'open'}];
+  const result=await applyQuestionUpdates(s,[{id:'q',status:'resolved',answer,message:rs.length,source:rs.at(-1)._memoryRef,sourceKind:'original',quote}],refs(rs),reader(rs),'synthetic-review');
+  return {rs,s,result};
+ };
+ // The question starts in north; valid restoration requires reading source 1
+ // to establish the starting branch rather than assuming it was main.
+ const returned=await tryClose([branch('north'),environment(question),branch('main'),branch('north'),environment(answer)],1);
+ assert.equal(returned.result.length,1);
+ assert.equal(projectLacunaQuestions(returned.s.questions,refs(returned.rs),namedTemporalSegments(returned.rs))[0].status,'resolved');
+ const edited=returned.rs.map((r,i)=>i===3?row(i,environment('The timeline did not switch.')):r);
+ assert.equal(projectLacunaQuestions(returned.s.questions,refs(edited),namedTemporalSegments(edited))[0].status,'open','editing a transition must reopen a formerly valid answer even with unchanged answer hash');
+ assert.equal(projectLacunaQuestions(returned.s.questions,refs(returned.rs),namedTemporalSegments(returned.rs))[0].status,'resolved','undo restores');
+ const wrongBranch=await tryClose([environment(question),branch('north'),environment(answer)]);
+ assert.equal(wrongBranch.result.length,0);
+ const dream=await tryClose([environment(question),environment('[DREAM]\n'+answer)]);
+ assert.equal(dream.result.length,0);
+ const invalid=await tryClose([environment(question),environment('The narrator hesitated.',[{op:'BRANCH',id:'north'},{op:'CLOCK',time:'bad-clock'}]),environment(answer)]);
+ assert.equal(invalid.result.length,0);
+ const mismatch=await tryClose([environment(question),branch('north'),branch('main'),environment(answer)],0,rs=>{rs[1]={...rs[1],swipes:[rs[1].mes,environment('No switch.')],swipe_id:1,worldPulseSwipeMismatch:true}});
+ assert.equal(mismatch.result.length,0);
+ const noProof=await tryClose([environment(question),branch('north'),branch('main'),environment(answer)],0,null,'Orin never said these words.');
+ assert.equal(noProof.result.length,0);
+});
+
+test('Lacuna named worlds may reuse a thread key without importing a resolved status',async()=>{
+ const {linkLacuna}=await import('../lib/lacuna.js');
+ const rs=[row(0,environment('Who sent the letter?')),row(1,environment('A new timeline began.',[{op:'BRANCH',id:'north'}])),row(2,environment('Who sent the letter?')),row(3,environment('Main timeline resumed.',[{op:'BRANCH',id:'main'}])),row(4,environment('Orin sent the letter.'))];
+ const a={id:'a',message:1,source:rs[0]._memoryRef,kind:'unresolved',subject:'letter',threadKey:'letter',text:'Who sent the letter?'};
+ const b={...a,id:'b',message:3,source:rs[2]._memoryRef};
+ const resolution={...a,status:'resolved',resolution:{source:rs[4]._memoryRef,message:5}};
+ const h=linkLacuna({episodes:[a,b]},[resolution],{segments:namedTemporalSegments(rs)});
+ assert.equal(h.episodes.find(e=>e.id==='a').lacuna.status,'resolved');
+ assert.equal(h.episodes.find(e=>e.id==='b').lacuna.status,'last-declared-unanswered');
+});
+
+test('auxiliary builders suppress mixed transition ranges and restore escaped named branch without alternate-state hints',async()=>{
+ const {buildEvidenceInput}=await import('../lib/evidence-service.js');
+ const {buildAuxiliaryInput}=await import('../lib/memory-auxiliary.js');
+ const {rs,records,s}=await auditedArchive(2);
+ const escaped=environment('The main timeline resumed.',[{op:'BRANCH',id:'main'}]).replace('"BRANCH"','"BR\\u0041NCH"');
+ rs.push(row(rs.length,escaped),row(rs.length+1,environment('Iris asked about the key.')),row(rs.length+2,environment('The harbor fell quiet.')),row(rs.length+3,environment('The clouds drifted.')));
+ const snapshot={id:'synthetic',revision:1,messages:rs.length,rowIds:rs.map(r=>r._memoryRef.id)};
+ const mock={snapshot:async()=>snapshot,memory:async()=>({memory:s}),async *contextRows(){yield* rs}};
+ const getHints=messages=>JSON.parse(messages.find(m=>m.role==='user').content).priorAnimaLastKnown??[];
+ for(const mixed of [false,true]){
+  const from=rs.length-(mixed?3:2),to=rs.length-2;
+  const {messages:evidence}=await buildEvidenceInput(mock,{story:'synthetic',revision:1,kind:'anima',from,to,context:64000,maxOutput:4000});
+  const d=await memoryAction(s,{type:'volume-draft',from,to},refs(rs),reader(rs));
+  const {messages:volume}=await buildAuxiliaryInput({...mock,memory:async()=>({memory:d})},{story:'synthetic',revision:1,kind:'chronicle',draftId:d.draft.id,maxOutput:4000,context:64000,includeEvidence:true});
+  for(const messages of [evidence,volume]){
+   const hints=getHints(messages);
+   if(mixed)assert.deepEqual(hints,[]);
+   else {assert.ok(hints.some(h=>h.text===records[0].custody));assert.ok(hints.every(h=>h.message===records[0].m),JSON.stringify(hints));}
+  }
+ }
+});
+
+test('Lacuna next bundled volume revisits a transition-reopened closure and ranks same-world earlier answer before stronger alternate matches',async()=>{
+ const {buildAuxiliaryInput}=await import('../lib/memory-auxiliary.js');
+ const qtext='Who sent the unsigned lighthouse letter?',answer='Orin sent the unsigned letter.';
+ const wrap=(prose,ops=[])=>environment(prose,ops).replace('A new account was recorded.',prose);
+ const rows=[
+  row(0,wrap(qtext)),
+  row(1,wrap('North timeline began.',[{op:'BRANCH',id:'north'}])),
+  row(2,wrap('Mara sent the unsigned lighthouse letter.')),
+  row(3,wrap('Tess sent the unsigned lighthouse letter.')),
+  row(4,wrap('Main timeline resumed.',[{op:'BRANCH',id:'main'}])),
+  row(5,wrap('Mara sent the unsigned lighthouse letter.')),
+  row(6,wrap('Main timeline resumed.',[{op:'BRANCH',id:'main'}])),
+  row(7,wrap(answer)),
+  row(8,wrap('Iris returned to the pier.')),
+  row(9,wrap('The sun set.')),row(10,wrap('The last ferry docked.'))
+ ];
+ const q={id:'question',text:qtext,source:rows[0]._memoryRef,message:1,status:'resolved',resolution:{answer:'Mara sent the letter.',source:rows[5]._memoryRef,message:6,sourceKind:'original',quote:'Mara sent the unsigned lighthouse letter.'}};
+ const packet=async rs=>{
+  const s=memory();s.questions=[structuredClone(q)];
+  const d=await memoryAction(s,{type:'volume-draft',from:9,to:9},refs(rs),reader(rs));
+  const snap={id:'synthetic',revision:1,messages:rs.length,rowIds:rs.map(r=>r._memoryRef.id)};
+  const mock={snapshot:async()=>snap,memory:async()=>({memory:d}),async *contextRows(){yield* rs}};
+  const {messages}=await buildAuxiliaryInput(mock,{story:'synthetic',revision:1,kind:'chronicle',draftId:d.draft.id,maxOutput:4000,context:64000,includeEvidence:true});
+  const data=JSON.parse(messages.find(m=>m.role==='user').content);
+  return {s,data};
+ };
+ const original=await packet(rows);
+ assert.equal(original.data.openQuestions?.length??0,0,'unchanged closure must not be proposed again');
+ const edited=rows.map((r,i)=>i===4?row(i,wrap('The north timeline continued.')):r);
+ const {data}=await packet(edited);
+ assert.deepEqual(data.openQuestions?.map(x=>x.id),['question'],'stored resolved status must be re-evaluated against edited transition');
+ assert.deepEqual(data.questionHistory?.map(x=>x.message),[8],'stronger alternate branch matches cannot consume the two historical answer slots');
+ assert.ok(data.questionHistory[0].text.includes(answer));
+ const restored=await packet(rows);
+ assert.equal(restored.data.openQuestions?.length??0,0,'restoring selected transition preserves closure');
 });
