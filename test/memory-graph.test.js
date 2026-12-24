@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {memoryGraph,planGraphRecall} from '../lib/memory-graph.js';
 import {emptyMemory,projectMemory,memoryAction} from '../lib/memory-core.js';
@@ -34,7 +35,7 @@ test('Living Composer recalls whole reviewed event chains inside one budget',asy
  const refs=rows.map(r=>r._memoryRef),read=async r=>rows.find(row=>row._memoryRef.id===r.id);
  let s={...emptyMemory(),mode:'chronicle',recent:1,budget:20000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},facts};
  for(const relation of [link('one','f0','f1'),link('two','f2','f3'),link('private','f4','f5','f4','related')])s=await memoryAction(s,{type:'stable-link',...relation},refs,read);
- const run=(q,state=s)=>projectMemory(state,rows,'',q,null,t=>t.length,null,{adaptiveMandatoryBudget:true});
+ const run=(q,state=s,linguistic=null)=>projectMemory(state,rows,'',q,linguistic,t=>t.length,null,{adaptiveMandatoryBudget:true});
  const full=run(''),chains=full.blocks.flatMap(b=>[...b.content.matchAll(/\[REVIEWED EVENT CHAIN[^\n]*\][\s\S]*?\[\/REVIEWED EVENT CHAIN\]/g)].map(m=>m[0].length));
  assert.equal(chains.length,2);
  const focused=run('sapphire compass');assert.deepEqual(focused.evidence.graph.selectedFactIds,['f0','f1']);assert.equal(focused.evidence.graph.deferredGroups,1);
@@ -54,6 +55,14 @@ test('Living Composer recalls whole reviewed event chains inside one budget',asy
  assert.deepEqual(b.evidence.graph.selectedFactIds,['f2','f3']);
  assert.match(a.blocks.map(x=>x.content).join('\n'),/The western bridge collapsed/);
  assert.doesNotMatch(a.blocks.map(x=>x.content).join('\n'),/Garden rose was planted/);
+ // Simulated semantic hit, not a model-quality claim. The canonical
+ // member digest must survive graph grouping, and stale digests must not.
+ const query='Почему рухнула западная переправа?';
+ const hit={id:'f1',digest:createHash('sha256').update(prose[1]).digest('hex'),score:9,rank:1,similarity:.91,foreground:true};
+ const semantic=run(query,s,{dense:{query,hits:[hit]}});
+ assert.deepEqual(semantic.evidence.graph.selectedFactIds,['f0','f1']);
+ const stale=run(query,s,{dense:{query,hits:[{...hit,digest:'stale'}]}});
+ assert.equal(stale.evidence.graph.selectedGroups,0);
  assert.deepEqual(s,before);
 });
 
