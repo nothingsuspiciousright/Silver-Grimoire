@@ -286,7 +286,7 @@ test('Observatory keeps technical exports and older requests collapsed',async({p
  const obs=page.locator('.obs-view');await expect(obs.locator('.obs-history')).toBeVisible();await expect(obs.locator('.obs-history')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-advanced')).not.toHaveAttribute('open','');await expect(obs.locator('.obs-exports')).not.toHaveAttribute('open','');
  await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeHidden();
  await expect(obs.getByText('Сверить с SillyTavern',{exact:true})).toHaveCount(0);await expect(obs.getByText('Проверки кеша · API',{exact:true})).toHaveCount(0);
- await obs.locator('.obs-exports > summary').click();await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeVisible();
+ await obs.locator('.obs-exports > summary').click();await expect(obs.getByRole('button',{name:/Экспорт диагностики кеша/})).toBeVisible();await expect(obs.locator('[data-report="cache"]')).toContainText('ИИ поможет');
 });
 
 
@@ -304,6 +304,13 @@ test('Observatory always shows payload above context and reveals actual capture 
  await expect(group.getByRole('status')).toBeHidden();
  await show.click();await expect(group.getByLabel('Фактическое тело запроса')).toHaveValue(payload);
  await expect(group.getByRole('button',{name:'Скачать payload JSON',exact:true})).toBeVisible();
+ await expect(group.locator('[data-report="payload"]')).toContainText('Содержит текст истории');
+ await expect(host.locator('[data-report="raw"]')).toContainText('ИИ поможет');
+ await host.locator('.obs-exports > summary').click();
+ await expect(host.locator('[data-report="http"]')).toContainText('без текста');
+ await host.locator('.obs-advanced > summary').click();
+ await expect(host.locator('[data-report="journal"]')).toContainText('Цена зависит');
+
  await expect(group.locator('button:first-child + .obs-payload-result')).toBeVisible();
  await group.getByRole('button',{name:'Скрыть последний payload',exact:true}).click();await expect(group.locator('.obs-payload-result')).toBeHidden();
 });
@@ -522,4 +529,26 @@ test('updater names active work and explains safe search cancellation without by
  await expect(updater.getByRole('status')).toContainText('Обновление пока невозможно: Автосохранение черновика');
  blocking=false;await updater.getByRole('button',{name:'Проверить обновления'}).click();
  await expect(updater.getByRole('status')).toContainText('Поиск будет остановлен перед обновлением.');
+});
+
+test('Observatory report guides distinguish numerical diagnostics from private content',async({page})=>{
+ await page.goto('/');
+ const story='a'.repeat(32),audit='1700000000000-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+ const row={id:audit,story,model:'fixture',protocol:'openai',mode:'send',status:'saved',startedAt:1700000000000,usage:{prompt_tokens:100},shape:{parameters:{},roles:{user:1}}};
+ await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:1,rows:[row],totals:{},payloadAvailable:true,payloadId:audit}}));
+ await page.route('**/api/observatory/payload?story=*',route=>route.fulfill({json:{id:audit,body:'{"messages":[{"role":"user","content":"Fixture"}]}',protocol:'openai'}}));
+ await page.route('**/api/stories/'+story,route=>route.fulfill({json:{id:story,title:'Fixture'}}));
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:null}}));
+ let providerCalls=0;await page.route('**/api/generate*',route=>{providerCalls++;return route.abort()});
+ await page.evaluate(async id=>{const {mountObservatory}=await import('/observatory.js');const host=document.createElement('dialog');host.id='guide-test';document.body.append(host);host.showModal();await mountObservatory(host,{id,revision:1})},story);
+ const panel=page.locator('#guide-test');await panel.locator('.obs-request > summary').click();await expect(panel.locator('[data-report="request"]')).toContainText('рекапа');
+ await panel.locator('.obs-advanced > summary').click();await panel.locator('.obs-advanced details > summary').click();await expect(panel.locator('[data-report="ab"]')).toContainText('Текущие настройки не доказывают прошлое');
+ await expect(panel.locator('[data-report="journal"]')).toContainText('Цена зависит');await panel.locator('.obs-exports > summary').click();
+ for(const key of ['cache','http'])await expect(panel.locator('[data-report="'+key+'"]')).toContainText('ИИ поможет');
+ await panel.getByRole('button',{name:'Показать последний payload',exact:true}).click();await expect(panel.locator('[data-report="payload"]')).toContainText('Проверь перед передачей');
+ await expect(panel.locator('[data-report="raw"]')).toContainText('Проверь файл');
+ await page.evaluate(async ({story,audit})=>{const {openPromptView}=await import('/observatory.js');openPromptView({id:story,revision:1},{auditId:audit},()=>({id:story,revision:1}));},{story,audit});
+ await expect(page.locator('#quick-prompt-view [data-report="prompt"]')).toContainText('Содержит приватный текст');await page.locator('#quick-prompt-view').getByRole('button',{name:'Закрыть',exact:true}).click();
+ await page.evaluate(async story=>{const {openMemoryDelivery}=await import('/observatory.js');openMemoryDelivery({id:story,revision:1},{id:0,valid:[0],chosen:0,model:'fixture'},'b'.repeat(32))},story);
+ await expect(page.locator('#memory-delivery [data-report="swipes"]')).toContainText('скрытую память');expect(providerCalls).toBe(0);
 });

@@ -12,6 +12,25 @@ const fields={prompt_tokens:'Вход',completion_tokens:'Выход (по API)'
 async function get(path,story){const r=await fetch('/api/observatory'+path+'?story='+encodeURIComponent(story??''),{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Observatory · HTTP '+r.status);return r.json()}
 function line(host,key,value){const row=el('div','obs-line');row.append(el('span','',key),el('span','',value));host.append(row)}
 function download(data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='starlight-observatory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+// Explain what each existing export can diagnose, without opening it or making a request.
+const reportGuides={
+ request:['Один запрос: лимиты, токены, окончание ответа, поток, сохранение и метки формата.','Почему ответ оборвался, не сохранился или остался без рекапа; где журнал подтверждает проблему, а где данных недостаточно.'],
+ cache:['Последние до 30 генераций: расход, попадания в кеш, префикс, изменения блоков и сведения прокси. Без текста промпта.','Почему кеш снизился или не подтвердился, с какого блока изменился префикс и что сравнить дальше. Скрытая маршрутизация провайдера может остаться неизвестной.'],
+ http:['Структура HTTP без текста: роли, части, размеры, параметры, порядок и соответствия блокам компилятора.','Правильно ли собран запрос для API, нет ли пустых или соседних одинаковых ролей и чем отличается структура. Локальный свайп не равен отправленному запросу.'],
+ journal:['Числовой журнал сохранённых запросов: расход токенов, время, статусы, ошибки и технические параметры.','Где растёт контекст или время ответа, какие режимы дают ошибки, сколько токенов расходуется. Цена зависит от тарифа провайдера.'],
+ ab:['Два выбранных запроса: фактические параметры из журнала или текущие настройки, помеченные отдельно.','Что изменилось между успешным и проблемным запросом: модель, лимиты, сэмплеры, роли или формат. Текущие настройки не доказывают прошлое.'],
+ payload:['Фактическое тело последнего отправленного запроса: инструкции, история, память, параметры и возможные изображения.','Какие данные действительно были отправлены, что пропало, задублировалось или неверно расположено.','Содержит текст истории и может содержать изображения. Проверь перед передачей.'],
+ raw:['Необработанный следующий HTTP JSON-ответ провайдера, до преобразования и сохранения.','Что именно вернул сервер: основной текст, reasoning, причину завершения, блокировку или необычные поля ответа.','Может содержать приватный текст и дополнительные данные провайдера. Проверь файл перед передачей.'],
+ context:['Локальный отчёт о размере контекста, бюджете и экономии памяти; не отправленный промпт.','Что занимает токены, что было исключено или заменено, где не хватает бюджета и почему расчёт заблокирован.'],
+ prompt:['Локальный текущий промпт или фактический сохранённый payload выбранного ответа.','Проверить наличие инструкций, лора, персоны, памяти и порядок ролей в соответствующем снимке. Текущая сборка не подтверждает историческую отправку.','Содержит приватный текст; в payload возможны изображения. Проверь перед передачей.'],
+ swipes:['Исходные тексты выбранных свайпов, исторические снимки доставленной памяти и диагностические данные.','Чем отличаются варианты и какую память получил каждый; была ли известная деталь доставлена, а не только записана. Отсутствующий снимок нельзя восстановить догадкой.','Содержит историю и скрытую память. Проверь перед передачей.']
+};
+function reportHelp(kind){
+ const [purpose,ai,privacy]=reportGuides[kind],p=el('p','panel-note obs-report-help');p.dataset.report=kind;
+ p.append(el('strong','','Зачем: '),document.createTextNode(purpose+' '),el('br'),el('strong','','ИИ поможет: '),document.createTextNode(ai));
+ if(privacy)p.append(el('br'),el('strong','','⚠ '),document.createTextNode(privacy));
+ return p;
+}
 let current=null,epoch=0,local=null,last=null,lastConfirmed=null,orbitRequest=0,orbitState='';
 function paintCounter(){
  const snapshot=local??last,b=snapshot?.budget,caption=$('context-counter'),rail=$('obs-rail-value'),meter=$('obs-rail-meter'),desc=$('obs-rail-detail');
@@ -170,7 +189,7 @@ function rowCard(row,host,{label=''}={}){
  const warning=reasoningBudgetNote(row.model,row.shape?.parameters?.reasoning_effort??row.shape?.parameters?.thinkingLevel,row.budget?.output);if(warning)d.append(el('p','panel-note',warning));
  const cacheDetails=el('details','panel-card');cacheDetails.append(el('summary','','Кеш и префикс'));line(cacheDetails,'Серия кеша',row.cacheFamily??'Старый журнал · без разделения');line(cacheDetails,'Совпавший префикс',row.prefix?.matched==null?'Нет предыдущего сравнения':fmt(row.prefix.matched)+' / '+fmt(row.prefix.currentUnits)+' блоков');line(cacheDetails,'Байты префикса',fmt(row.prefix?.bytes));cacheInspector(cacheDetails,row);d.append(cacheDetails);
  if(row.budget)budgetCard(d,row.budget,row.savings,'Контекст и экономия',{collapsed:true});
- const actions=el('div','obs-bar');actions.append(button('JSON ↓',()=>download(diagnostic)));d.append(actions);
+ const actions=el('div','obs-bar');actions.append(button('JSON ↓',()=>download(diagnostic)));d.append(actions,reportHelp('request'));
  };host.append(d);return d;
 }
 function cacheInspector(host,row){
@@ -257,11 +276,11 @@ async function mountComparison(host,story){
   function paint(x,y,kind){compareValues(x,y,results);exportData={kind,A:x,B:y};status.textContent=kind==='actual'?'Фактические запросы · отсутствующие поля старого журнала не восстанавливаются.':'Текущие настройки · не доказательство содержания предыдущего запроса.'}
   const actual=()=>{const [x,y]=chosen();paint(requestValues(x),requestValues(y),'actual')};
   const now=async()=>{try{const [x,y]=chosen();const res=await fetch('/api/spectrum/shared');if(!res.ok)throw Error('Общие настройки недоступны');const common=(await res.json()).settings;if(!stories.has(x.story)||!stories.has(y.story))throw Error('История недоступна');paint(currentValues(stories.get(x.story),common),currentValues(stories.get(y.story),common),'current')}catch(e){status.textContent=e.message}};
-  a.onchange=b.onchange=actual;const bar=el('div','obs-bar');bar.append(button('Фактические запросы',actual),button('Текущие настройки',now),button('Копировать сравнение',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(exportData,null,2));status.textContent='Сравнение скопировано'}catch{status.textContent='Не удалось скопировать; используй экспорт'}}),button('Экспорт сравнения',()=>download(exportData)));selectors.after(bar);actual();
+  a.onchange=b.onchange=actual;const bar=el('div','obs-bar');bar.append(button('Фактические запросы',actual),button('Текущие настройки',now),button('Копировать сравнение',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(exportData,null,2));status.textContent='Сравнение скопировано'}catch{status.textContent='Не удалось скопировать; используй экспорт'}}),button('Экспорт сравнения',()=>download(exportData)));selectors.after(bar,reportHelp('ab'));actual();
  }catch(e){status.textContent=e.message}
 }
 export function mountObservatory(parent,story){
- const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'));root.append(bar,status,body,exports);parent.append(root);
+ const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'),el('p','panel-note','Экспорт локальный: отчёт сам никуда не отправляется. Перед передачей даже числового отчёта проверь названия, адреса и другие метаданные.'));root.append(bar,status,body,exports);parent.append(root);
  const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Enable Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Enable Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики.'),traceStatus);root.insertBefore(trace,body);
  toggle.onchange=()=>{try{setConsoleTrace(toggle.checked);traceStatus.textContent=toggle.checked?'✧ Console Trace включён для подключений':'Console Trace выключен'}catch(error){toggle.checked=consoleTraceEnabled();traceStatus.textContent=error.message}};
  let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false;
@@ -269,7 +288,7 @@ export function mountObservatory(parent,story){
   if(!contextHost?.isConnected||all||!story)return;
   const finish=panelPaint(contextHost);contextHost.replaceChildren();
   const matching=current?.id===story.id&&current?.revision===story.revision&&local;
-  if(matching){budgetCard(contextHost,local.budget,local.savings,'Текущий локальный контекст',{preset:local.preset??{name:null},copyAll:true,blocked:local.blocked});if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));let mounted=false;t.ontoggle=()=>{if(t.open&&!mounted){mounted=true;tokenizerAudit(t,matching.tokenization,null)}};contextHost.append(t)}}
+  if(matching){budgetCard(contextHost,local.budget,local.savings,'Текущий локальный контекст',{preset:local.preset??{name:null},copyAll:true,blocked:local.blocked});contextHost.append(reportHelp('context'));if(local.tokenization?.status==='local-text'){const t=el('details','panel-card');t.append(el('summary','','Точная локальная токенизация'));let mounted=false;t.ontoggle=()=>{if(t.open&&!mounted){mounted=true;tokenizerAudit(t,matching.tokenization,null)}};contextHost.append(t)}}
   else {const card=el('section','panel-card');card.append(el('h3','','Текущий локальный контекст'),el('p','panel-note',contextBusy?'Локальный расчёт…':'Нет снимка запроса. Нажми «Рассчитать контекст».'));contextHost.append(card)}
   finish();
  }
@@ -289,7 +308,7 @@ export function mountObservatory(parent,story){
   catch(e){if(group.isConnected&&n===seq){feedback.textContent=e.message;feedback.hidden=false}}
   finally{show.disabled=false}
  });
- result.append(note,area,button('Скачать payload JSON',()=>{const u=URL.createObjectURL(new Blob([area.value],{type:'application/json'})),a=el('a');a.href=u;a.download='starlight-payload.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}));
+ result.append(note,reportHelp('payload'),area,button('Скачать payload JSON',()=>{const u=URL.createObjectURL(new Blob([area.value],{type:'application/json'})),a=el('a');a.href=u;a.download='starlight-payload.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}));
  group.append(show,result,feedback);body.append(group);
  if(story&&!all){
   const capture=el('section','panel-card'),captureStatus=el('p','panel-note');
@@ -317,7 +336,7 @@ export function mountObservatory(parent,story){
    }catch(e){captureStatus.textContent=e.message}finally{saveRaw.disabled=false}
   });
   armRaw.disabled=clearRaw.disabled=saveRaw.disabled=true;
-  capture.append(el('h3','','✧ Raw HTTP Response'),el('p','panel-note','Один следующий ответ текущей истории · OpenAI-compatible, Streaming OFF, без Original Custom Router. Хранится только в оперативной памяти до очистки, нового перехвата или перезапуска. Может содержать приватный текст и дополнительные данные провайдера; проверь файл перед отправкой.'),armRaw,saveRaw,clearRaw,captureStatus);
+  capture.append(el('h3','','✧ Raw HTTP Response'),el('p','panel-note','Один следующий ответ текущей истории · OpenAI-compatible, Streaming OFF, без Original Custom Router. Хранится только в оперативной памяти до очистки, нового перехвата или перезапуска. Может содержать приватный текст и дополнительные данные провайдера; проверь файл перед отправкой.'),armRaw,saveRaw,clearRaw,reportHelp('raw'),captureStatus);
   body.append(capture);
   rawApi('status').then(paintRaw).catch(e=>{captureStatus.textContent='Перехват недоступен · '+e.message});
  }
@@ -331,7 +350,7 @@ export function mountObservatory(parent,story){
  for(const [schema,t] of Object.entries(data.totals)){totals.append(el('h4','',schema+' · '+t.requests+' запросов'));line(totals,'Сохранено / вспом. / ошибки / прочие',t.saved+' / '+(t.completed??0)+' / '+t.errors+' / '+t.unfinished);for(const [k,v] of Object.entries(fields)){const a=t.fields[k];line(totals,v,a.known?fmt(a.sum)+' ('+a.known+'/'+t.requests+')':'—')}}body.append(totals);
 
  const history=el('details','panel-card obs-history'),seen=new Set([latestNarrative?.id,latestAudit?.id].filter(Boolean)),older=data.rows.filter(r=>!seen.has(r.id));history.append(el('summary','','Другие запросы · '+older.length));let historyMounted=false;history.ontoggle=()=>{if(!history.open||historyMounted)return;historyMounted=true;for(const row of older)rowCard(row,history)};body.append(history);
- const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)));body.append(tools);finish();
+ const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)),reportHelp('journal'));body.append(tools);finish();
 
  }catch(e){if(n===seq)status.textContent=e.message}};
  bar.append(button('↻ Обновить',refresh),button('Все запросы / эта история',()=>{all=!all;refresh()}));
@@ -347,7 +366,7 @@ export function mountObservatory(parent,story){
    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-cache-diagnostics.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
    status.textContent='Диагностика кеша экспортирована · '+rows.length+' записей';
   }catch(e){status.textContent=e.message}
- }));
+ }),reportHelp('cache'));
  if(story)exports.append(button('✧ Экспорт структуры HTTP · TXT',async()=>{
    try{
     const data=await get('',story.id),modes=['send','reply','regenerate','continue','opening'];
@@ -380,7 +399,7 @@ export function mountObservatory(parent,story){
     const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'text/plain;charset=utf-8'})),link=el('a');link.href=url;link.download='starlight-http-structure.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     status.textContent='Структура экспортирована · '+(source==='sent-http'?'отправленный HTTP':'локальный свайп, без отправки');
    }catch(e){status.textContent=e.message}
- }));
+ }),reportHelp('http'));
  async function calculateContext(){
   if(!root.isConnected||!story||current?.id!==story.id||current?.revision!==story.revision||contextBusy)return;
   const ticket=++contextTicket;contextBusy=true;contextButton.disabled=true;paintLocalContext();
@@ -410,7 +429,7 @@ export function openPromptView(story,row,getStory){
  const saved=button('Отправленный payload',()=>void showSaved()),preview=button('Текущий промпт',()=>void showPreview());
  const copy=button('Копировать',async()=>{try{await navigator.clipboard.writeText(raw);feedback.textContent='Скопировано'}catch{area.focus();area.select();feedback.textContent='Текст выделен · скопируй через меню браузера'}});
  const save=button('JSON ↓',()=>{const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});
- const toolbar=el('div','quick-prompt-tools');toolbar.append(copy,save);tabs.append(saved,preview);body.append(tabs,note,feedback,area,toolbar);dialog.append(top,body);document.body.append(dialog);
+ const toolbar=el('div','quick-prompt-tools');toolbar.append(copy,save);tabs.append(saved,preview);body.append(tabs,note,reportHelp('prompt'),feedback,area,toolbar);dialog.append(top,body);document.body.append(dialog);
  dialog.addEventListener('close',()=>{epoch++;raw='';area.value='';dialog.remove()},{once:true});
  const live=t=>dialog.open&&dialog.isConnected&&t===epoch;
  function begin(which,description){const t=++epoch;format=which;saved.setAttribute('aria-pressed',String(which==='saved'));preview.setAttribute('aria-pressed',String(which==='prompt'));raw='';area.value='';copy.disabled=save.disabled=true;note.textContent=description;feedback.textContent='Загрузка…';return t}
@@ -566,7 +585,7 @@ export function openMessageItemization(row,story=null){
   if(new Set(numbers).size!==numbers.length||numbers.some(n=>!Number.isSafeInteger(n)||n<1||n>valid.length)){compareStatus.textContent='Проверь номера свайпов: от 1 до '+valid.length+', без повторов.';return}
   void copySelected(numbers.map(n=>valid[n-1]));
  });
- compare.append(copyCurrent,copyComparison,selectionNote,selection,copyOlder,saveComparison,el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
+ compare.append(copyCurrent,copyComparison,selectionNote,selection,copyOlder,saveComparison,reportHelp('swipes'),el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
  body.insertBefore(compare,note);
  const label=s=>s==='memory:verified'?'Genesis / Anima · подтверждённая память':s==='memory:world-pulse'?'World Pulse':s==='memory:psyche'?'Psyche · психологическая память':s.startsWith('memory:summary')?'Summary':s.startsWith('memory:recall:')?'Deep Archive · найденное воспоминание':'Chronicle · архивный блок';
   function paint(delivery){
