@@ -1,7 +1,40 @@
 import {beginLoading,settleContent} from './loading.js';
 import {mountLibrary} from './library.js';
+import qrcode from './starbridge-qr.js';
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const labels={chats:'Чаты',characters:'Карточки персонажей',personaPortraits:'Аватарки персон',attachments:'Изображения в чатах',files:'Прочие вложения · инвентарь',backgrounds:'Фоны',lorebooks:'Лорбуки',presets:'Пресеты',systemPrompts:'Системные промпты',instruct:'Instruct',contextTemplates:'Шаблоны контекста',reasoning:'Reasoning templates',chronicleExports:'Экспорты Sola Chronicle',unsupportedGroupChats:'Групповые чаты · не импортируются',personas:'Персоны',personaDescriptions:'Описания персон',globalRegex:'Глобальные регексы',connectionProfiles:'Профили подключения',proxyProfiles:'Прокси-профили'};
+// This invitation is intended for the separate SillyTavern sender extension.
+function mountTavernTransfer(host,refreshLibraries){
+ const card=el('section','panel-card tavern-transfer'),status=el('p','panel-note'),qr=el('div',''),details=el('details',''),address=el('input'),controls=el('div','backup-controls'),inventory=el('div','navigator-results');let busy=false,timer=null,code=null,lastState='',generation=0;
+ status.setAttribute('role','status');details.append(el('summary','','Адрес Wi-Fi вручную'));address.placeholder='192.168.1.10';address.setAttribute('aria-label','IPv4 для переноса из Tavern');details.append(address);
+ const button=(label,fn)=>{const b=el('button','',label);b.type='button';b.onclick=fn;return b};
+ async function api(action,body){const r=await fetch('/api/migration/tavern/'+action,body?{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({...body,consent:true})}:{headers:{'X-Starlight-Import':'1'},cache:'no-store'});const v=await r.json();if(!r.ok)throw Error(v.error||'Перенос недоступен');return v}
+ function render(v){
+  if(!card.isConnected)return;const state=v.state;start.disabled=busy||state!=='idle';cancel.disabled=busy||['idle','importing','cancelling'].includes(state);accept.disabled=busy||state!=='ready'||v.scan?.validation?.capacity?.spaceAllowed===false;
+  if(state!=='waiting'){code=null;qr.replaceChildren()}
+  if(state==='idle')status.textContent='Приёмник закрыт.';
+  else if(state==='waiting')status.textContent='Ожидаю отправителя · код действует 30 минут. '+(code?'':'Чтобы получить новый QR, закрой доступ и создай приглашение снова.');
+  else if(state==='receiving')status.textContent='Принимаю зашифрованные данные · '+(v.bytes/1048576).toFixed(1)+' МБ'+(v.total?' / '+(v.total/1048576).toFixed(1)+' МБ':'');
+  else if(state==='validating')status.textContent='Проверяю шифрование, содержимое и хеши…'+(v.progress?.phase==='validate'?' '+v.progress.files+' файлов · '+(v.progress.bytesRead/1e6).toFixed(1)+' МБ':v.progress?.done!==undefined?' '+v.progress.done+' / '+v.progress.total:'');
+  else if(state==='ready')status.textContent='Архив проверен. Проверь состав и подтверди создание отдельной библиотеки.';
+  else if(state==='importing')status.textContent='Создаю отдельную библиотеку…'+(v.progress?.done!==undefined?' '+v.progress.done+' / '+v.progress.total:'');
+  else if(state==='complete')status.textContent=v.result?.reused?'Библиотека уже существует. Выбери её в списке выше.':'Библиотека создана! Выбери её в списке выше.';
+  else if(state==='failed')status.textContent=v.error||'Перенос не завершён.';
+  else status.textContent='Закрываю доступ…';
+  if(state!==lastState){inventory.replaceChildren();if(state==='ready'){
+   const scan=v.scan,m=scan.validation;for(const [k,c] of Object.entries(scan.counts)){if(!c.count)continue;const row=el('div','migration-count');row.append(el('span','',labels[k]??k),el('small','',c.count+' · '+(c.bytes/1e6).toFixed(2)+' МБ'));inventory.append(row)}
+   if(scan.settings)for(const [k,n] of Object.entries(scan.settings)){if(typeof n!=='number'||!n)continue;const row=el('div','migration-count');row.append(el('span','',labels[k]??k),el('small','',String(n)));inventory.append(row)}
+   const invalid=Object.values(m.counts).reduce((n,c)=>n+c.invalid,0),deferred=Object.values(m.counts).reduce((n,c)=>n+c.deferred,0);inventory.append(el('p','panel-note','Проверено '+m.files+' файлов · '+invalid+' ошибок · '+deferred+' отложено. Неподдерживаемые файлы не импортируются.'));if(m.capacity?.spaceAllowed===false)inventory.append(el('p','panel-note','Недостаточно места для копии. Закрой перенос и освободи место.'));accept.dataset.fingerprint=m.fingerprint;
+  }else if(state==='complete'){for(const [k,n] of Object.entries(v.result?.stats??{})){const row=el('div','migration-count');row.append(el('span','',labels[k]??k),el('small','',String(n)));inventory.append(row)}void refreshLibraries()}}
+  lastState=state;
+ }
+ async function run(fn){if(busy)return;generation++;busy=true;for(const b of controls.querySelectorAll('button'))b.disabled=true;try{const v=await fn();busy=false;render(v)}catch(e){busy=false;status.textContent=e.message;start.disabled=lastState!=='idle';cancel.disabled=['idle','importing','cancelling'].includes(lastState);accept.disabled=lastState!=='ready'}finally{schedule()}}
+ const start=button('Создать QR для Tavern',()=>run(async()=>{const v=await api('start',{address:address.value});code=v.code;const q=qrcode(0,'M');q.addData(code);q.make();const image=el('img','starbridge-qr');image.src=q.createDataURL(5,20);image.alt='QR приглашение для Tavern (секретный код)';image.style.cssText='display:block;width:min(100%,260px);height:auto;margin:10px auto;image-rendering:pixelated';const field=el('textarea','');field.readOnly=true;field.rows=2;field.value=code;field.setAttribute('aria-label','Код приглашения Tavern');qr.replaceChildren(image,field,button('Копировать код',async()=>{try{await navigator.clipboard.writeText(code)}catch{field.focus();field.select()}}));return v})),cancel=button('Закрыть доступ',()=>run(()=>api('cancel',{}))),accept=button('Создать библиотеку из архива',()=>{if(confirm('Создать отдельную библиотеку из полученных данных Tavern? Текущая библиотека не изменится.'))void run(()=>api('commit',{fingerprint:accept.dataset.fingerprint}))});
+ controls.append(start,cancel,accept);cancel.disabled=accept.disabled=start.disabled=true;card.append(el('h3','','✧ Из SillyTavern по Wi-Fi'),el('p','panel-note','Оба устройства в одной локальной сети. Создай QR-код и передай его расширению Tavern (отправляющая сторона будет выпущена отдельно). Ключи API не переносятся; архив шифруется, библиотека создаётся только после твоего подтверждения.'),controls,details,qr,status,inventory);host.append(card);
+ function schedule(){clearTimeout(timer);if(card.isConnected&&(busy||lastState!=='idle'))timer=setTimeout(poll,1200)}
+ async function poll(){if(!card.isConnected)return;if(!busy){const g=generation;try{const v=await api('status');if(g===generation&&!busy)render(v)}catch(e){if(g===generation&&!busy)status.textContent=e.message}}else if(['ready','importing'].includes(lastState)){try{const v=await api('status');if(busy&&v.state==='importing')render(v)}catch{}}schedule()}
+ void poll();
+}
 export function mountMigration(host){
  const card=el('section','panel-card migration-card'),note=el('p','panel-note','Выбери папку SillyTavern, data или отдельного пользователя. Проверка только читает исходник. Перенос создаёт отдельную библиотеку, не меняя ни SillyTavern, ни текущую Starlight.'),path=el('input'),browse=el('button','','⌕ Выбрать папку'),picker=el('section','migration-picker'),profile=el('select'),button=el('button','','Проверить библиотеку'),validate=el('button','','Проверить содержимое и хеши'),snapshot=el('button','','Создать отдельную библиотеку'),bridge=el('button','','Подключить перенесённые фоны и профили'),results=el('div','navigator-results');
  path.placeholder='Путь к папке SillyTavern';path.setAttribute('aria-label','Путь к SillyTavern');profile.hidden=true;profile.setAttribute('aria-label','Профиль SillyTavern');button.type=validate.type=snapshot.type=bridge.type='button';snapshot.disabled=true;browse.type='button';picker.hidden=true;card.append(note,browse,path,picker,profile,button,validate,snapshot,bridge,results);host.append(card);
@@ -42,6 +75,7 @@ export function mountMigration(host){
   finally{loader.end();busy=false}
  }
  const initialLoad=refreshLibraries();
+ mountTavernTransfer(host,refreshLibraries);
  const invalidate=()=>{approved=null;snapshot.disabled=true};
  path.addEventListener('input',()=>{invalidate();profile.hidden=true;profile.replaceChildren();results.replaceChildren()});profile.onchange=invalidate;
  let navigation=0;

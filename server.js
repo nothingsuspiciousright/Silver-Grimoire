@@ -6,6 +6,7 @@ import {createScriptDialogs} from './lib/stscript-dialog.js';
 import {createStoryScriptService} from './lib/stscript-story-service.js';
 import {createBackupManager} from './lib/backup-manager.js';
 import {createStarbridge,applyPendingStarbridge,pendingStarbridgeBrowser,ackStarbridgeBrowser,listStarbridgeRollbacks,restoreStarbridgeRollback} from './lib/starbridge.js';
+import {createTavernTransfer,cleanTavernTransfers} from './lib/tavern-transfer.js';
 import {scanMigration} from './lib/migration-scan.js';
 import {migrationFolders} from './lib/migration-folders.js';
 import {inspectUpdate,applyUpdate,assertExclusiveLauncher} from './lib/updater.js';
@@ -62,6 +63,7 @@ const backups=createBackupManager(selection,root);
 const drafts=createDraftStore(root),draftScope=createHash('sha256').update(root).digest('hex');
 const library=createLibrary(root),identity=createIdentity(root),narrative=createNarrative(root,library,identity);
 let archiveBusy=false,archiveProgress=null;
+let tavernTransfer=null;
 let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false,sceneIndexRequests=0,sceneIndexReady=false;
 const sceneFinder=createSceneFinder(narrative,root,{canRun:()=>sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting}),luminance=createLuminance(root,narrative);
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
@@ -82,7 +84,7 @@ process.once('exit',()=>awakeningModels?.stop());
 for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{
  sceneIndexReady=false;awakeningModels?.stop();
  const deadline=setTimeout(()=>process.exit(code),1500);deadline.unref();
- Promise.resolve(sceneFinder.flushBackground?.()).finally(()=>{clearTimeout(deadline);process.exit(code)});
+ Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
 });
 try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
 const spectrum=createRoleplaySpectrum(root,narrative,identity);
@@ -108,7 +110,9 @@ const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSessi
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
 const starbridge=createStarbridge(selection.base,{version});
 const requestActivity=createRequestActivity();
-function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>{Promise.resolve(sceneFinder.flushBackground?.()).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
+await cleanTavernTransfers(selection.base).catch(()=>{});
+tavernTransfer=createTavernTransfer(selection.base,{allowLoopback:process.env.STARLIGHT_TEST_FIXTURES==='1',canReceive:()=>!updating&&!checking&&!restarting,beginActivity:()=>{activeRequests++;const activity=requestActivity.begin('POST','/api/migration/tavern/transfer');return {finish(){activeRequests--;activity.finish()}}}});
+function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
     // Foreground HTTP work always wins over optional derived index maintenance.
@@ -125,6 +129,21 @@ const server=createServer(async(req,res)=>{
     if(url.pathname.startsWith('/api/')&&!restartProbe&&
        (req.headers['x-starlight-instance']!==undefined||browserFetch)&&req.headers['x-starlight-instance']!==instance){
       json(res,409,{code:'STALE_LIBRARY_SESSION',error:'Библиотека или сервер изменились. Сохрани черновик отдельно и обнови страницу.'});return;
+    }
+    if(url.pathname.startsWith('/api/migration/tavern/')){
+     try{
+      if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      const action=url.pathname.split('/').at(-1);
+      if(req.method==='GET'&&action==='status'){json(res,200,tavernTransfer.status());return}
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
+      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>4096)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+      const b=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(b?.consent!==true)throw new LibraryError('Подтверди действие',403);
+      if(updating||restarting||checking)throw new LibraryError('Дождись завершения текущей операции',409);
+      if(action==='start'){json(res,200,await tavernTransfer.start(typeof b.address==='string'?b.address.trim():''));return}
+      if(action==='cancel'){json(res,200,await tavernTransfer.cancel());return}
+      if(action==='commit'){if(activeRequests||requestActivity.summary().blocking.length)throw new LibraryError('Заверши генерацию и сохранение перед импортом',409);json(res,200,await tavernTransfer.commit(b.fingerprint));return}
+      throw new LibraryError('Unknown Tavern transfer operation',404);
+     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:400,{error:e instanceof LibraryError?e.message:'Перенос не завершён; текущая библиотека не изменена.'})}return;
     }
     if(url.pathname.startsWith('/api/starbridge/')){
      try{

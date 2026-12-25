@@ -1,5 +1,7 @@
 # Migration Studio — isolated snapshot preview
 
+**Local Wi-Fi receiver (TV1, development):** Migration Studio can generate a one-time QR invitation and authenticate an encrypted selected-profile upload. The independent SillyTavern sender is planned separately; the existing local-folder route remains available. Review the [protocol and safety contract](tavern-transfer-protocol.md).
+
 This is a dev migration path, not a production-ready live merge. Close SillyTavern and use a separate copy of its user data. In Migration Studio choose the copy, select a profile, run **Проверить содержимое и хеши**, inspect the diagnostics, then **Создать отдельную библиотеку**. The second pass rejects a changed fingerprint (including settings), hashes each copied candidate, and publishes a new data root only after conversion and native original verification. Duplicate source bytes share the immutable original object, but each source path creates an independent working story. A successful repeat returns the same snapshot, without overwriting user edits. Unsupported/invalid files remain in the ST source and are reported; validated unconverted originals remain in migration-sources.
 
 The snapshot is next to the active data root, under <active-root>.migrations/<fingerprint>. It is not selected automatically. Keep the existing instance and open the snapshot on another port:

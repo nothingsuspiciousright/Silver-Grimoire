@@ -32,3 +32,6 @@ dump_sl.wire.json
 
 # Private Starbridge snapshots, credentials and rollback data (never commit).
 .starlight-data.starbridge/
+
+# Private temporary Tavern QR transfer staging
+.tavern-transfer-*/
