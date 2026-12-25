@@ -249,7 +249,7 @@ function stopBackgroundChronicle(){const job=backgroundChronicle;if(!job)return;
 function startBackgroundChronicle(ready){
  const host=el('div');host.hidden=true;document.body.append(host);
  const notice=el('div','chronicle-background-notice'),message=el('span','','✧ Память · подготовка');message.setAttribute('role','status');
- const stop=button('Остановить',stopBackgroundChronicle);notice.append(message,stop);document.querySelector('.composer').prepend(notice);
+ const stop=button('Остановить',()=>{if(backgroundChronicle?.host===host)host.querySelector('[data-memory-stop]:not([hidden]):not(:disabled)')?.click();stopBackgroundChronicle()});notice.append(message,stop);document.querySelector('.composer').prepend(notice);
  const job={host,notice,story:ready.id};backgroundChronicle=job;
  mountMemory(host,'memory',{background:true,onStatus:text=>{if(backgroundChronicle===job)message.textContent=text},onSettled:outcome=>{
   if(backgroundChronicle!==job)return;

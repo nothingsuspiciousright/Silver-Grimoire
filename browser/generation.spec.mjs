@@ -334,7 +334,7 @@ test('Lyric of the Stars hides received stream deltas until the authoritative sa
 
 // Real local provider, not a mocked /api/generate route. Control exactly when
 // the upstream response finishes, while Chromium closes/reopens the document.
-async function backgroundProvider(stream){
+async function backgroundProvider(stream,{prefix='Background first ',suffix='finished'}={}){
  const {createServer}=await import('node:http');
  let calls=0,closed=false,response=null;
  const server=createServer(async(req,res)=>{
@@ -344,12 +344,12 @@ async function backgroundProvider(stream){
   res.on('close',()=>{closed=true});
   if(stream){
    res.writeHead(200,{'Content-Type':'text/event-stream'});
-   res.write('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'Background first '},finish_reason:null}]})+'\n\n');
+   res.write('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:prefix},finish_reason:null}]})+'\n\n');
   }
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  return {endpoint:'http://127.0.0.1:'+server.address().port+'/v1',get calls(){return calls},get closed(){return closed},
-  finish(){if(!response||response.destroyed)return;if(stream)response.end('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:'finished'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');else response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({model:'mock',choices:[{message:{content:'Background finished'},finish_reason:'stop'}]}))},
+  finish(){if(!response||response.destroyed)return;if(stream)response.end('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:suffix},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');else response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({model:'mock',choices:[{message:{content:'Background finished'},finish_reason:'stop'}]}))},
   fail(){if(response&&!response.destroyed)response.end('data: '+JSON.stringify({error:{code:'server_error',message:'upstream interrupted'}})+'\n\n')},
   close(){server.closeAllConnections();return new Promise(resolve=>server.close(resolve))}
  };
@@ -942,11 +942,15 @@ for(const scenario of ['complete','fallback','interrupted','partial'])isolatedTe
  await page.route('**/api/chronicle?story=*',async route=>{const r=await route.fetch(),v=await r.json();await route.fulfill({response:r,json:{...v,job}})});
  await page.route('**/api/chronicle',async route=>{
   const body=route.request().postDataJSON();
-  if(body.op==='start'){starts++;story={...story,revision:body.revision};expect(body.includeEvidence).toBe(true);job={id:'mock-job',kind:'chronicle',draftId:body.draftId,text:'The bell rang. [m1]',from:1,to:1,status:scenario==='interrupted'?'interrupted':'ready',finish:scenario==='interrupted'?'length':'stop'};
-   await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'job',job})+'\n'+JSON.stringify({type:'saved',job})+'\n'});return}
-  expect(body.op).toBe('commit');commits++;expect(body.autoApply).toBe(true);
-  await mutate({type:'volume-generated-apply',id:job.draftId,text:job.text,jobId:job.id,finish:'stop',sourceFrom:1,...(scenario==='fallback'?{}:{bundledEvidence:{kind:'both',items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:text,text},...(scenario==='partial'?[{kind:'genesis',category:'object',scope:'current',message:1,quote:text,text:'There is a silver bell.'}]:[])],questions:[],names:[],questionUpdates:[]}})});
-  job=null;await route.fulfill({json:{revision:story.revision}});
+  expect(body.op).toBe('start');starts++;story={...story,revision:body.revision};expect(body.includeEvidence).toBe(true);expect(body.finalize).toBe(true);expect(body.autoApply).toBe(true);
+  job={id:'mock-job',kind:'chronicle',draftId:body.draftId,text:'The bell rang. [m1]',from:1,to:1,status:scenario==='interrupted'?'interrupted':'ready',finish:scenario==='interrupted'?'length':'stop'};
+  const events=[{type:'job',job},{type:'saved',job}];
+  if(scenario!=='interrupted'){commits++;
+   await mutate({type:'volume-generated-apply',id:job.draftId,text:job.text,jobId:job.id,finish:'stop',sourceFrom:1,...(scenario==='fallback'?{}:{bundledEvidence:{kind:'both',items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:text,text},...(scenario==='partial'?[{kind:'genesis',category:'object',scope:'current',message:1,quote:text,text:'There is a silver bell.'}]:[])],questions:[],names:[],questionUpdates:[]}})});
+   job=null;events.push({type:'committed',revision:story.revision,autoApply:true});
+  }
+  await route.fulfill({contentType:'application/x-ndjson',body:events.map(e=>JSON.stringify(e)+'\n').join('')});
+
  });
  const {auditFingerprint}=await import('../lib/astral-auditor.js');
  await page.route('**/api/evidence/extract',async route=>{
@@ -979,4 +983,44 @@ for(const scenario of ['complete','fallback','interrupted','partial'])isolatedTe
  await page.locator('#panel-close').click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
  await expect(memory).toHaveAttribute('data-chronicle-view','simple');
  await memory.getByRole('button',{name:'Продвинутый',exact:true}).click();await expect(memory.getByText('Расширенные настройки',{exact:true})).toBeVisible();
+});
+
+
+for(const scenario of ['panel','tab','stop','review','changed'])isolatedTest('Chronicle background '+scenario+' preserves the real provider checkpoint',async({page,context})=>{
+ const provider=await backgroundProvider(true,{prefix:'The bell rang. ',suffix:'[m1]\n<<<CHRONICLE_COMPLETE_1_1>>>'});
+ try{
+  await page.goto('/');
+  const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+  async function post(path,data){const r=await page.request.post(origin+'/api/'+path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()}
+  let story=await post('stories',{title:'Background Chronicle '+scenario,text:'The bell rang.'});
+  story=await post('stories/'+story.id,{revision:story.revision,op:'append',text:'Tail'});
+  const mutate=async action=>{story=await post('stories/'+story.id,{revision:story.revision,op:'memory',action});return story};
+  await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+  await post('chronicle/settings',{revision:0,settings:{profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:scenario!=='review',askBeforeGeneration:false,autoExtractEvidence:false,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,auditorMode:'manual'}});
+  await mutate({type:'volume-draft',from:1,to:1});
+  await page.evaluate(endpoint=>{localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Loopback',endpoint,model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}))},provider.endpoint);
+  await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
+  const open=async p=>{await p.locator('#orbit-toggle').click();await p.locator('#orbit-menu [data-panel=memory]').click()};
+  const api=context.request;
+  const status=async()=> (await (await api.get(origin+'/api/chronicle?story='+story.id,{headers})).json());
+  const memory=async()=> (await (await api.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json()).memory;
+  await open(page);await page.locator('.chronicle-dashboard').getByRole('button',{name:'✦ Сжать готовый том',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);await expect.poll(async()=> (await status()).job?.status).toBe('running');
+  await page.locator('#panel-close').click();
+  await expect(page.locator('.chronicle-native')).toHaveCount(0);
+  if(scenario==='tab'){await page.close();page=await context.newPage();await page.goto(origin);await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id)}
+  if(scenario==='changed'){const cur=await (await api.get(origin+'/api/stories/'+story.id)).json();const r=await api.post(origin+'/api/stories/'+story.id,{headers,data:{revision:cur.revision,op:'edit',message:cur.rowIds[0],text:'Changed source'}});expect(r.ok(),await r.text()).toBeTruthy();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id)}
+  await expect.poll(async()=> (await status()).busy).toBe(true);expect(provider.closed).toBe(false);
+  await open(page);
+  await expect(page.locator('.chronicle-dashboard > .chronicle-status')).toContainText(/сжатие памяти на сервере|символов/);
+  if(scenario==='stop'){await page.locator('.chronicle-dashboard').getByRole('button',{name:'Остановить запрос',exact:true}).click();await expect.poll(()=>provider.closed).toBe(true);await expect.poll(async()=> (await status()).busy).toBe(false);expect((await status()).job?.finish).toBe('cancelled');expect((await memory()).volumes).toHaveLength(0);}
+  else{
+   provider.finish();
+   await expect.poll(async()=> (await status()).busy).toBe(false);
+   if(scenario==='review'){expect((await memory()).draft.text).toBe('The bell rang. [m1]');expect((await memory()).volumes).toHaveLength(0);}
+   else if(scenario==='changed'){expect((await status()).job?.text).toBe('The bell rang. [m1]');expect((await status()).job?.orphan).toBe(true);expect((await memory()).volumes).toHaveLength(0);}
+   else{expect((await memory()).volumes).toHaveLength(1);expect((await memory()).volumes[0].text).toBe('The bell rang. [m1]');await expect(page.locator('.chronicle-dashboard')).toContainText(/Томов: 1/);}
+  }
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
 });

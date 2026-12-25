@@ -29,7 +29,7 @@ import {createCorrespondence} from './lib/v-correspondence.js';
 import {createRecoveryVault,recoverableInterruption} from './lib/recovery-vault.js';
 import {createMemoryAuxiliary} from './lib/memory-auxiliary.js';
 import {createSummaryService} from './lib/summary-service.js';
-import {createChronicleService} from './lib/chronicle-service.js';
+import {createChronicleService,completedChronicleJob} from './lib/chronicle-service.js';
 import {createEvidenceService} from './lib/evidence-service.js';
 import {createRoleplaySpectrum} from './lib/spectrum-store.js';
 import {defaultPreset} from './lib/spectrum-core.js';
@@ -101,6 +101,18 @@ const generateMemory=createMemoryAuxiliary(narrative,observatory);
 const summaries=createSummaryService(root,narrative,identity,observatory);
 const memoryOperationLocks=new Set();
 const chronicles=createChronicleService(root,narrative,observatory,fetch,memoryOperationLocks,spectrum);
+// A Chronicle subscriber is not the owner of the paid request. Keep only
+// per-run cancellation handles here; checkpoints remain in ChronicleService.
+const chronicleRuns=new Map(),chronicleCancelled=new Map();
+const validChronicleRun=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
+function stopChronicleRun(story,runId){
+ if(!validChronicleRun(story)||!validChronicleRun(runId))throw new LibraryError('Invalid Chronicle run',400);
+ const run=chronicleRuns.get(story);
+ if(run?.id===runId){run.controller.abort(new Error('Chronicle stopped'));return {stopping:true}}
+ chronicleCancelled.set(story+':'+runId,true);
+ while(chronicleCancelled.size>64)chronicleCancelled.delete(chronicleCancelled.keys().next().value);
+ return {stopping:false};
+}
 const extractEvidence=createEvidenceService(narrative,observatory,fetch,memoryOperationLocks,root,spectrum);
 const seedDemo=createDemoSeeder(library,identity,narrative);
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value))};
@@ -478,24 +490,48 @@ const server=createServer(async(req,res)=>{
     }
     if(url.pathname==='/api/summary'||url.pathname==='/api/chronicle'){
      const isChronicle=url.pathname==='/api/chronicle',service=isChronicle?chronicles:summaries;
-     const controller=new AbortController();let timer;
+     const controller=new AbortController();let timer,ownedRun=null;
      try{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
-      if(req.method==='GET'){const story=url.searchParams.get('story'),value=await service.status(story);json(res,200,isChronicle?{...value,evidence:await extractEvidence.status(story)}:value);return}
+      if(req.method==='GET'){const story=url.searchParams.get('story'),value=await service.status(story);const run=isChronicle?chronicleRuns.get(story):null;json(res,200,isChronicle?{...value,busy:value.busy||!!run,runId:run?.id??null,stopping:run?.controller.signal.aborted??false,evidence:await extractEvidence.status(story)}:value);return}
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid request');
+      if(isChronicle&&body.op==='stop'){json(res,200,stopChronicleRun(body.story,body.runId));return}
       if((isChronicle?['start','resume']:['start','resume','continue-active','test']).includes(body.op)){
-       res.on('close',()=>controller.abort());timer=setTimeout(()=>controller.abort(new Error('Timeout')),600000);
-       const config=await credentials.resolve(body.connection);
+       // Older clients retain their original disconnect semantics.
+       if(isChronicle&&body.runId!==undefined){
+        if(!validChronicleRun(body.story)||!validChronicleRun(body.runId))throw new LibraryError('Invalid Chronicle run',400);
+        if(chronicleRuns.has(body.story)||memoryOperationLocks.has(body.story))throw new LibraryError('Операция памяти уже выполняется',409);
+        if(chronicleCancelled.has(body.story+':'+body.runId))throw new LibraryError('Запрос остановлен',409);
+        ownedRun={id:body.runId,controller};chronicleRuns.set(body.story,ownedRun);ownedRun.story=body.story;
+        res.setTimeout(0);res.on('error',()=>{});
+       }else res.on('close',()=>controller.abort());
+       timer=setTimeout(()=>controller.abort(new Error('Timeout')),600000);
+       const config=await credentials.resolve(body.connection);controller.signal.throwIfAborted();
        if(body.op==='test'){json(res,200,await summaries.testConnection({...body,connection:config},controller.signal));return}
-       res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.flushHeaders();
-       const emit=e=>{if(!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(e)+'\n')};
-       await service.generate({...body,connection:config},controller.signal,emit);if(!res.destroyed)res.end();
-      }else json(res,200,await service.mutate(body));
+       if(!res.destroyed){res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.flushHeaders()}
+       const emit=e=>{if(!res.destroyed&&!res.writableEnded){try{res.write(JSON.stringify(e)+'\n')}catch{/* observer detached */}}};
+       const saved=await service.generate({...body,connection:config},controller.signal,emit);
+       if(ownedRun&&body.finalize===true&&!controller.signal.aborted&&completedChronicleJob(saved)){
+        // Preserve the checkpoint if the story changed or an RP request is
+        // in flight. Never overwrite a new revision to force application.
+        if(generationJobs.hasActiveStory(body.story))emit({type:'deferred',message:'Том сохранён; применение после завершения RP-запроса.'});
+        else {
+         let release;
+         try{release=generationJobs.reserveRestore(body.story);const committed=await service.mutate({op:'commit',story:body.story,revision:body.revision,jobId:saved.id,autoApply:body.autoApply===true});emit({type:'committed',revision:committed.revision,autoApply:body.autoApply===true})}
+         catch(e){emit({type:'deferred',message:'Результат сохранён; применение отложено: '+(e instanceof LibraryError?e.message:'ошибка локального сохранения')})}
+         finally{release?.()}
+        }
+       }
+       if(!res.destroyed&&!res.writableEnded)res.end();
+      }else {
+       if(isChronicle&&chronicleRuns.has(body.story))throw new LibraryError('Операция памяти уже выполняется',409);
+       json(res,200,await service.mutate(body));
+      }
      }catch(e){const message=e instanceof LibraryError?e.message:controller.signal.aborted?'Memory generation stopped or timed out':'Memory operation failed';if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:500,{error:message});else if(!res.destroyed&&!res.writableEnded){res.write(JSON.stringify({type:'error',message})+'\n');res.end()}}
-     finally{clearTimeout(timer)}return;
+     finally{clearTimeout(timer);if(ownedRun&&chronicleRuns.get(ownedRun.story)===ownedRun)chronicleRuns.delete(ownedRun.story)}return;
     }
     if(url.pathname==='/api/memory/generate'||url.pathname==='/api/evidence/extract'){
      const controller=new AbortController();let timer;
