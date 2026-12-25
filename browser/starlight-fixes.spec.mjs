@@ -22,6 +22,7 @@ test('changing the target replans without API generation and deleting a draft pa
  await expect(compress).toBeVisible();
  await page.getByText('Расширенные настройки',{exact:true}).click();
  const target=page.getByLabel('Recaps per volume',{exact:true});
+ await expect(page.getByText('При обычном чередовании 40 рекапов охватывают примерно 80 сообщений переписки.',{exact:false})).toBeVisible();
  await target.fill('3');await target.blur();
  await expect(page.getByText(/2\/3 ready/)).toBeVisible();
  await expect(compress).toHaveCount(0);
