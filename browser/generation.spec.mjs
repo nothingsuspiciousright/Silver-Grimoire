@@ -469,6 +469,77 @@ isolatedTest('astrolabe still stops an attached live request and retains its rec
  }finally{await provider.close()}
 });
 
+isolatedTest('astrolabe retries a lost stop receipt on the exact stalled nonstream job',async({page})=>{
+ const provider=await backgroundProvider(false);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,false);
+  await page.getByLabel('Черновик сообщения').fill('Keep this draft');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  let stops=[];
+  await page.route('**/api/generation-job/stop',async route=>{
+   stops.push(route.request().postDataJSON());
+   if(stops.length===1){await route.abort('failed');return}
+   await route.continue();
+  });
+  await page.locator('#generation-stop').click();
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
+  await expect.poll(()=>provider.closed).toBe(true);
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Keep this draft');
+  expect(stops).toHaveLength(2);expect(stops[0]).toEqual(stops[1]);expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+isolatedTest('astrolabe reconciles a stop accepted by the server whose response never arrives',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.getByLabel('Черновик сообщения').fill('Keep my reply');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  let stops=0;
+  await page.route('**/api/generation-job/stop',async route=>{
+   if(++stops===1){
+    const res=await route.fetch();expect(res.ok()).toBe(true);
+    // Simulate the real timeout, not a local fake success.
+    await new Promise(resolve=>setTimeout(resolve,5500));
+    await route.abort().catch(()=>{});return;
+   }
+   await route.continue();
+  });
+  await page.locator('#generation-stop').click();
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
+  await expect(page.locator('#generation-stop')).toBeHidden({timeout:15000});
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Keep my reply');
+  await expect(page.locator('#recovery-vault-notice')).toBeVisible();
+  expect(stops).toBe(2);expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
+isolatedTest('astrolabe adopts a completed answer when stop acknowledgement is lost',async({page})=>{
+ const provider=await backgroundProvider(false);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,false);
+  await page.getByLabel('Черновик сообщения').fill('One reply only');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  let stops=0;
+  await page.route('**/api/generation-job/stop',async route=>{
+   if(++stops===1){
+    provider.finish();
+    await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('saved');
+    await route.abort('failed');return;
+   }
+   await route.continue();
+  });
+  await page.locator('#generation-stop').click();
+  await expect(page.locator('.message[data-id="2"] .body')).toHaveText('Background finished');
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('');
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
 test('expanded message actions hide the ellipsis and distinguish full and clean copy',async({page})=>{
  await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  const raw='<ru>Literary text.</ru>\n<en>Technical recap.</en>';

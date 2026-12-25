@@ -52,7 +52,7 @@ const stop=$('generation-stop');
 const jobHeaders={'Content-Type':'application/json','X-Starlight-Import':'1'};
 const jobRunning=job=>job?.state==='running'||job?.state==='stopping';
 async function jobStatus(story,id=null){
- const r=await fetch('/api/generation-job?story='+encodeURIComponent(story)+(id?'&id='+encodeURIComponent(id):''),{headers:jobHeaders,cache:'no-store'});
+ const r=await fetch('/api/generation-job?story='+encodeURIComponent(story)+(id?'&id='+encodeURIComponent(id):''),{headers:jobHeaders,cache:'no-store',signal:AbortSignal.timeout(5000)});
  if(!r.ok)throw Error('Не удалось проверить фоновую генерацию');
  return (await r.json()).job??null;
 }
@@ -62,36 +62,57 @@ function detachGeneration(){
  // Abort only the local reader, never the server-owned provider request.
  g.controller.abort();discardLive(false);
 }
+async function requestStop(g){
+ const r=await fetch('/api/generation-job/stop',{method:'POST',headers:jobHeaders,body:JSON.stringify({story:g.id,id:g.jobId}),signal:AbortSignal.timeout(5000)});
+ if(!r.ok)throw Error('Stop HTTP '+r.status);
+ const {job}=await r.json();
+ if(job?.id!==g.jobId||job.story!==g.id||!['stopped-before-start','stopping','stopped','saved','error'].includes(job.state))throw Error('Invalid stop receipt');
+ return job;
+}
 async function stopGeneration(){
  const g=generation;if(!g||g.stopping)return;
- // Stop is an immediate UI action, while the server still owns the durable
- // request. Pause presentation now, but keep the receipt stream alive so
- // a commit that won the race is adopted rather than misreported as lost.
  g.stopping=true;stop.disabled=true;stop.classList.add('orbit-stopping');
  commandStatus('✧ Остановка генерации…',{owner:g,ttl:null});
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
- try{
-  const r=await fetch('/api/generation-job/stop',{method:'POST',headers:jobHeaders,body:JSON.stringify({story:g.id,id:g.jobId}),signal:AbortSignal.timeout(5000)});
-  if(!r.ok)throw Error('Не удалось подтвердить остановку. Попробуй ещё раз.');
-  const {job}=await r.json();
-  if(job?.state==='stopped-before-start'){g.explicitStop=true;g.controller.abort()}
-  else if(job?.state==='stopping'||job?.state==='stopped'){g.explicitStop=true;if(generation===g)commandStatus('✧ Остановка подтверждена · сохраняется полученный фрагмент',{owner:g,ttl:null})}
-  else if(job?.state==='saved'){if(generation===g)commandStatus('✧ Ответ уже сохранён · обновление истории',{owner:g,ttl:null})}
-  else if(job?.state!=='error')throw Error('Не удалось подтвердить остановку. Попробуй ещё раз.');
-  g.stopReceipt=job;g.wakePoll?.();
- }catch(e){
-  if(generation===g){g.stopping=false;stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();commandStatus('Не удалось подтвердить остановку. Попробуй ещё раз.',{ttl:12000})}
- }
+ // Match the old immediate local cancellation, freeing the browser's SSE
+ // connection before sending the idempotent control request for this job.
+ // The server still owns the provider: closing a tab is NOT a Stop.
+ const releaseReader=()=>{if(!g.background&&generation===g){g.stopReconcile=true;g.controller.abort()}};
+ g.stopTask=(async()=>{
+  releaseReader();
+  let job;
+  try{job=await requestStop(g)}
+  catch{
+   if(generation!==g)return null;
+   try{job=await requestStop(g)}
+   catch{try{job=await jobStatus(g.id,g.jobId)}catch{}}
+  }
+  if(generation!==g)return job;
+  if(job&&['stopped-before-start','stopping','stopped','saved','error'].includes(job.state)){
+   g.stopReceipt=job;g.wakePoll?.();
+   if(['stopped-before-start','stopping','stopped'].includes(job.state))g.explicitStop=true;
+   if(job.state==='stopped-before-start')releaseReader();
+   else if(job.state==='stopping'||job.state==='stopped')commandStatus('✧ Остановка подтверждена · сохраняется полученный фрагмент',{owner:g,ttl:null});
+   else if(job.state==='saved')commandStatus('✧ Ответ уже сохранён · обновление истории',{owner:g,ttl:null});
+   return job;
+  }
+  g.stopping=false;stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();
+  commandStatus('Не удалось подтвердить остановку. Проверь историю после обновления, не повторяй запрос.',{ttl:15000});
+  return job??null;
+ })();
+ await g.stopTask;
 }
 async function waitForJob(g,initial){
- let job=initial,failures=0;
- while(!g.controller.signal.aborted&&generation===g){
+ let job=initial,failures=0,stoppingSince=null;
+ const observing=()=>generation===g&&(!g.controller.signal.aborted||g.stopReconcile&&!g.detached);
+ while(observing()){
+  if(job?.state==='stopping'){stoppingSince??=Date.now();if(Date.now()-stoppingSince>30000)return null;}else stoppingSince=null;
   if(job&&!jobRunning(job))return job;
   if(g.stopReceipt){job=g.stopReceipt;g.stopReceipt=null;if(!jobRunning(job))return job}
   if(job&&!g.stopping)commandStatus('✧ Генерация продолжается на сервере · можно вернуться позже',{owner:g,ttl:null});
   if(job||failures)await new Promise(resolve=>{const finish=()=>{clearTimeout(timer);if(g.wakePoll===finish)g.wakePoll=null;resolve()};const timer=setTimeout(finish,g.stopping?100:900);g.wakePoll=finish});
   if(g.stopReceipt){job=g.stopReceipt;g.stopReceipt=null;if(!jobRunning(job))return job}
-  if(g.controller.signal.aborted||generation!==g)return null;
+  if(!observing())return null;
   try{job=await jobStatus(g.id,g.jobId);failures=0;if(!job)return null}
   catch{if(++failures>=6)return null;}
  }
@@ -563,21 +584,24 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
    const restored=await recoverSaved();if(restored&&active?.id===a.id&&!controller.signal.aborted){playChime();runAfterAnswer=!targetRow;}else if(!restored)warnSaved();if(saved.globalVariableWarning)commandStatus('Ответ сохранён, но глобальные переменные не записаны: конфликт ревизии или ошибка хранилища.',{ttl:15000});
   }
  }catch(e){presenter?.dispose();if(valid()){
-   if(!saved&&g.submitted&&!controller.signal.aborted&&!e.serverReported){
-    let receipt=null;try{receipt=await jobStatus(a.id,jobId)}catch{}
+   let failureMessage=e.message,recoverable=e.recoverable===true;
+   if(!saved&&g.submitted&&(!controller.signal.aborted||g.stopReconcile)&&!e.serverReported){
+    let receipt=null;if(g.stopReconcile)receipt=await g.stopTask;
+    if(!receipt)try{receipt=await jobStatus(a.id,jobId)}catch{}
     if(jobRunning(receipt))receipt=await waitForJob(g,receipt);
     if(receipt?.state==='saved'&&Number.isSafeInteger(receipt.savedRevision)){saved={story:a.id,revision:receipt.savedRevision};void revisionEvents.committed(a,{id:a.id,revision:saved.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved)}
-    else if(receipt?.state==='stopped')g.explicitStop=true;
-    else if(receipt?.state==='error'){e.message=receipt.message||e.message;e.recoverable=receipt.recoverable===true}
+    else if(receipt?.state==='stopped'||receipt?.state==='stopped-before-start')g.explicitStop=true;
+    else if(g.stopReconcile&&!receipt){g.stopUncertain=true;failureMessage='Состояние генерации не подтверждено. Обнови историю, не повторяй запрос.';}
+    else if(receipt?.state==='error'){failureMessage=receipt.message||failureMessage;recoverable=receipt.recoverable===true}
    }
    if(!valid())return;
    if(saved){
    // The server has committed this turn. Never present it as an unsaved retry.
    if((mode==='send'||clearCommand)&&draft.value===value){draft.value='';saveDraft(true)}
    if(!await recoverSaved())warnSaved();
-  }else {if(vaultId)failedVault={id:vaultId,story:a.id,revision:a.revision,mode,draft:mode==='send'?value:''};updateLive(partial,model,(controller.signal.aborted||g.explicitStop)?'Остановлено · полученный текст не сохранён':e.message,!targetRow&&!!partial.trim()&&(controller.signal.aborted||g.explicitStop||e.recoverable===true||e instanceof TypeError))}}}
+  }else {if(vaultId)failedVault={id:vaultId,story:a.id,revision:a.revision,mode,draft:mode==='send'?value:''};updateLive(partial,model,(!g.stopUncertain&&(g.explicitStop||controller.signal.aborted&&!g.stopReconcile))?'Остановлено · полученный текст не сохранён':failureMessage,!targetRow&&!!partial.trim()&&(controller.signal.aborted||g.explicitStop||recoverable||e instanceof TypeError))}}}
  finally{presenter?.dispose();if(generation===g){clearStatus(g);generation=null;busy=false;sync();void refreshVaultNotice();setTimeout(()=>void refreshVaultNotice(),1200)}
-  await lifecycle.finish({stopped:!!g.explicitStop||controller.signal.aborted&&!g.detached,adopted:runAfterAnswer,savedRevision:saved?.revision??null,messageCount:active?.id===a.id?active.messages:null});
+  await lifecycle.finish({stopped:!g.stopUncertain&&(!!g.explicitStop||controller.signal.aborted&&!g.detached&&!g.stopReconcile),adopted:runAfterAnswer,savedRevision:saved?.revision??null,messageCount:active?.id===a.id?active.messages:null});
  }
 }
 // Quick Replies now subscribes to the successful, adopted generation lifecycle.
