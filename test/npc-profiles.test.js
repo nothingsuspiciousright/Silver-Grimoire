@@ -242,3 +242,33 @@ test('recovery restores canonical legacy owner from its slot and a safe surname 
  assert.equal(restoreProfileOwner({...original,profileOwner:'Olivia West'},reviewed),null);
  assert.equal(restoreProfileOwner(original,{...reviewed,slot:profileSlot('Olivia West','Player','voice','professionalism')}),null);
 });
+
+test('verified bilingual profile aliases preserve owner, source and observer; narrowed fact does not publish unsupported detail',async()=>{
+ const {importNomina}=await import('../lib/nomina.js');
+ const s=mem(),owner='Нора Вейл';
+ const q='Нора Вейл сказала Player: «У меня братья-близнецы».';
+ const r=build(0,q,marker(owner,'history','siblings',owner+' has twin brothers and a private detail.',q,{basis:'learned',hidden:true,knows:['Player']}));
+ importNomina(s,'Nora Vale — Нора Вейл');
+ await run(s,[r],{type:'evidence-batch',kind:'both',origin:'model',from:1,to:1,items:[]});
+ const c=s.candidates[0];assert.equal(c.slot,profileSlot('Nora Vale','Player','history','siblings'));
+ const d={privacy:'restricted',confirmedKnows:['Player'],permissionProof:[{name:'Player',message:1,quote:q}],replacement:owner+' has twin brothers.',stateProof:{message:1,quote:q}};
+ const wrong=structuredClone(s);await grant(wrong,[r],wrong.candidates[0],{...d,replacement:'Olivia Vale has twin brothers.'});assert.equal(wrong.facts.length,0);
+ const stale=structuredClone(s);stale.entities[0].canonicalByUser=false;await grant(stale,[r],stale.candidates[0],d);assert.equal(stale.facts.length,0);
+ const noKnowledge=structuredClone(s);await grant(noKnowledge,[r],noKnowledge.candidates[0],{...d,confirmedKnows:[],permissionProof:[]});assert.equal(noKnowledge.facts.length,0);
+ await grant(s,[r],c,d);assert.equal(s.facts.length,1,JSON.stringify(s.evidenceQuarantine));
+ const f=s.facts[0];assert.equal(f.profileOwner,owner);assert.equal(f.text,d.replacement);assert.deepEqual(f.knows,['Player']);assert.deepEqual(f.source,c.source);
+});
+
+test('old Cyrillic facet and newer Latin facet share one proven NPC card but do not erase source history',async()=>{
+ const {importNomina}=await import('../lib/nomina.js');
+ const s=mem(),owner='Нора Вейл',q1=owner+' has dark hair.',q2=owner+' now has copper hair.';
+ const rs=[build(0,q1,marker(owner,'appearance','hair',q1,q1)),build(1,q2,marker(owner,'appearance','hair',q2,q2))];
+ await run(s,rs,{type:'evidence-batch',kind:'both',origin:'model',from:1,to:1,items:[]});await grant(s,rs,s.candidates[0]);assert.equal(s.facts.length,1);
+ const old=structuredClone(s.facts[0]);importNomina(s,'Nora Vale — Нора Вейл');
+ await run(s,rs,{type:'evidence-batch',kind:'both',origin:'model',from:2,to:2,items:[]});
+ const c=s.candidates[0];assert.notEqual(c.slot,old.slot);
+ const absent=structuredClone(s);await grant(absent,rs,absent.candidates[0]);assert.equal(absent.facts.length,1);
+ await grant(s,rs,c,{replacement:c.text,stateProof:{message:2,quote:q2}});assert.equal(s.facts.length,2,JSON.stringify(s.evidenceQuarantine));assert.deepEqual(s.facts[0],old);
+ const p=inspectNpcProfiles(s,rs).records;assert.equal(p.length,1);assert.equal(p[0].facets.filter(x=>x.status==='current').length,1);assert.equal(p[0].facets.find(x=>x.status==='current').text,q2);assert.equal(p[0].facets.find(x=>x.status==='historical').text,q1);
+ const stale=structuredClone(s);stale.entities[0].canonicalByUser=false;assert.equal(inspectNpcProfiles(stale,rs).records.length,2);
+});

@@ -326,3 +326,27 @@ test('partial repeated extractions recover only invalid citation source rows',as
  reconcileEvidenceReviews({candidates:[{id:'pending'}],evidenceQuarantine:[{id:'q'}],evidenceChecks:[pending,quarantined]});
  assert.equal(pending.reviewed,false);assert.equal(quarantined.reviewed,false);
 });
+
+test('one real audit-service transaction preserves observed cutaway history with unknown outcome and narrows bilingual profile',async t=>{
+ const {profileSlot}=await import('../lib/npc-profiles.js');
+ const q='Нора Вейл сказала Player: «У меня братья-близнецы».',parallel='Ada told Bea they were driving west toward the gate.';
+ const x=await setup(t,[q,'<ru>Player waited.\n[MEANWHILE - road]\n'+parallel+'\n[MEANWHILE - END]\nPlayer waited again.</ru>','Player went home.']);
+ await x.act({type:'nomina-import',text:'Nora Vale — Нора Вейл'});
+ await x.act({type:'evidence-config',genesis:true,anima:true});
+ const m=await x.act({type:'evidence-batch',origin:'model',from:1,to:2,items:[
+  candidate(1,q,'Нора Вейл has twin brothers and a private detail.',{kind:'anima',category:'condition',slot:profileSlot('Nora Vale','Player','history','siblings'),profileBasis:'learned',profileOwner:'Нора Вейл',hidden:true,knows:['Player']}),
+  candidate(2,parallel,'Ada and Bea are driving east.',{kind:'anima',category:'condition',scope:'meanwhile',slot:'condition:travel-to-gate',hidden:true,knows:['Ada','Bea']})
+ ]});
+ assert.equal(m.candidates.length,2,JSON.stringify(m.evidenceReport));
+ let calls=0;
+ const service=createEvidenceService(x.n,null,async(url,o)=>{
+  calls++;const packet=JSON.parse(JSON.parse(o.body).messages.find(m=>m.role==='user').content);
+  const decisions=packet.candidates.map(c=>({...c.slot.startsWith('condition:profile:')?{replacement:'Нора Вейл has twin brothers.',stateProof:{message:1,quote:q},confirmedKnows:['Player'],permissionProof:[{name:'Player',message:1,quote:q}]}:{replacement:'In that parallel scene, Ada and Bea were driving west toward the gate.',historyOnly:true,lifecycle:'unknown',uncertainty:'Later outcome unknown.',stateProof:{message:2,quote:parallel},confirmedKnows:['Ada','Bea'],permissionProof:[{name:'Ada',message:2,quote:parallel},{name:'Bea',message:2,quote:parallel}]},id:c.id,decision:'approve',reason:'Exact original proof.',privacy:'restricted'}));
+  return Response.json({choices:[{message:{content:JSON.stringify({decisions})},finish_reason:'stop'}]});
+ });
+ await service({story:x.id,revision:x.revision,auditOnly:true,context:100000,maxOutput:16000,connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:false}},new AbortController().signal);
+ const saved=(await x.n.memory(x.id)).memory;
+ assert.equal(calls,1);assert.equal(saved.facts.length,2,JSON.stringify(saved.evidenceQuarantine));const f=saved.facts.find(f=>f.scope==='meanwhile');assert.equal(f.lifecycle,'unknown');assert.equal(f.historyOnly,true);assert.deepEqual(f.knows,['Ada','Bea']);assert.equal(f.quote,parallel);assert.deepEqual(f.source,m.candidates.find(c=>c.scope==='meanwhile').source);
+ const {evidenceProjection}=await import('../lib/evidence-core.js');
+ const projection=evidenceProjection(saved.facts,new Map(saved.facts.map(f=>[f.source.id,{index:f.message-1}])));assert(!projection.active.some(f=>f.id===saved.facts.find(f=>f.scope==='meanwhile').id));assert(projection.historical.some(f=>f.scope==='meanwhile'));
+});
