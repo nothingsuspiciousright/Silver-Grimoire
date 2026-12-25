@@ -157,3 +157,42 @@ test('rare bilingual primary cue wins over a long generic background during Worl
  assert.deepEqual(clue.known,['Ada']);
  assert(estimate(projected.base)<=13200);
 });
+
+test('Lifecycle Integrity retains the exact later journal outcome beside an older unresolved obligation under pressure',()=>{
+ const {rows,memory}=fixture(320);
+ const append=(text,ops=[])=>{const mes=envelope(text,ops),r={mes,_memoryRef:{id:'lc'+rows.length,hash:createHash('sha256').update(mes).digest('hex')}};rows.push(r);return r};
+ const request='Bea asked Ada for the amber compass instructions.';
+ const start=append(request,[{op:'DAY',date:'2012-10-07'},{op:'ADD',id:'bea_amber_compass_instructions_request',kind:'task',text:request,scope:'HIDDEN',known:['Ada','Bea']}]);
+ const at=rows.length;
+ const outcome='Ada handed the amber compass instructions to Bea.';
+ append(outcome,[{op:'DONE',id:'bea_amber_compass_instructions_request',outcome}]);
+ append('A new day.',[{op:'DAY',date:'2012-10-08'}]);
+ const f={id:'old-obligation',kind:'anima',category:'obligation',scope:'current',slot:'obligation:ada:bea-amber-compass-instructions',source:start._memoryRef,message:at,quote:request,text:request,hidden:true,knows:['Ada'],historyOnly:true,lifecycle:'unknown',uncertainty:'Later state not established'};
+ memory.facts=[f];
+ const covered=new Set(rows.map(r=>r._memoryRef.id)),options={measure:estimate,projectionBudget:24000,coveredSources:covered,query:'A distant station inventory.'};
+ const before=JSON.stringify({rows,memory});
+ const p=projectWorldPulse(rows,memory,options);
+ assert(p.diagnostics.coldHand);assert.equal(p.diagnostics.lifecycleRecall.retained,1);
+ const closed=decode(p.base).history.find(r=>r.id==='bea_amber_compass_instructions_request');
+ assert.equal(closed?.status,'done');assert.equal(closed.outcome,outcome);assert.deepEqual(closed.known,['Ada','Bea']);
+ assert.equal(memory.facts[0].lifecycle,'unknown');assert.equal(JSON.stringify({rows,memory}),before);
+ assert(estimate(p.base)<=13200);
+ const mismatched=projectWorldPulse(rows,{...memory,facts:[{...f,slot:'obligation:ada:bea-silver-compass-instructions'}]},options);
+ assert.equal(mismatched.diagnostics.lifecycleRecall.retained,0);
+ const oldBranch=rows.slice();append('Alternate story.',[{op:'BRANCH',id:'other'}]);
+ assert.equal(projectWorldPulse(rows,memory,options).diagnostics.lifecycleRecall.retained,0);
+ rows.splice(0,rows.length,...oldBranch);
+ append('Bea explicitly asked again.',[{op:'REOPEN',id:'bea_amber_compass_instructions_request',text:'A new request for the instructions.'}]);
+ assert.equal(projectWorldPulse(rows,memory,options).diagnostics.lifecycleRecall.retained,0);
+});
+
+test('archive request card carries its later journal outcome as one measured unit without changing its factual assertion',async()=>{
+ const {archiveObligationCompanion}=await import('../lib/world-pulse/adapter.mjs');
+ const card={archiveCard:true,f:{kind:'archive',text:'- Bea asked Ada for the amber compass instructions [m78, m80].'},line:'Historical request [m78, m80].'};
+ const closure={id:'bea_amber_compass_instructions_request',source:91,created:81,result:'Ada handed the instructions to Bea.',status:'done',scope:'HIDDEN',known:['Ada']};
+ const x=archiveObligationCompanion(card,[closure]);assert.equal(x.f,card.f);assert.match(x.line,/LATER JOURNAL OUTCOME/);assert.match(x.line,/"status":"done"/);assert.match(x.line,/"known":\["Ada"\]/);
+ assert.equal(archiveObligationCompanion(card,[{...closure,source:65}]),card);
+ assert.equal(archiveObligationCompanion(card,[{...closure,id:'bea_silver_compass_instructions_request'}]),card);
+ assert.equal(archiveObligationCompanion(card,[closure,{...closure,id:'bea_amber_compass_instructions_task'}]),card);
+ assert.equal(archiveObligationCompanion({...card,f:{...card.f,text:'Bea asked Ada for the amber compass instructions.'}},[closure]).line,card.line);
+});

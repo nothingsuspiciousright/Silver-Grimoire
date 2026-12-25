@@ -162,3 +162,21 @@ test('audited physical transition locally advances only an exact current journal
  const alternate=bind([first,row('Ada keeps the support on.','The support remains.'),later]);assert.equal(projectWorldPulse(alternate,{mode:'chronicle',facts:[fact]}).diagnostics.reviewedPhysicalStates,0);
  const reapply=row('Ada puts her support back on.','The support is reapplied.',[{op:'UPDATE',id:'ada_support',text:'Ada has put the ankle support back on.'}]);const next=bind([first,second,later,reapply]);const v=projectWorldPulse(next,{mode:'chronicle',facts:[fact]});assert.equal(v.diagnostics.reviewedPhysicalStates,0);assert.match(v.base,/has put the ankle support back on/);
 });
+
+test('legacy outcome field preserves explicit journal closure without inventing facts or accepting conflicts',async()=>{
+ const {obligationOutcomeHints}=await import('../lib/world-pulse/anima.mjs');
+ const first=row('Ada promised Bea a map.','Ada promised a map.',[day('2013-10-07'),add('map_task','task','Give Bea the map.',{scope:'HIDDEN',known:['Ada']})]);
+ const result='Ada gave Bea the map.';
+ const close=row(result,result,[{op:'DONE',id:'map_task',outcome:result}]);
+ const later=row('Next day.','Next day.',[day('2013-10-08')]);
+ const s=replayAnima([first,close,later]);assert.equal(s.errors.length,0);
+ assert.equal(s.archived[0].status,'done');assert.equal(s.archived[0].result,result);assert.deepEqual(s.archived[0].known,['Ada']);
+ assert.deepEqual(obligationOutcomeHints(close),[{id:'map_task',operation:'DONE',outcome:result}]);
+ assert.deepEqual(obligationOutcomeHints({...close,is_hidden:true}),[]);
+ for(const extra of [{text:'Map was lost.'},{outcome:{unsafe:true}}]){
+  const bad=row(result,result,[{op:'DONE',id:'map_task',outcome:result,...extra}]);
+  const x=replayAnima([first,bad,later]);assert.equal(x.errors.length,1);assert.equal(x.active[0].status,'active');assert.deepEqual(obligationOutcomeHints(bad),[]);
+ }
+ const cancelled=row('Ada cancelled the promised delivery.','Cancelled.',[{op:'CANCEL',id:'map_task',text:'Delivery cancelled.',outcome:'Delivery cancelled.'}]);
+ assert.equal(replayAnima([first,cancelled,later]).archived[0].result,'Delivery cancelled.');
+});

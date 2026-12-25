@@ -53,3 +53,13 @@ test('Chronicle recap-only source retains literal unquoted written diary hints w
  const x=await buildAuxiliaryInput(n,{...body,kind:'chronicle',includeEvidence:true});
  const [source]=JSON.parse(x.messages[1].content);assert.equal(source.text,'Ada wrote a private diary.');assert.deepEqual(source.originalDialogueHints,[quote.replaceAll('⠀',' ')]);
 });
+
+test('combined Chronicle supplies legacy outcome locators to the existing evidence pass, not as approved facts',async()=>{
+ const outcome='Ada delivered the map to Bea.';
+ const raw='<ru>'+outcome+'</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify([{op:'DONE',id:'deliver_map',outcome}])+'-->\n<en><details closed><summary>recap</summary>'+outcome+'</details></en>';
+ const n={...narrative,async *contextRows(){yield {mes:raw,_memoryRef:ref};yield {mes:'PROTECTED SECRET',_memoryRef:{id:'b',hash:'j'}}}};
+ const x=await buildAuxiliaryInput(n,{...body,kind:'chronicle',includeEvidence:true});
+ const [r]=JSON.parse(x.messages[1].content);
+ assert.deepEqual(r.obligationOutcomeHints,[{id:'deliver_map',operation:'DONE',outcome}]);assert.equal(r.text,outcome);
+ const y=await buildAuxiliaryInput(n,{...body,kind:'chronicle',includeEvidence:false});assert.equal(JSON.parse(y.messages[1].content)[0].obligationOutcomeHints,undefined);
+});
