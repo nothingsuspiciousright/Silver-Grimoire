@@ -1839,6 +1839,23 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-
 
 body[data-theme=light] :is(.message,.demo-message) .manuscript-paper.manuscript-note .paper-title{text-shadow:none}
 
+/* Signed Sola papers: purely decorative projection of the original envelope. */
+:is(.message,.demo-message) .manuscript-signed-paper{min-width:0;overflow-wrap:anywhere}
+:is(.message,.demo-message) .manuscript-signed-paper :is(.paper-date,.paper-place){
+ font:400 .73em/1.45 var(--ui-font);color:var(--muted);letter-spacing:.03em;white-space:normal;
+}
+:is(.message,.demo-message) .manuscript-signed-paper .paper-date{margin:0 0 1em;text-align:center}
+:is(.message,.demo-message) .manuscript-signed-paper .paper-writing{min-width:0}
+:is(.message,.demo-message) .manuscript-signed-paper .paper-footer{
+ min-width:0;margin-top:1.1em;padding-top:.7em;border-top:1px solid var(--line);
+}
+:is(.message,.demo-message) .manuscript-signed-paper .paper-place{text-align:left;margin-bottom:.25em}
+:is(.message,.demo-message) :is(.manuscript-signed-paper .paper-signature,.manuscript-note .note-signature){
+ display:block;text-align:right;font-family:"Snell Roundhand","Apple Chancery","Segoe Script",Georgia,"Times New Roman",serif;
+ font-style:italic;font-weight:400;font-size:1.12em;line-height:1.4;letter-spacing:.025em;overflow-wrap:anywhere;
+ color:var(--ink);
+}
+
  /* Per-variant historical itemization. No composer shortcut. */
  .post-meta .post-itemization{display:inline;vertical-align:baseline;width:auto;height:auto;min-width:0;min-height:0;margin:0;padding:0;border:0;background:transparent;box-shadow:none;font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer}
  .post-meta .post-itemization:is(:hover,:focus-visible){color:var(--accent)}

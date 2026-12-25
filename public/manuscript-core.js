@@ -51,6 +51,17 @@ export function recapText(s){
  const m=/^\s*<details(?:\s[^>]*)?>\s*(?:<summary(?:\s[^>]*)?>[\s\S]*?<\/summary>)?([\s\S]*?)<\/details>\s*$/i.exec(s);
  return clean(m?m[1]:s);
 }
+// The signed Sola paper envelope has four fields after its type:
+// date | body | place | signature. Do not guess at incomplete documents,
+// arbitrary pipe-containing prose, or the separate DISPLAY protocol.
+function signedPaperFields(name,text){
+ if(!['NOTE','LETTER','DIARY'].includes(name))return null;
+ const fields=text.split('|');
+ if(fields.length!==4)return null;
+ const [date,body,place,signature]=fields.map(clean);
+ if(!body||!signature||[date,place,signature].some(v=>/[\r\n{}]/u.test(v))||date.length>120||place.length>160||signature.length>120)return null;
+ return {date,body,place,signature};
+}
 // Known line-level document wrappers may close with a balanced brace.
 function bracePaper(lines,start,expected,partial){
  const first=/^\s*\{(note|letter|diary|display)(?=\s|\||\})\s*\|?\s*/i.exec(lines[start]??'');
@@ -63,7 +74,7 @@ function bracePaper(lines,start,expected,partial){
    if(line[k]==='{')balance++;
    else if(line[k]==='}'&&--balance===0){
     if(line.slice(k+1).trim())return null;
-    pieces.push(line.slice(0,k));return {name:first[1].toUpperCase(),text:pieces.join('\n'),end:j};
+    pieces.push(line.slice(0,k));const name=first[1].toUpperCase(),text=pieces.join('\n');return {name,text,end:j,fields:signedPaperFields(name,text)};
    }
   }
   pieces.push(line);
@@ -169,7 +180,7 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
     continue;
    }
    const doc=bracePaper(lines,start,documentTag?name:null,partial);
-   if(doc){flush();push('paper',doc.text,{label:doc.name+(documentTag&&m[2]?' · '+m[2]:'')});index=doc.end;
+   if(doc){flush();push('paper',doc.text,{label:doc.name+(documentTag&&m[2]?' · '+m[2]:''),...(doc.fields?{fields:doc.fields}:{})});index=doc.end;
     const endMarker=/^\s*\[(NOTE|LETTER|DIARY|DISPLAY)\s*[-–—:]\s*END\]\s*$/i.exec(lines[index+1]??'');if(endMarker?.[1].toUpperCase()===doc.name)index++;continue}
    if(m&&transitions.has(m[1].trim())){
     flush();const name=m[1].trim(),label=name+(m[2]?' · '+m[2]:'');

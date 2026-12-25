@@ -355,3 +355,19 @@ test('malformed nested quotes do not repeatedly rescan a long line',async()=>{
  assert.equal(parts.map(p=>p.text).join(''),source);
  assert.equal(parts.at(-1).text,'"Next reply."');
 });
+
+test('complete signed Sola paper fields are a display projection, not changes to the source',()=>{
+ for(const name of ['note','letter','diary']){
+  const raw='<ru>Before.\n['+name.toUpperCase()+']\n{'+name+'|1 февраля 2005|Первый⠀абзац.\n\nВторой абзац.|Сосновый город|Ада}\nAfter.</ru>';
+  const parts=splitMessage(raw).parts;
+  assert.deepEqual(parts.map(p=>p.kind),['prose','paper','prose']);
+  assert.deepEqual(parts[1].fields,{date:'1 февраля 2005',body:'Первый абзац.\n\nВторой абзац.',place:'Сосновый город',signature:'Ада'});
+  assert.equal(parts[1].text,'1 февраля 2005|Первый абзац.\n\nВторой абзац.|Сосновый город|Ада');
+  assert.ok(raw.includes('⠀'));assert.equal(parts[2].text,'After.');
+ }
+ assert.deepEqual(splitMessage('{diary||Text||Author}').parts[0].fields,{date:'',body:'Text',place:'',signature:'Author'});
+ for(const raw of ['{display|date|body|place|signature}','{note|a|b|c}','{diary|date|body|literal |place|signature}','{letter|date|body|place|}','{diary|date|body|place|a\nb}','[DIARY]\nA | B | C | D\n[DIARY - END]']){
+  const p=splitMessage(raw).parts[0];assert.equal(p.fields,undefined,raw);assert.match(p.text,/\|/u);
+ }
+ assert.equal(splitMessage('{diary|date|body|place|signature',0,true).parts[0].fields,undefined);
+});

@@ -114,7 +114,15 @@ export function renderManuscript(article,row,mode,folds,config){
   // print the transport marker or add a redundant native paper wrapper.
   if(p.kind==='paper'&&(p.imported||isSolaDocumentMarkup(p.text))){attach();renderPart(prose,p.text,i);continue}
   if(p.kind==='paper'&&!native.paper){attach();prose.append(el('p','native-plain',p.label));renderPart(prose,p.text,i);continue}
-  if(p.kind==='paper'){attach();const isNote=/^NOTE(?: · |$)/i.test(p.label);const paper=el('section','manuscript-paper'+(isNote?' manuscript-note':''));paper.append(el('div','paper-title',isNote?'✧ '+p.label.replace(/^NOTE/i,'ЗАПИСКА')+' ✧':'✧ '+p.label));renderPart(paper,p.text,i);if(isNote){const last=paper.lastElementChild;if(last?.tagName==='P'&&/^[—–]\s*[^\n]{1,80}$/.test(last.textContent.trim()))last.classList.add('note-signature');const ornament=el('div','note-ornament','❦');ornament.setAttribute('aria-hidden','true');paper.append(ornament)}prose.append(paper);continue}
+  if(p.kind==='paper'){attach();const isNote=/^NOTE(?: · |$)/i.test(p.label);const paper=el('section','manuscript-paper'+(isNote?' manuscript-note':''));paper.append(el('div','paper-title',isNote?'✧ '+p.label.replace(/^NOTE/i,'ЗАПИСКА')+' ✧':'✧ '+p.label));if(p.fields){
+   paper.classList.add('manuscript-signed-paper');
+   if(p.fields.date)paper.append(el('div','paper-date',p.fields.date));
+   const writing=el('div','paper-writing');renderPart(writing,p.fields.body,i);paper.append(writing);
+   const footer=el('footer','paper-footer');
+   if(p.fields.place)footer.append(el('div','paper-place',p.fields.place));
+   footer.append(el('div','paper-signature',p.fields.signature));paper.append(footer);
+  }else renderPart(paper,p.text,i);
+  if(isNote){const last=paper.lastElementChild;if(last?.tagName==='P'&&/^[—–]\s*[^\n]{1,80}$/.test(last.textContent.trim()))last.classList.add('note-signature');const ornament=el('div','note-ornament','❦');ornament.setAttribute('aria-hidden','true');paper.append(ornament)}prose.append(paper);continue}
   if(mode==='book')continue;
   if(i===memoryAnchor)appendMemory();
   const feature=p.kind==='stat'?'stat':p.kind;

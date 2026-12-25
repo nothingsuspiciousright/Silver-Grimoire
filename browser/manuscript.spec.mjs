@@ -356,3 +356,25 @@ test('nested straight quotes render as one Celestial Whisper, including in book 
  await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('raw');
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('signed diary, letter and note separate date, paragraphs, place and italic signature without changing raw',async({page})=>{
+ await page.goto('/');
+ const mes='<ru>Before.\n[DIARY]\n{diary|1 февраля 2005|Первый⠀абзац.\n\nВторой абзац.|Спальня в доме, Сосновый город|Ада}\n[LETTER]\n{letter|5 мая|Письмо.|Дом|Автор}\n[NOTE]\n{note|Утро|Встретимся.|Сад|А.}\n[DISPLAY]\n{display|A|B|C|D}\n"After."</ru>';
+ await page.locator('#file').setInputFiles({name:'signed-papers.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:false}))});
+ const row=page.locator('.message[data-id="0"]'),cards=row.locator('.manuscript-signed-paper'),diary=cards.nth(0);
+ await expect(cards).toHaveCount(3);
+ await expect(diary.locator('.paper-date')).toHaveText('1 февраля 2005');
+ await expect(diary.locator('.paper-writing > p')).toHaveText(['Первый абзац.','Второй абзац.']);
+ await expect(diary.locator('.paper-place')).toHaveText('Спальня в доме, Сосновый город');
+ await expect(cards.locator('.paper-signature')).toHaveText(['Ада','Автор','А.']);
+ await expect(diary.locator('.paper-signature')).toHaveCSS('font-style','italic');
+ await expect(diary.locator('.paper-signature')).toHaveCSS('text-align','right');
+ expect(await cards.evaluateAll(ns=>ns.every(e=>!e.textContent.includes('|')&&e.scrollWidth<=e.clientWidth+1))).toBeTruthy();
+ await expect(row.locator('.manuscript-paper').last()).toContainText('A|B|C|D');
+ await expect(row.locator('.celestial-whisper')).toHaveText('"After."');
+ for(const mode of ['book','raw','story']){
+  await page.locator('#mode').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('change'))},mode);
+  if(mode==='raw')await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+  else await expect(row.locator('.paper-signature')).toHaveCount(3);
+ }
+});
