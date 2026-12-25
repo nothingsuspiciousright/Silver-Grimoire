@@ -5,6 +5,7 @@ test('Migration Studio receives a QR invitation and requires confirmation before
  page.on('dialog',d=>d.accept());await page.goto('/');
  await page.locator('.header-actions [data-panel="settings"]').click();await page.locator('[data-section-key="migration"]').click();
  const panel=page.locator('.tavern-transfer');await expect(panel).toBeVisible();
+ const install=panel.getByRole('link',{name:'Silver Tavern Bridge · инструкция установки'});await expect(install).toBeVisible();await expect(install).toHaveAttribute('href','https://github.com/nothingsuspiciousright/Silver-Tavern-Bridge#readme');await expect(install).toHaveAttribute('target','_blank');await expect(install).toHaveAttribute('rel','noopener noreferrer');await expect(panel).not.toContainText('будет выпущена отдельно');
  const rejected=await page.request.post('/api/migration/tavern/start',{headers:{'X-Starlight-Import':'1',Origin:'https://example.invalid','Content-Type':'application/json'},data:{consent:true,address:'127.0.0.1'}});expect(rejected.status()).toBe(403);
  await panel.getByText('Адрес Wi-Fi вручную').click();await panel.getByLabel('IPv4 для переноса из Tavern').fill('127.0.0.1');
  await panel.getByRole('button',{name:'Создать QR для Tavern'}).click();await expect(panel.locator('img')).toBeVisible();const code=await panel.getByLabel('Код приглашения Tavern').inputValue();expect(code.startsWith('TV1.')).toBeTruthy();
