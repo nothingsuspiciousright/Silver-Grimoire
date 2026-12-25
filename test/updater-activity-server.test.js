@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,cp,symlink,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,cp,symlink,rm,readFile,writeFile,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -19,6 +19,30 @@ test('supervised updater reports a real pending save and cancels an unfinished r
  for(const dir of ['lib','public','node_modules','vendor','tokenizer-local','linguistic-bundled'])await symlink(join(project,dir),join(app,dir),'junction');
  await cp(join(project,'scripts'),join(app,'scripts'),{recursive:true});execFileSync('git',['init','-q',app]);
  assert.deepEqual(await missingRuntimeDependencies(app),[]);
+ // Test-only module substitution exercises the real HTTP handler and real
+ // archive cursor while deterministically pausing a read before its first
+ // complete JSONL row. No timing dependence on the runner's disk speed.
+ const serverPath=join(app,'server.js');
+ const serverSource=await readFile(serverPath,'utf8');
+ await writeFile(serverPath,serverSource.replace("from './lib/scene-finder.js'","from './fixture-scene-finder.mjs'"));
+ await writeFile(join(app,'fixture-scene-finder.mjs'),`
+ import {createSceneFinder as original} from './lib/scene-finder.js';
+ import {createArchiveSearchCursor} from './lib/archive-search-cursor.js';
+ import {PassThrough} from 'node:stream';
+ import {writeFileSync} from 'node:fs';
+ import {join} from 'node:path';
+ export function createSceneFinder(narrative,root,options){
+  const finder=original(narrative,root,options);
+  const marker=join(root,'fixture-search-ready');
+  return {...finder,async search(body,signal){
+   if(body.query!=='fixture-stall')return finder.search(body,signal);
+   const stream=new PassThrough(),st={dev:1n,ino:2n,size:100n,mtimeNs:3n,ctimeNs:4n};
+   const read=createArchiveSearchCursor({openFile:async()=>({stat:async()=>st,createReadStream(){stream.write('{"mes":"partial');writeFileSync(marker,'ready');return stream},async close(){writeFileSync(marker,'closed')}})});
+   for await(const row of read('fixture.jsonl',st,0,signal))throw Error('Unexpected partial row');
+   return {hits:[],next:null};
+  }};
+ }
+ `);
  const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
  const origin='http://127.0.0.1:'+port;let output='';
  child=spawn(process.execPath,['scripts/launcher.mjs','--no-open'],{cwd:app,env:{...process.env,PORT:String(port),STARLIGHT_DATA:data,STARLIGHT_TEST_FIXTURES:'1',STARLIGHT_AWAKENING:'0'},stdio:['ignore','pipe','pipe']});closed=new Promise(r=>child.once('close',r));
@@ -40,5 +64,14 @@ test('supervised updater reports a real pending save and cancels an unfinished r
  // no actual update or external Git request can occur.
  const result=await apply();assert.equal(result.status,409);assert.doesNotMatch(result.error,/Обновление пока невозможно|Останавливаю поиск/);assert.match(result.error,/branch|Git|HEAD|checkout|revision|upstream/i);
  await until(async()=>(await status())?.operations.searches===0);search.destroy();
+ // The complete request body has already arrived, so destroying the
+ // incoming request alone cannot release this search. It must cancel the
+ // pending raw archive read and close its handle before applying the update.
+ const stalled=fetch(origin+'/api/stories/search',{method:'POST',headers,body:JSON.stringify({query:'fixture-stall'})});
+ await until(async()=>{try{await access(join(data,'fixture-search-ready'));return (await status())?.operations.searches===1}catch{return false}});
+ const second=await apply();assert.equal(second.status,409);assert.doesNotMatch(second.error,/Обновление пока невозможно|Останавливаю поиск/);assert.match(second.error,/branch|Git|HEAD|checkout|revision|upstream/i);
+ const stopped=await stalled;assert.equal(stopped.status,409);assert.equal((await stopped.json()).error,'Поиск остановлен.');
+ assert.equal(await readFile(join(data,'fixture-search-ready'),'utf8'),'closed');
+ assert.equal((await status()).operations.searches,0);
  assert.equal((await status()).instance,instance);
 });

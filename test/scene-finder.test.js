@@ -163,3 +163,20 @@ test('anonymous imported timestamp branches group exact content hits without cla
  assert.equal(hit(1).preview.text,hit(3).preview.text);assert.notEqual(hit(1).identicalMatchKey,hit(3).identicalMatchKey);
  for(const i of [5,7,8])assert.equal(hit(i).identicalMatchKey,undefined);
 });
+
+test('foreground search and creation sort receive the updater cancellation signal before reading archives',async()=>{
+ const {createRequestActivity}=await import('../lib/request-activity.js');
+ const {setTimeout:delay}=await import('node:timers/promises');
+ const story={id:'a',title:'Fixture',revision:0,messages:1,identity:{character:'card'},updatedAt:'2026-01-01'};
+ for(const mode of ['global','chats']){
+  const activity=createRequestActivity(),job=activity.begin('POST','/api/stories/search');
+  let entered=false;
+  async function wait(signal){assert.equal(signal,job.controller.signal);entered=true;while(!signal.aborted)await delay(2);signal.throwIfAborted()}
+  const f=createSceneFinder({list:async({signal})=>{assert.equal(signal,job.controller.signal);if(mode==='global')await wait(signal);return {stories:[story],warnings:0}},creationDates:async(_rows,signal)=>wait(signal),async *searchRows(){assert.fail('No reads after cancellation')}});
+  const task=(async()=>{try{await (mode==='global'?f.search({query:'needle'},job.controller.signal):f.chatSearch({query:'needle',character:'card',sort:'created'},job.controller.signal))}finally{job.finish()}})();
+  const rejected=assert.rejects(task,/Search stopped for update/);
+  while(!entered)await delay(2);
+  assert.equal(await activity.cancelSearches(1000),true);await rejected;
+  assert.equal(activity.summary().searches,0);
+ }
+});

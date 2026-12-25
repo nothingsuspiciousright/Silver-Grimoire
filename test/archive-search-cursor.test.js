@@ -34,3 +34,31 @@ test('real saved lazy archive returns exact cursor results and persistent bloom 
  const hits=[];cursor=null;do{const page=await reopened.search({query:'редкая метка',limit:1,cursor});hits.push(...page.hits);cursor=page.next}while(cursor);
  assert.deepEqual(hits.map(x=>x.index),rows.map((r,i)=>r.mes.startsWith('редкая')?i:-1).filter(i=>i>=0));assert.equal((await n.snapshot(story.id)).lazy,true);
 });
+
+test('updater cancellation settles a lazy archive reader stalled on an incomplete JSONL line',async()=>{
+ const {PassThrough}=await import('node:stream');
+ const {createRequestActivity}=await import('../lib/request-activity.js');
+ const {setTimeout:delay}=await import('node:timers/promises');
+ const st={dev:1n,ino:2n,size:100n,mtimeNs:3n,ctimeNs:4n};
+ const stream=new PassThrough();let closed=false,opened;
+ const ready=new Promise(r=>opened=r);
+ const reader=createArchiveSearchCursor({openFile:async()=>({stat:async()=>st,createReadStream(){opened();return stream},async close(){closed=true}})});
+ const activity=createRequestActivity(),job=activity.begin('POST','/api/stories/search');
+ const task=(async()=>{try{for await(const row of reader('synthetic.jsonl',st,0,job.controller.signal))assert.fail('Partial row must not be emitted')}finally{job.finish()}})();
+ const rejected=assert.rejects(task,/Search stopped for update/);
+ try{
+  await ready;stream.write('{"mes":"incomplete');await delay(5);
+  assert.equal(activity.summary().searches,1);
+  assert.equal(await activity.cancelSearches(1000),true);
+  await rejected;assert.equal(activity.summary().searches,0);assert.equal(stream.destroyed,true);assert.equal(closed,true);
+ }finally{stream.destroy()}
+});
+
+test('abort during archive reader setup closes the file without waiting for any stream data',async()=>{
+ const {PassThrough}=await import('node:stream');
+ const ac=new AbortController(),st={dev:1n,ino:2n,size:100n,mtimeNs:3n,ctimeNs:4n},stream=new PassThrough();
+ let closed=false;
+ const reader=createArchiveSearchCursor({openFile:async()=>({stat:async()=>st,createReadStream(){ac.abort(new Error('cancel during setup'));return stream},async close(){closed=true}})});
+ await assert.rejects(async()=>{for await(const row of reader('synthetic.jsonl',st,0,ac.signal))assert.fail('Unexpected row')},/cancel during setup/);
+ assert.equal(closed,true);assert.equal(stream.destroyed,true);
+});

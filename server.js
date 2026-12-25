@@ -744,11 +744,17 @@ const server=createServer(async(req,res)=>{
        }
        if(req.method==='POST'&&url.pathname==='/api/stories/search'){
         if(req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
-        let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8192)throw new LibraryError('Request too large',413);chunks.push(chunk)}
-        let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
-        if(!body||typeof body.query!=='string'||['cursor','character','persona','story','role','field','mode','trash','sort'].some(k=>body[k]!=null&&typeof body[k]!=='string'))throw new LibraryError('Invalid search');
-        const controller=activity.controller??new AbortController();res.once('close',()=>controller.abort());const timer=setTimeout(()=>controller.abort(),30000);
-        try{controller.signal.throwIfAborted();if(body.mode==='index')await sceneFinder.waitForBackground?.();const value=await (body.mode==='chats'?sceneFinder.chatSearch(body,controller.signal):sceneFinder.search(body,controller.signal));if(!res.destroyed)json(res,200,value)}finally{clearTimeout(timer)}return;
+        const controller=activity.controller??new AbortController(),signal=controller.signal;
+        const closed=()=>controller.abort();res.once('close',closed);const timer=setTimeout(closed,30000);
+        try{
+         signal.throwIfAborted();
+         let n=0,chunks=[];for await(const chunk of req){signal.throwIfAborted();n+=chunk.length;if(n>8192)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+         signal.throwIfAborted();let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+         if(!body||typeof body.query!=='string'||['cursor','character','persona','story','role','field','mode','trash','sort'].some(k=>body[k]!=null&&typeof body[k]!=='string'))throw new LibraryError('Invalid search');
+         if(body.mode==='index')await sceneFinder.waitForBackground?.();
+         signal.throwIfAborted();const value=await (body.mode==='chats'?sceneFinder.chatSearch(body,signal):sceneFinder.search(body,signal));signal.throwIfAborted();if(!res.destroyed)json(res,200,value);
+        }catch(e){if(!signal.aborted)throw e;if(!res.destroyed&&!res.headersSent)json(res,409,{error:'Поиск остановлен.'})}
+        finally{clearTimeout(timer);res.removeListener('close',closed)}return;
        }
        if(req.method==='GET'&&url.pathname==='/api/stories'){json(res,200,await narrative.list());return}
        if(req.method==='POST'&&valid&&p.length===5&&p[4]==='materialize'){
