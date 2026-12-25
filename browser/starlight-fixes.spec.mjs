@@ -22,9 +22,12 @@ test('changing the target replans without API generation and deleting a draft pa
  await expect(compress).toBeVisible();
  await page.getByText('Расширенные настройки',{exact:true}).click();
  const target=page.getByLabel('Recaps per volume',{exact:true});
- await expect(page.getByText('При обычном чередовании 40 рекапов охватывают примерно 80 сообщений переписки.',{exact:false})).toBeVisible();
+ const estimate=page.locator('#recap-volume-estimate');
+ await expect(estimate).toContainText('2 рекапа ≈ 4 сообщения');
+ const samples=await target.evaluate(input=>{const original=input.value,result=[];for(const value of ['20','60','', '201', '1']){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));result.push(document.getElementById(input.getAttribute('aria-describedby')).textContent)}input.value=original;input.dispatchEvent(new Event('input',{bubbles:true}));return result});
+ expect(samples[0]).toContain('20 рекапов ≈ 40 сообщений');expect(samples[1]).toContain('60 рекапов ≈ 120 сообщений');expect(samples[2]).not.toContain('≈');expect(samples[3]).not.toContain('≈');expect(samples[4]).toContain('1 рекап ≈ 2 сообщения');
  await target.fill('3');await target.blur();
- await expect(page.getByText(/2\/3 ready/)).toBeVisible();
+ await expect(page.getByText(/2\/3 ready/)).toBeVisible();await expect(estimate).toContainText('3 рекапа ≈ 6 сообщений');
  await expect(compress).toHaveCount(0);
  expect(requests).toEqual(['resize-draft']);
  await target.fill('1');await target.blur();

@@ -359,7 +359,13 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(s.evidenceQuarantine?.length)note(settings,'Спорные сведения отложены автоматически; их не нужно проверять для продолжения игры.');
    note(settings,'Activation is saved immediately for this chat. Original messages and Regex are never edited.');
    const recaps=field(settings,'Recaps per volume',cfg.recapsPerVolume??20,'number');recaps.min=1;recaps.max=200;
-   note(settings,'Лимит считается по ответам модели (рекап или оригинал), а не по всем сообщениям. Реплики пользователя входят в том, но не расходуют этот лимит. При обычном чередовании 40 рекапов охватывают примерно 80 сообщений переписки.');
+   const recapEstimate=el('p','panel-note');recapEstimate.id='recap-volume-estimate';recaps.setAttribute('aria-describedby',recapEstimate.id);settings.append(recapEstimate);
+   const recapPlural=new Intl.PluralRules('ru'),recapHelp='Лимит считается по ответам модели (рекап или оригинал), а не по всем сообщениям. Реплики пользователя входят в том, но не расходуют этот лимит.';
+   function updateRecapEstimate(){
+    const n=recaps.valueAsNumber,word=(v,forms)=>forms[recapPlural.select(v)]??forms.many;
+    recapEstimate.textContent=recapHelp+(Number.isInteger(n)&&n>=1&&n<=200?' При обычном чередовании: '+n+' '+word(n,{one:'рекап',few:'рекапа',many:'рекапов'})+' ≈ '+(n*2)+' '+word(n*2,{one:'сообщение',few:'сообщения',many:'сообщений'})+' переписки.':'');
+   }
+   recaps.addEventListener('input',updateRecapEstimate);updateRecapEstimate();
    const recent=field(settings,'Keep recent messages (total)',global?.recent??s.recent,'number');recent.min=1;recent.max=1000;
    shared=chronicleProfile(settings,global??s.chronicleAux??null);
    const scopeLabel=el('p','chronicle-status',global?'✧ Shared settings · saved for every chat':'✧ Shared settings · first edit or action saves for every chat');settings.append(scopeLabel);
