@@ -143,3 +143,23 @@ test('search reports localized bounded read failure reasons without exposing raw
  assert.deepEqual(result.errors.map(x=>[x.reason,x.fromMessage]),[['Некорректная JSON-запись истории',2],['Не найден файл или ревизия истории',1],['Контрольная сумма исходных данных не совпала',1]]);
  assert.doesNotMatch(JSON.stringify(result),/secret raw fragment|private\/path/);
 });
+
+test('anonymous imported timestamp branches group exact content hits without claiming lineage or conflating equal excerpts',async()=>{
+ const title=i=>`Branch #${i} - 2025-10-02@21h33m23s`;
+ const base={revision:0,source:'imported',identity:{character:'fixture'},messages:2,updatedAt:'2026-01-01'};
+ const stories=[1,2,3,4,5,6,7,8].map(i=>({...base,id:String(i),title:title(i)}));
+ stories[4].parent={id:'1',message:null}; // native clone is independent
+ stories[5].identity={character:'another'};
+ stories[6].title='An unrelated named chat';
+ stories[7].source=null; // native unimported story
+ const matched='The fictional lantern shines. '+('A long passage beyond the preview. '.repeat(20));
+ const finder=createSceneFinder({list:async()=>({stories,warnings:0}),async *searchRows(s,signal,start){
+  for(let i=start;i<2;i++)yield {index:i,row:{name:'Narrator',mes:i===0?'An opening scene.':matched+(s.id==='3'?'Different ending.':'Same ending.')}};
+ }});
+ const found=[];let cursor=null;do{const page=await finder.chatSearch({character:'fixture',query:'lantern',limit:1,cursor});found.push(...page.stories);cursor=page.next}while(cursor);
+ const hit=i=>found.find(s=>s.id===String(i));
+ assert.equal(found.length,7);assert.equal(hit(1).lineageId,'1');assert.equal(hit(2).lineageId,'2');
+ assert.match(hit(1).identicalMatchKey,/^[a-f0-9]{64}$/);assert.equal(hit(1).identicalMatchKey,hit(2).identicalMatchKey);assert.equal(hit(1).identicalMatchKey,hit(4).identicalMatchKey);
+ assert.equal(hit(1).preview.text,hit(3).preview.text);assert.notEqual(hit(1).identicalMatchKey,hit(3).identicalMatchKey);
+ for(const i of [5,7,8])assert.equal(hit(i).identicalMatchKey,undefined);
+});

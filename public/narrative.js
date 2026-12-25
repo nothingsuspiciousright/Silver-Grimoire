@@ -807,14 +807,15 @@ export function mountCharacterChats(parent,characterId,close){
  const guard=()=>root.isConnected&&(!root.closest('dialog')||root.closest('dialog').open);
  const dialog=root.closest('dialog'),cleanup=()=>{sequence++;clearTimeout(searchTimer);searchController?.abort();observer.disconnect();dialog?.removeEventListener('close',cleanup)};
  const observer=new MutationObserver(()=>{if(!root.isConnected)cleanup()});observer.observe(parent,{childList:true,subtree:true});dialog?.addEventListener('close',cleanup,{once:true});
- // Families are server-verified. Similar titles and snippets are not evidence
- // of common ancestry; each real chat retains its own card and actions.
+ // Families are server-verified; imported anonymous branches may instead
+ // share an exact full-message match. Neither means the chats are merged.
  function addSearchStories(session,stories){
   for(const s of stories){
-   const verified=typeof s.lineageId==='string'&&!!s.lineageId,key=JSON.stringify([verified?'lineage':'story',verified?s.lineageId:s.id]);
+   const exact=s.match?.kind==='content'&&Number.isInteger(s.match.index)&&/^[a-f0-9]{64}$/.test(s.identicalMatchKey??''),verified=typeof s.lineageId==='string'&&!!s.lineageId;
+   const key=JSON.stringify(exact?['match',s.identicalMatchKey]:[verified?'lineage':'story',verified?s.lineageId:s.id]);
    let family=session.families.get(key);
-   if(!family){family={key,title:verified?s.lineageTitle||s.title:s.title,stories:new Map(),page:0};session.families.set(key,family)}
-   if(verified&&s.lineageTitle)family.title=s.lineageTitle;
+   if(!family){family={key,title:exact?'Совпадение №'+(s.match.index+1):verified?s.lineageTitle||s.title:s.title,stories:new Map(),page:0};session.families.set(key,family)}
+   if(!exact&&verified&&s.lineageTitle)family.title=s.lineageTitle;
    if(!family.stories.has(s.id))session.total++;
    family.stories.set(s.id,s);
   }

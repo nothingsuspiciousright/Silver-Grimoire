@@ -130,3 +130,28 @@ test('Scene Finder error drawer downloads an original and shows text-free local 
  expect(download.suggestedFilename()).toBe('Broken fictional archive.diagnostic.jsonl');
  const {readFile}=await import('node:fs/promises');expect(await readFile(await download.path(),'utf8')).toBe(raw);await expect(drawer).toContainText('История не изменена');
 });
+
+test('real imported anonymous timestamp branches collapse identical full matches across pages, not merely identical snippets',async({page})=>{
+ await page.goto('/');
+ const marker='fixture'+randomUUID().replaceAll('-',''),headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const post=async(path,data)=>{const r=await page.request.post('/api/'+path,{headers,data});expect(r.ok()).toBeTruthy();return r.json()};
+ const character=await post('identity',{kind:'character',payload:{name:'Anonymous '+marker}});
+ const shared='A lantern '+marker+' '+('Fictional details after the excerpt. '.repeat(12));
+ const imported=async(i,tail)=>{
+  const title=`Branch #${i} - 2025-10-02@21h33m23s`,data=Buffer.from(JSON.stringify({name:'Narrator',is_user:false,mes:shared+tail})+'\n');
+  const r=await page.request.post('/api/library/import',{headers:{...headers,'Content-Type':'application/octet-stream','X-Starlight-Filename':encodeURIComponent(title+'.jsonl')},data});expect(r.ok()).toBeTruthy();
+  const {entry}=await r.json();return post('stories',{source:entry.id,title,binding:{character:character.id}});
+ };
+ const a=await imported(10,'same ending'),b=await imported(11,'same ending'),c=await imported(12,'different ending');
+ // Keep actual server search, but force one hit per cursor to test the merge.
+ await page.route('**/api/stories/search',r=>r.continue({postData:JSON.stringify({...r.request().postDataJSON(),limit:1})}));
+ await page.evaluate(async id=>{const {mountCharacterChats}=await import('/narrative.js');const host=document.createElement('div');host.id='test-anonymous-branches';document.body.append(host);mountCharacterChats(host,id,()=>host.remove())},character.id);
+ const host=page.locator('#test-anonymous-branches'),search=host.getByLabel('Поиск по названиям и содержимому чатов персонажа');
+ await expect(host.locator('.character-chat-card')).toHaveCount(3);await search.fill(marker);
+ const family=host.locator('.character-chat-family');await expect(family).toHaveCount(1);await expect(family.locator('summary')).toContainText('Совпадение №1');await expect(family.locator('summary')).toContainText('Чаты · 2');
+ await expect(host.locator('.character-chat-rows > .character-chat-card .character-chat-title')).toHaveText(c.title);
+ await family.locator('summary').click();await expect(family.locator('.character-chat-title')).toHaveCount(2);
+ expect((await family.locator('.character-chat-title').allTextContents()).sort()).toEqual([a.title,b.title].sort());
+ await expect(family.locator('.character-chat-preview')).toHaveText(['#1 · К совпадению','#1 · К совпадению']);
+ await host.getByRole('button',{name:'Очистить поиск',exact:true}).click();await expect(family).toHaveCount(0);await expect(host.locator('.character-chat-card')).toHaveCount(3);
+});
