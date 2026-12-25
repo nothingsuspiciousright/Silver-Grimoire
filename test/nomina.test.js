@@ -197,3 +197,56 @@ test('Nomina author spelling persists while a reset removes only aliases owned b
  const v={id:'v',source:[ref]};removeVolumeEvidence(s,v,[ref],{resetApproved:true});
  assert.equal(s.entities[0].canonicalByUser,true);assert.equal(s.entities[0].id,'a');assert.equal(s.entities[0].sourcedAliases,undefined);assert.equal(s.entities[0].aliasProofs[0].name,'Willow');
 });
+
+test('Nomina public bilingual single-name overlap is covered after full pair approval, in either verdict order',async()=>{
+ const originals=[{mes:'<ru>Оливер улыбнулся. Мира кивнула.</ru><en>Oliver smiled. Mira nodded.</en>'},{mes:'<ru>Оливер⠀Грей и Мира⠀Вейл вошли.</ru><en>Oliver⠀Gray and Mira⠀Vale entered.</en>'},{mes:'Latest'}];
+ const refs=originals.map((_,i)=>({id:'r'+i,hash:'h'+i})),read=async r=>originals[refs.indexOf(refs.find(x=>x.id===r.id))];
+ const pairs=[{message:1,en:'Oliver',ru:'Оливер',quote:'Oliver',ruQuote:'Оливер'},{message:1,en:'Mira',ru:'Мира',quote:'Mira',ruQuote:'Мира'},{message:2,en:'Oliver Gray',ru:'Оливер Грей',quote:'Oliver Gray',ruQuote:'Оливер Грей'},{message:2,en:'Mira Vale',ru:'Мира Вейл',quote:'Mira Vale',ruQuote:'Мира Вейл'}];
+ for(const reverse of [false,true]){
+  let s={...emptyMemory(),mode:'chronicle',recent:1};
+  const act=async a=>s=await memoryAction(s,a,refs,read);
+  await act({type:'volume-draft',from:1,to:2});
+  await act({type:'volume-generated-apply',id:s.draft.id,text:'History [m1] [m2]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],names:pairs}});
+  assert.equal(s.candidates.length,4);
+  const items=s.candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Public spelling',privacy:'public'}));
+  await act({type:'evidence-audit',items:reverse?items.reverse():items});
+  assert.equal(s.evidenceQuarantine.length,0);
+  assert.deepEqual(s.entities.map(e=>e.en).sort(),['Mira Vale','Oliver Gray']);
+  assert(s.entities.every(e=>!e.aliases_en.length&&!e.aliases_ru.length&&e.aliasProofs.length===2));
+  const {validatedNominaAliases}=await import('../lib/nomina.js');
+  const map=new Map(refs.map((r,i)=>[r.id,{row:originals[i],hash:r.hash,index:i}]));
+  const mell=s.entities.find(e=>e.en==='Mira Vale');
+  assert.deepEqual(validatedNominaAliases(mell,map).aliases_ru,['Мира']);
+  assert.deepEqual(validatedNominaAliases(mell,map).aliases_en,['Mira']);
+  assert.deepEqual(validatedNominaAliases(mell,new Map()).aliases_ru,[]);
+  assert.doesNotMatch(nominaProjection([validatedNominaAliases(mell,map),{id:'other',en:'Mira West',ru:'Мира Уэст'}]),/"variants":\["Mira"/);
+  assert.equal(s.evidenceReport.results.filter(x=>x.status==='consolidated').length,2);
+  assert.equal(s.facts.length,0);
+ }
+});
+
+test('manual approval resolves already covered Nomina spelling without a duplicate or API call, but genuine ambiguity stays',async()=>{
+ const source={mes:'<ru>Мира кивнула.</ru><en>Mira nodded.</en>'};
+ const p={message:1,en:'Mira',ru:'Мира',quote:'Mira',ruQuote:'Мира'};
+ const refs=[ref,{id:'recent',hash:'b'}],read=async r=>r.id==='one'?source:{mes:'Latest'};
+ async function setup(dictionary){
+  let s={...emptyMemory(),mode:'chronicle',recent:1};importNomina(s,dictionary);
+  const act=async a=>s=await memoryAction(s,a,refs,read);
+  await act({type:'volume-draft',from:1,to:1});
+  await act({type:'volume-generated-apply',id:s.draft.id,text:'History [m1]',jobId:'fixture',finish:'stop',bundledEvidence:{kind:'both',items:[],questions:[],names:[p]}});
+  const c=s.candidates[0];
+  await act({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Name overlap'}]});
+  return {s,c};
+ }
+ for(const [dict,covered] of [['Mira Vale — Мира Вейл',true],['Mira Vale — Мира Вейл\nMira West — Мира Уэст',false],['Mira Vale — Майра Вейл',false]]){
+  const {s,c}=await setup(dict),before=structuredClone(s.entities);
+  const next=await memoryAction(s,{type:'evidence-quarantine-review',items:[{id:c.id,decision:'approve'}]},refs,read);
+  if(covered){assert.equal(next.entities.length,1);assert.equal(next.entities[0].id,before[0].id);assert.deepEqual(next.entities[0].aliasProofs.map(p=>p.name),['Mira','Мира']);}else assert.deepEqual(next.entities,before);
+  assert.equal(next.evidenceReport.results[0].status,covered?'consolidated':'error');
+  assert.equal(next.evidenceQuarantine.length,covered?0:1);
+ }
+ const {s,c}=await setup('Mira Vale — Мира Вейл');
+ const stale=await memoryAction(s,{type:'evidence-quarantine-review',items:[{id:c.id,decision:'approve'}]},[{...ref,hash:'changed'},refs[1]],read);
+ assert.equal(stale.evidenceReport.results[0].status,'error');
+ assert.equal(stale.evidenceQuarantine.length,1);
+});

@@ -825,7 +825,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
        if(result?.status==='error'){decisionStatus(retained+result.reason);return}
        const destination=c.kind==='entity'?'Имена':c.kind==='anima'?'Anima':'Genesis';
        const pending=(quarantine?fresh.memory.evidenceQuarantine:fresh.memory.candidates).some(x=>x.id===c.id);
-       decisionStatus(result?.status==='consolidated'&&!pending?'✓ Уже сохранено · '+destination:result?.status===decision&&!pending
+       decisionStatus(result?.status==='consolidated'&&!pending?(result.reason?.startsWith('Короткое имя добавлено')?'✓ Короткое имя добавлено · '+destination:'✓ Уже сохранено · '+destination):result?.status===decision&&!pending
         ?approve?'✓ Подтверждено · '+destination:'✓ Отклонено вручную'
         :'Проверь сохранённое решение в отчёте');
        if(quarantine&&!fresh.memory.evidenceQuarantine.length)reviewing=false;
