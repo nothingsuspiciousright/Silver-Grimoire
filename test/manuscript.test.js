@@ -309,13 +309,17 @@ test('white surf accepts coastal textures and standalone shore and sand, but not
  ])assert.deepEqual(headerEffects(fields),want,JSON.stringify(fields));
 });
 
-test('Composer frost uses a complete current header, prioritizes indoor temperature and ignores recap text',async()=>{
+test('Composer frost mirrors explicit header frost, otherwise prioritizes indoor temperature and ignores recap text',async()=>{
  const {composerFrostScene}=await import('../public/composer-frost.js');
  const header=(fields)=>'<mobile_header '+fields+' />';
  assert.equal(composerFrostScene(header('outdoor="−8°C" weather="Метель"')),true);
  assert.equal(composerFrostScene(header('indoor="21°C" outdoor="-20°C" weather="Снег"')),false);
  assert.equal(composerFrostScene(header('indoor="—" outdoor="11°C" weather="Пасмурно"')),false);
  assert.equal(composerFrostScene(header('weather="Иней"')),true);
+ assert.equal(composerFrostScene(header('indoor="21°C" outdoor="-5°C" weather="Ясный морозный вечер, тонкий иней на стеклах"')),true);
+ assert.equal(composerFrostScene(header('indoor="22°C" outdoor="-5°C" atmosphere="Icy window, frost patterns"')),true);
+ assert.equal(composerFrostScene(header('indoor="21°C" outdoor="-5°C" weather="Иней растаял"')),false);
+ assert.equal(composerFrostScene(header('indoor="21°C" weather="Без инея"')),false);
  assert.equal(composerFrostScene(header('outdoor="32°F"')),true);
  assert.equal(composerFrostScene(header('weather="Без снега"')),false);
  assert.equal(composerFrostScene('<mobile_header weather="Метель"'),null);

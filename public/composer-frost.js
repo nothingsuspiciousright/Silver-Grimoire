@@ -90,9 +90,11 @@ export function composerFrostScene(text){
  const effects=headerEffects(fields);
  const cue=[values.weather,values.atmosphere,values.ambience,values.ambient].filter(Boolean).join(' · ');
  const cold=/(?:^|[^\p{L}])(?:мороз[а-яё]*|заморозк[а-яё]*|иней|инея|изморозь|freezing|frosty|frost|subzero)(?![\p{L}])/iu.test(cue)&&!/(?:без мороза|мороз отступил|иней растаял|no frost|frost melted)/iu.test(cue);
- const wintry=effects.includes('snow')||effects.includes('frost')||cold;
- // Indoor temperature is authoritative: a heated room does not freeze
- // merely because snow is falling outside.
+ // Explicit frost in the header is also a decorative cue for the composer,
+ // even when the room is warm (e.g. ice crystals on the window).
+ if(effects.includes('frost'))return true;
+ const wintry=effects.includes('snow')||cold;
+ // Otherwise indoor temperature takes precedence over outdoor winter weather.
  if(indoor!==null)return indoor<=0||(indoor<=3&&wintry);
  if(outdoor!==null)return outdoor<=0||(outdoor<=3&&wintry);
  return wintry;

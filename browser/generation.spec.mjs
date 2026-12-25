@@ -282,10 +282,10 @@ test('Composer expands to three complete lines, scrolls longer drafts and keeps 
  await page.setViewportSize({width:390,height:844});await page.goto('/');await openLegacyArchive(page);
  const title='Frost '+randomUUID();await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill(title);
- await page.locator('#narrative-text').fill('<mobile_header location="Garden" outdoor="-10°C" weather="Snow" /><ru>Winter.</ru>');
+ await page.locator('#narrative-text').fill('<mobile_header location="Kitchen" indoor="21°C" outdoor="-5°C" weather="Ясный морозный вечер, тонкий иней на стеклах" /><ru>Winter.</ru>');
  await page.locator('#narrative-confirm').click();
  const draft=page.locator('#narrative-draft'),frost=page.locator('.composer>.composer-line>.composer-frost-layer');
- await expect(draft).toBeEnabled();await expect(frost).toHaveAttribute('data-visible','true');
+ await expect(draft).toBeEnabled();await expect(page.locator('.message .manuscript-header.header-weather-frost')).toBeVisible();await expect(frost).toHaveAttribute('data-visible','true');
  await expect(draft).toHaveCSS('height','20px');
  await draft.fill('First\nSecond');await expect(draft).toHaveCSS('height','40px');
  await draft.fill('First\nSecond\nThird');await expect(draft).toHaveCSS('height','60px');
