@@ -12,7 +12,7 @@
 
 **Public beta · v0.5.0-beta.1 · Node.js 22+ · AGPL-3.0-only**
 
-> Silver Grimoire is a public beta under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. The `main` branch carries the tested beta; ongoing development takes place on [`experiment/silly-streaming`](https://github.com/nothingsuspiciousright/Silver-Grimoire/tree/experiment/silly-streaming).
+> Silver Grimoire is a public beta under active stabilization, not a certified stable release. Keep backups and try it on a copy of your library first. The `main` branch carries the tested beta; ongoing development takes place on [`dev`](https://github.com/nothingsuspiciousright/Silver-Grimoire/tree/dev).
 
 [Quick start](docs/QUICKSTART.md) · [Быстрый старт](docs/QUICKSTART.ru.md) · [How it works](docs/ARCHITECTURE.md) · [SillyTavern compatibility](#sillytavern-compatibility) · [Offline test laboratory](docs/release-laboratory.md) · [Current release gates](docs/FINAL-ASCENSION.md)
 
@@ -89,7 +89,7 @@ npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 npm start
 ```
 
-To follow ongoing development instead of the main snapshot, clone with `--branch experiment/silly-streaming`.
+To follow ongoing development instead of the main snapshot, clone with `--branch dev`. If you already track the former `experiment/silly-streaming` branch, see the [one-time branch migration](docs/UPDATER.md#development-branch-rename).
 
 Open **http://127.0.0.1:8787**. On Android run the commands inside Termux; on Windows the included `Start-Starlight.bat` launcher is another option. The launcher can install missing pinned runtime dependencies; the optional original SillyTavern gateway has its own setup and verification. No API key is needed for the test laboratory.
 

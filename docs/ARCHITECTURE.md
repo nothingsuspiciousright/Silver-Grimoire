@@ -115,6 +115,7 @@ The next validation boundaries are physical Android performance, actual provider
 
 ## Branch policy
 
-- `experiment/silly-streaming`: ongoing development, experiments, regression fixes and changes.
+- `dev`: ongoing development, experiments, regression fixes and changes (renamed from `experiment/silly-streaming`).
+- `archive/dev-first-light-0.0.2` and `archive/dev-eternal-memory-evidence-hardening`: preserved historical development branches.
 - `main`: tested public beta, including diagnostic tooling; future release snapshots are promoted here after acceptance.
-- The beta is a prerelease, not a stable release or a production-readiness claim. Existing tracked development installations stay on their chosen branch.
+- The beta is a prerelease, not a stable release or a production-readiness claim. Existing installations of the renamed development branch need a [one-time tracking update](UPDATER.md#development-branch-rename); other installations stay on their chosen branch.

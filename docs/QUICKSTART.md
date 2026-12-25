@@ -5,7 +5,7 @@
 **Silver Grimoire · Quick start**  
 [Русский](QUICKSTART.ru.md) · [Project home](../README.md)
 
-> Public beta. Try it on a separate library first and keep backups. These steps install the tested `main` branch; ongoing development is on `experiment/silly-streaming`. They do not replace your existing SillyTavern installation.
+> Public beta. Try it on a separate library first and keep backups. These steps install the tested `main` branch; ongoing development is on `dev`. They do not replace your existing SillyTavern installation.
 
 ## 1 · Install and open the Grimoire
 

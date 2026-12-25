@@ -2,7 +2,7 @@
 
 ## ✧ Living Roadmap — 2026-12-20
 
-**Working branch:** `experiment/silly-streaming` (owner confirmed). Version in package.json: 0.5.0-dev.10. Keep main untouched. This section is the current navigation layer; historical plans below remain preserved. [Final Ascension](docs/FINAL-ASCENSION.md) remains the acceptance register, [HANDOFF](HANDOFF.md) the development journal, and [TODO](TODO.md) the detailed scope. No duplicate independent acceptance checklist.
+**Working branch:** `dev` (renamed from `experiment/silly-streaming` on 25 December 2026; owner confirmed). Version in package.json: 0.5.0-beta.1. Promote reviewed snapshots to main only with owner approval. This section is the current navigation layer; historical plans below remain preserved. [Final Ascension](docs/FINAL-ASCENSION.md) remains the acceptance register, [HANDOFF](HANDOFF.md) the development journal, and [TODO](TODO.md) the detailed scope. No duplicate independent acceptance checklist.
 
 ### Current checkpoint and evidence
 
