@@ -65,10 +65,11 @@ test('saved swipe does not reload unchanged reader rows',async({page})=>{
 });
 
  test('Chronicle current settings resolves the universal connection and explicit auxiliary profile',async({page})=>{
-  await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'global',name:'Global',endpoint:'https://example.invalid/v1',model:'global-model',media:true},{id:'story',name:'Story',endpoint:'https://example.invalid/v1',model:'story-model',media:true}],selected:'global',stories:{fixture:'story',manual:null}})));
+  await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'global',name:'Global',endpoint:'https://example.invalid/v1',model:'global-model',media:true,stream:false},{id:'story',name:'Story',endpoint:'https://example.invalid/v1',model:'story-model',media:true,stream:false}],selected:'global',stories:{fixture:'story',manual:null}})));
   await page.goto('/');
-  const result=await page.evaluate(async()=>{const {chronicleConnection,CURRENT_AUX_PROFILE}=await import('/connections.js');return [chronicleConnection(CURRENT_AUX_PROFILE,'fixture'),chronicleConnection(CURRENT_AUX_PROFILE,'another'),chronicleConnection(CURRENT_AUX_PROFILE,'manual'),chronicleConnection('story','fixture')]});
+  const result=await page.evaluate(async()=>{const {chronicleConnection,CURRENT_AUX_PROFILE,selectedConnection,auxiliaryConnection}=await import('/connections.js');return [chronicleConnection(CURRENT_AUX_PROFILE,'fixture'),chronicleConnection(CURRENT_AUX_PROFILE,'another'),chronicleConnection(CURRENT_AUX_PROFILE,'manual'),chronicleConnection('story','fixture'),selectedConnection('fixture'),auxiliaryConnection('story')]});
   expect(result[0].model).toBe('global-model');expect(result[0].media).toBe(false);expect(result[0].key).toBe('');expect(result[1].model).toBe('global-model');expect(result[2].model).toBe('global-model');expect(result[3].model).toBe('story-model');
+  expect(result.map(x=>x.stream)).toEqual([true,true,true,true,false,false]);
  });
 
 test('Velvet streaming retains latest lazy recap and transfers saved fold ownership',async({page})=>{
@@ -336,10 +337,10 @@ test('Lyric of the Stars hides received stream deltas until the authoritative sa
 // the upstream response finishes, while Chromium closes/reopens the document.
 async function backgroundProvider(stream,{prefix='Background first ',suffix='finished'}={}){
  const {createServer}=await import('node:http');
- let calls=0,closed=false,response=null;
+ let calls=0,closed=false,response=null,lastPayload=null;
  const server=createServer(async(req,res)=>{
   if(!req.url.endsWith('/chat/completions')){res.writeHead(404);res.end();return}
-  for await(const _ of req){}
+  let raw='';for await(const bytes of req)raw+=bytes.toString();lastPayload=JSON.parse(raw);
   calls++;response=res;
   res.on('close',()=>{closed=true});
   if(stream){
@@ -348,7 +349,7 @@ async function backgroundProvider(stream,{prefix='Background first ',suffix='fin
   }
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
- return {endpoint:'http://127.0.0.1:'+server.address().port+'/v1',get calls(){return calls},get closed(){return closed},
+ return {endpoint:'http://127.0.0.1:'+server.address().port+'/v1',get calls(){return calls},get closed(){return closed},get payload(){return lastPayload},
   finish(){if(!response||response.destroyed)return;if(stream)response.end('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:suffix},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');else response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({model:'mock',choices:[{message:{content:'Background finished'},finish_reason:'stop'}]}))},
   fail(){if(response&&!response.destroyed)response.end('data: '+JSON.stringify({error:{code:'server_error',message:'upstream interrupted'}})+'\n\n')},
   close(){server.closeAllConnections();return new Promise(resolve=>server.close(resolve))}
@@ -935,14 +936,14 @@ for(const scenario of ['complete','fallback','interrupted','partial'])isolatedTe
  await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
  const config={profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:false,askBeforeGeneration:true,autoExtractEvidence:true,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,auditorMode:'intelligent'};
  await post('chronicle/settings',{revision:0,settings:config});
- await page.evaluate(()=>{localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}))});
+ await page.evaluate(()=>{localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream:false,keyless:true}],selected:'fixture',stories:{}}))});
  await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
  let confirms=0,starts=0,commits=0,extractions=0,audits=0,job=null;
  page.on('dialog',d=>{confirms++;void d.accept()});
  await page.route('**/api/chronicle?story=*',async route=>{const r=await route.fetch(),v=await r.json();await route.fulfill({response:r,json:{...v,job}})});
  await page.route('**/api/chronicle',async route=>{
   const body=route.request().postDataJSON();
-  expect(body.op).toBe('start');starts++;story={...story,revision:body.revision};expect(body.includeEvidence).toBe(true);expect(body.finalize).toBe(true);expect(body.autoApply).toBe(true);
+  expect(body.op).toBe('start');starts++;story={...story,revision:body.revision};expect(body.includeEvidence).toBe(true);expect(body.finalize).toBe(true);expect(body.connection.stream).toBe(true);expect(body.autoApply).toBe(true);
   job={id:'mock-job',kind:'chronicle',draftId:body.draftId,text:'The bell rang. [m1]',from:1,to:1,status:scenario==='interrupted'?'interrupted':'ready',finish:scenario==='interrupted'?'length':'stop'};
   const events=[{type:'job',job},{type:'saved',job}];
   if(scenario!=='interrupted'){commits++;
@@ -954,7 +955,7 @@ for(const scenario of ['complete','fallback','interrupted','partial'])isolatedTe
  });
  const {auditFingerprint}=await import('../lib/astral-auditor.js');
  await page.route('**/api/evidence/extract',async route=>{
-  const body=route.request().postDataJSON();
+  const body=route.request().postDataJSON();expect(body.connection.stream).toBe(true);
   const m=await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json();
   if(!body.auditOnly){expect(scenario).toBe('fallback');extractions++;await mutate({type:'evidence-batch',origin:'model',volumeId:m.memory.volumes[0].id,kind:body.kind,from:body.from,to:body.to,items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:text,text}]});await route.fulfill({json:{revision:story.revision,range:{from:body.from,to:body.to},auditStatus:'pending',report:{}}});return}
   audits++;const c=m.memory.candidates.find(x=>x.origin==='model');
@@ -998,14 +999,14 @@ for(const scenario of ['panel','tab','stop','review','changed'])isolatedTest('Ch
   await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
   await post('chronicle/settings',{revision:0,settings:{profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:scenario!=='review',askBeforeGeneration:false,autoExtractEvidence:false,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,auditorMode:'manual'}});
   await mutate({type:'volume-draft',from:1,to:1});
-  await page.evaluate(endpoint=>{localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Loopback',endpoint,model:'mock',stream:true,keyless:true}],selected:'fixture',stories:{}}))},provider.endpoint);
+  await page.evaluate(endpoint=>{localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Loopback',endpoint,model:'mock',stream:false,keyless:true}],selected:'fixture',stories:{}}))},provider.endpoint);
   await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
   const open=async p=>{await p.locator('#orbit-toggle').click();await p.locator('#orbit-menu [data-panel=memory]').click()};
   const api=context.request;
   const status=async()=> (await (await api.get(origin+'/api/chronicle?story='+story.id,{headers})).json());
   const memory=async()=> (await (await api.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json()).memory;
   await open(page);await page.locator('.chronicle-dashboard').getByRole('button',{name:'✦ Сжать готовый том',exact:true}).click();
-  await expect.poll(()=>provider.calls).toBe(1);await expect.poll(async()=> (await status()).job?.status).toBe('running');
+  await expect.poll(()=>provider.calls).toBe(1);expect(provider.payload.stream).toBe(true);await expect.poll(async()=> (await status()).job?.status).toBe('running');
   await page.locator('#panel-close').click();
   await expect(page.locator('.chronicle-native')).toHaveCount(0);
   if(scenario==='tab'){await page.close();page=await context.newPage();await page.goto(origin);await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id)}

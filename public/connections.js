@@ -34,7 +34,12 @@ export async function narrativeConnection(story){
 }
 // Resolve on every auxiliary request, never copy or freeze the current RP profile.
 export const CURRENT_AUX_PROFILE='@current';
-export function chronicleConnection(choice,story){if(choice!==CURRENT_AUX_PROFILE)return auxiliaryConnection(choice);const p=selectedConnection(story);return p?{...p,key:'',media:false,webSearch:false,requestReasoning:false,saveReasoning:false,verbosity:''}:null}
+// Background memory needs a real provider stream even when RP displays poems
+// or requests a non-streamed reply. The saved RP profile is never modified.
+export function chronicleConnection(choice,story){
+ const p=choice===CURRENT_AUX_PROFILE?selectedConnection(story):auxiliaryConnection(choice);
+ return p?{...p,stream:true,key:'',media:false,webSearch:false,requestReasoning:false,saveReasoning:false,verbosity:''}:null
+}
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
 function field(host,label,value='',type='text'){const l=el('label',type==='checkbox'?'setting-toggle':'library-field',label),i=el('input');i.type=type;if(type==='checkbox')i.checked=!!value;else i.value=value??'';i.setAttribute('aria-label',label);l.append(i);host.append(l);return i}
