@@ -6,5 +6,5 @@ test('Appearance groups can collapse independently without resetting current val
 });
 test('Lore batch controls reflect the current selection',async({page})=>{
  await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await page.evaluate(async()=>{const {mountLoreEditor}=await import('/lore-editor.js');const host=document.createElement('div');host.id='lore-audit-fixture';document.getElementById('panel-content').prepend(host);mountLoreEditor(host,{entries:{0:{uid:0,comment:'Test',content:'Text',key:['key']}}})});
- const root=page.locator('#lore-audit-fixture');const enable=root.getByRole('button',{name:'Enable selected',exact:true});await expect(enable).toBeDisabled();await root.getByLabel('Select entry 0').check();await expect(enable).toBeEnabled();await root.getByRole('button',{name:'Снять выделение'}).click();await expect(enable).toBeDisabled();
+ const root=page.locator('#lore-audit-fixture');const enable=root.getByRole('button',{name:'Включить выбранные',exact:true});await expect(enable).toBeDisabled();await root.getByLabel('Выбрать запись 0').check();await expect(enable).toBeEnabled();await root.getByRole('button',{name:'Снять выделение'}).click();await expect(enable).toBeDisabled();
 });

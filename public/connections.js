@@ -57,7 +57,7 @@ export function mountConnections(parent,story){
   function updateActive(){const a=selectedConnection(story?.id);activeLabel.textContent='Активный профиль: '+(a?.name??'ручной режим')+(a&&!a.keyless?' · ключ из профиля':'');}
   updateActive();body.append(activeLabel);
    const safetyPanel=el('details','connection-help panel-card');safetyPanel.append(el('summary','','Gemini · Safety Settings'),el('p','panel-note','Общие пороги для всех native Gemini-подключений, включая новые модели и вспомогательные запросы. Встроенные ограничения Google остаются активными.'));body.append(safetyPanel);
-   const safetyLabels=['Block most · Low and above','Block some · Medium and above','Block few · High only','Off'];
+   const safetyLabels=['Блокировать большинство · низкий уровень и выше','Блокировать часть · средний уровень и выше','Блокировать только высокий уровень','Off'];
    const safetyInputs=geminiSafetySettings(state.geminiSafety).map(({category,threshold})=>[category,select(safetyPanel,category.replace('HARM_CATEGORY_','').replaceAll('_',' '),geminiSafetyThresholds.map((t,i)=>[t,safetyLabels[i]]),threshold)]);
    const safetyStatus=el('p','panel-note');safetyStatus.setAttribute('role','status');
    function saveSafety(policy){try{persist({...state,geminiSafety:geminiSafetyPolicy(policy)});safetyStatus.textContent='Общие настройки Gemini сохранены.';for(const [category,input] of safetyInputs)input.value=state.geminiSafety[category]}catch(e){safetyStatus.textContent=e.message}}
@@ -65,7 +65,7 @@ export function mountConnections(parent,story){
   const pick=select(body,'Профиль подключения',[['','Ручной режим'],...state.profiles.map(p=>[p.id,p.name]),['__new__','＋ Новый профиль']],id??selected?.id??'');
   pick.onchange=async()=>{const next=pick.value;pick.disabled=true;try{await flushIdentityEdits();if(next!=='__new__')persist({...state,selected:next||null,lastEdited:next||state.lastEdited});render(next)}catch(e){pick.value=profile.id??(id==='__new__'?'__new__':'');say(e.message)}finally{pick.disabled=false}};
   let profile=state.profiles.find(p=>p.id===pick.value)??blank();const draftId=profile.id??crypto.randomUUID(),card=el('div','panel-card');body.append(card);
-  const name=field(card,'Название подключения',profile.name),endpoint=field(card,'API Base URL',profile.endpoint),key=field(card,'API ключ','','password');
+  const name=field(card,'Название подключения',profile.name),endpoint=field(card,'Базовый URL API',profile.endpoint),key=field(card,'API ключ','','password');
   const keyStatus=el('p','panel-note credential-status');key.parentElement.after(keyStatus);let stored=false,storedAddress='',retained=false,endpointEditing=false,approvedOrigin='',declinedOrigin='',keyTicket=0,poolBusy=false,poolData={entries:[],attachedId:null,passwordConfigured:false};
   const vault=el('details','connection-help panel-card');vault.append(el('summary','','✧ Пул API-ключей'));keyStatus.after(vault);
   vault.append(el('p','panel-note','Ключи сохраняются независимо от профиля и библиотеки. При редактировании адреса ключ профиля сохраняется. На новом сервере его можно использовать после подтверждения.'));
@@ -134,7 +134,7 @@ export function mountConnections(parent,story){
   const keyless=field(card,'Сервер без API-ключа',profile.keyless===true,'checkbox');
   const adapt=field(card,'Разрешить преобразование внутренних system-блоков для native API',profile.adaptSystem===true,'checkbox');
  card.append(el('p','panel-note','Gemini и Anthropic не поддерживают произвольные system-роли внутри истории. Без разрешения несовместимый запрос остановится до отправки; с разрешением такие блоки станут явно помеченным user-текстом. При None OpenAI-compatible маршрут сохраняет роли.'));
- const post=select(card,'Prompt Post-Processing',[['preset','Как в пресете SillyTavern'],['none','None · исходные роли'],['merge','Merge consecutive roles'],['semi','Semi-strict · alternating roles'],['strict','Strict · user first, alternating roles'],['single','Single user message']],profilePromptMode(profile.promptPostProcessing));
+ const post=select(card,'Prompt Post-Processing',[['preset','Как в пресете SillyTavern'],['none','None · исходные роли'],['merge','Объединять соседние сообщения одинаковых ролей'],['semi','Полустрогий · чередующиеся роли'],['strict','Строгий · пользователь первым, затем чередование ролей'],['single','Одно сообщение пользователя']],profilePromptMode(profile.promptPostProcessing));
  card.append(el('p','panel-note','Режим задаёт формат сообщений. Модель задаёт профиль подключения.'));
   card.append(el('p','panel-note','Параметры генерации настраиваются в Prompt Engine · активный пресет.'));
   const saveStatus=el('p','panel-note');
@@ -239,7 +239,7 @@ export function mountConnections(parent,story){
    syncing=true;sync.disabled=true;paint();
    try{
     const response=await fetch('/api/models/sync',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:key.value,profileId:stored?draftId:undefined,keyless:keyless.checked,mode:discovery.value})});
-    const result=await response.json();if(!response.ok)throw Error(result.error||'Sync failed');
+    const result=await response.json();if(!response.ok)throw Error(result.error||'Не удалось синхронизировать');
     if(!Array.isArray(result.models))throw Error('Некорректный каталог');
     const old=catalogs[scope]??{},pins=old.pins??[];
     // Failed refresh must not erase the last successful catalog or favorite routes.

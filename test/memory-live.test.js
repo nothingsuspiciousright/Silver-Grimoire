@@ -31,10 +31,10 @@ test('quick audit button preserves count and becomes available again after each 
 
 import {memoryMetricsText} from '../public/memory-live.js';
 test('live memory metrics distinguish provider-reported zero from unavailable counts and show request duration and limit',()=>{
- assert.equal(memoryMetricsText({maxOutput:16000,usage:{completion_tokens:1420,reasoning_tokens:0},elapsedMs:12340}),'Output '+(1420).toLocaleString('ru-RU')+' · '+(12.3).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' с · Max '+(16000).toLocaleString('ru-RU')+' · Reasoning 0');
- assert.match(memoryMetricsText({maxOutput:16000,usage:null,elapsedMs:0}),/^Output — .*Reasoning —$/);
- assert.equal(memoryMetricsText(null),'Output — · — · Max — · Reasoning —');
- assert.match(memoryMetricsText({usage:{completion_tokens:8},maxOutput:16000,elapsedMs:500},1500),/Output 8 · 1,5 с/);
+ assert.equal(memoryMetricsText({maxOutput:16000,usage:{completion_tokens:1420,reasoning_tokens:0},elapsedMs:12340}),'Ответ '+(1420).toLocaleString('ru-RU')+' · '+(12.3).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' с · Лимит '+(16000).toLocaleString('ru-RU')+' · Рассуждения 0');
+ assert.match(memoryMetricsText({maxOutput:16000,usage:null,elapsedMs:0}),/^Ответ — .*Рассуждения —$/);
+ assert.equal(memoryMetricsText(null),'Ответ — · — · Лимит — · Рассуждения —');
+ assert.match(memoryMetricsText({usage:{completion_tokens:8},maxOutput:16000,elapsedMs:500},1500),/Ответ 8 · 1,5 с/);
 });
 
 test('terminal Evidence result survives a subsequent transport failure; incomplete streams are not success',async()=>{

@@ -49,7 +49,7 @@ export function mountLibrary(parent,close){
  // open operation whose guard will be invalidated by the pending search.
  search.oninput=()=>{clearTimeout(timer);catalogRequest?.abort();seq++;workingHost.replaceChildren();results.replaceChildren();pager.replaceChildren();tell('Поиск…','loading');timer=setTimeout(()=>load(0),200)};filter.onchange=sort.onchange=collection.onchange=()=>load(0);
  input.onchange=async()=>{if(busy)return;const files=Array.from(input.files||[]);input.value='';if(!files.length)return;busy=true;importBtn.disabled=true;report.replaceChildren();
-  const loading=beginLoading('Gathering stories…',{total:files.length,done:0,detail:'0 / '+files.length+' файлов обработано'});
+  const loading=beginLoading('Собираю истории…',{total:files.length,done:0,detail:'0 / '+files.length+' файлов обработано'});
   try{for(let i=0;i<files.length;i++){const f=files[i];if(!visible())break;tell('Импорт '+(i+1)+' / '+files.length+'…','loading');
    try{if(f.size>64*1048576)throw Error('Файл превышает 64 MiB');const data=await(await request('/api/library/import',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Starlight-Import':'1','X-Starlight-Filename':encodeURIComponent(f.name)},body:f})).json();report.append(node('p','',f.name+' — '+(data.duplicate?'уже в библиотеке':'сохранено')))}
    catch(e){report.append(node('p','library-error',f.name+' — '+e.message))}

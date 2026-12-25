@@ -21,7 +21,7 @@ test('changing the target replans without API generation and deleting a draft pa
  const compress=page.locator('.chronicle-dashboard').getByRole('button',{name:/Сжать готовый том/});
  await expect(compress).toBeVisible();
  await page.getByText('Расширенные настройки',{exact:true}).click();
- const target=page.getByLabel('Recaps per volume',{exact:true});
+ const target=page.getByLabel('Рекапов в томе',{exact:true});
  const estimate=page.locator('#recap-volume-estimate');
  await expect(estimate).toContainText('2 рекапа ≈ 4 сообщения');
  const samples=await target.evaluate(input=>{const original=input.value,result=[];for(const value of ['20','60','', '201', '1']){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));result.push(document.getElementById(input.getAttribute('aria-describedby')).textContent)}input.value=original;input.dispatchEvent(new Event('input',{bubbles:true}));return result});
@@ -31,7 +31,7 @@ test('changing the target replans without API generation and deleting a draft pa
  await expect(compress).toHaveCount(0);
  expect(requests).toEqual(['resize-draft']);
  await target.fill('1');await target.blur();
- await expect(page.getByText(/Draft ready · #1–1/)).toBeVisible();
+ await expect(page.getByText(/Черновик готов · #1–1/)).toBeVisible();
  await expect(compress).toBeVisible();
  expect(requests).toEqual(['resize-draft','resize-draft']);
  const d=page.locator('.memory-draft-panel');
@@ -121,13 +121,13 @@ test('Regex Studio flushes valid edits on close and restores invalid input separ
  await page.goto('/');await page.locator('.header-actions [data-panel=settings]').click();
  const studio=page.locator('.regex-studio'),open=async()=>{
   await page.locator('[data-section-key=regex]').click();
-  await studio.getByLabel('Open Moon',{exact:true}).click();
+  await studio.getByLabel('Открыть: Moon',{exact:true}).click();
  };
  const close=async()=>{await page.locator('#panel-close').click();await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas')};
  await open();await expect(studio.getByText(/Apply script edits|Test this script|Regex Tester|Test script/i)).toHaveCount(0);
- await studio.getByLabel('Replace With',{exact:true}).fill('saved');await close();
+ await studio.getByLabel('Заменить на',{exact:true}).fill('saved');await close();
  expect(g.rules[0]).toMatchObject({replaceString:'saved',foreign:'keep'});
- await open();const find=studio.getByLabel('Find Regex',{exact:true});await find.fill('/[broken/g');await close();
+ await open();const find=studio.getByLabel('Найти по Regex',{exact:true});await find.fill('/[broken/g');await close();
  expect(g.rules[0].findRegex).toBe('/moon/g');
  await open();await expect(find).toHaveValue('/[broken/g');await find.fill('/sun/i');await close();
  expect(g.rules[0].findRegex).toBe('/sun/i');

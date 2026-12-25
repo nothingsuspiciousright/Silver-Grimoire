@@ -465,7 +465,7 @@ export function mountSpectrum(parent){
   const entries=trace.flatMap((t,index)=>{
    const source=t.source??'',native=source.startsWith('magic:')||source.startsWith('utility:')||source.startsWith('memory:')||(source==='draft'&&v.utilityMode)||(source==='preset:main'&&v.versions?.preset===null);
    if(!native)return [];
-   const label=source==='draft'?'utility:'+v.utilityMode:source==='preset:main'?'preset:main · built-in preset / character override':source;
+   const label=source==='draft'?'utility:'+v.utilityMode:source==='preset:main'?'preset:main · встроенный пресет / переопределение персонажа':source;
    return [{t,label,message:messages[index]}];
   });
   panel.append(el('summary','','Native Injections · '+entries.length),el('p','panel-note','Локальный снимок до преобразования ролей. Здесь только активные блоки встроенных механизмов и памяти; их текст может включать пользовательские данные. Отдельные запросы Chronicle, Summary, Genesis и Anima сюда не входят.'));
@@ -481,13 +481,13 @@ export function mountSpectrum(parent){
  }
  function showResult(v,host){
   host.replaceChildren();const b=v.budget;host.append(el('h3','',v.blocked?'⚠ Требуется проверка':'✧ Снимок собран'),el('p','panel-note','≈ '+b.estimated+' / '+b.available+' токенов · резерв '+b.output+' · история '+b.kept+' · исключено '+b.dropped),el('p','panel-note',(b.method??'Оценка')+' · Отправлено провайдеру: нет.'));
-  if(b.engine==='silver-spectrum')host.append(el('p','panel-note','Silver Spectrum · Original ChatCompletion collections · остаток '+b.remaining+' токенов'));
-  if(v.macroEngine)host.append(el('p','panel-note','Macro Engine · '+(v.macroEngine==='silly-original'?'SillyTavern original · Chevrotain + CST Walker':'Spectrum portable · '+(v.macroParser??'portable'))));
+  if(b.engine==='silver-spectrum')host.append(el('p','panel-note','Silver Spectrum · исходные блоки ChatCompletion · остаток '+b.remaining+' токенов'));
+  if(v.macroEngine)host.append(el('p','panel-note','Macro Engine · '+(v.macroEngine==='silly-original'?'Оригинальный SillyTavern · Chevrotain + CST Walker':'Встроенный Spectrum · '+(v.macroParser??'portable'))));
   if(v.macroEngineStatus==='portable-missing-dependencies'||v.macroEngineStatus==='portable-startup-check-failed')host.append(el('p','panel-note','Оригинальный движок не прошёл автоматическую проверку. Используется Spectrum: '+(v.macroEngineStatus==='portable-missing-dependencies'?'не установлены зависимости.':'ошибка инициализации.')));
   for(const w of v.warnings)host.append(el('p','library-error',w));
   mountNativeInjections(v,host);
   const trace=el('details','panel-card');trace.append(el('summary','','Порядок и роли · '+v.trace.length));for(const t of v.trace)trace.append(el('p','panel-note',t.role+' · '+t.source+' · ≈'+t.estimatedTokens+(t.depth===null?'':' · depth '+t.depth)));host.append(trace);
-  const lore=el('details','panel-card');lore.append(el('summary','','Активация лора · '+v.lore.length));if(v.loreEngine)lore.append(el('p','panel-note','Silver Lore · '+v.loreEngine.name+' · '+v.loreEngine.loops+' scan loop(s)'+(v.loreEngine.overflow?' · budget reached':'')));for(const t of v.lore)lore.append(el('p','panel-note',(t.active?'✓ ':'— ')+t.label+' · '+(t.scope?t.scope+' · ':'')+t.reason));host.append(lore);
+  const lore=el('details','panel-card');lore.append(el('summary','','Активация лора · '+v.lore.length));if(v.loreEngine)lore.append(el('p','panel-note','Silver Lore · '+v.loreEngine.name+' · '+v.loreEngine.loops+' проходов поиска'+(v.loreEngine.overflow?' · достигнут бюджет':'')));for(const t of v.lore)lore.append(el('p','panel-note',(t.active?'✓ ':'— ')+t.label+' · '+(t.scope?t.scope+' · ':'')+t.reason));host.append(lore);
   if(v.postProcessing)host.append(el('p','panel-note','Prompt Post-Processing · '+v.postProcessing.mode+' · '+v.postProcessing.before+' → '+v.postProcessing.after+' блоков · ≈ '+v.postProcessing.estimated+' токенов после преобразования; выше — бюджет исходной компиляции. Native API и inline media могут дополнительно изменить формат.'));
   const payload=el('details','panel-card');payload.append(el('summary','','JSON запроса · локально'));const text=el('textarea','');text.readOnly=true;text.rows=12;text.value=JSON.stringify({messages:v.processedMessages??v.messages},null,2);payload.append(text);host.append(payload,button('Экспорт снимка JSON',()=>download('starlight-prompt-preview',v)));
  }

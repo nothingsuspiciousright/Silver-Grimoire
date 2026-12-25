@@ -667,9 +667,9 @@ test('automatic Anima proof repair button sends one explicit audit instead of op
  const memory=page.locator('#panel-content .memory-view');
  await memory.getByText('Расширенные настройки',{exact:true}).click();
  // The one-shot operation honours a selected manual audit mode.
- await memory.getByText('✧ Genesis · Anima settings',{exact:true}).click();
+ await memory.getByText('✧ Настройки Genesis и Anima',{exact:true}).click();
  await memory.getByLabel('✧ Astral Auditor',{exact:true}).selectOption('manual');
- await memory.getByLabel('Auxiliary API profile',{exact:true}).selectOption('fixture');
+ await memory.getByLabel('Вспомогательный API-профиль',{exact:true}).selectOption('fixture');
  await memory.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true}).click();
  const list=memory.locator('details[data-memory-view-key="candidates"]');await list.locator(':scope > summary').click();
  const {auditFingerprint}=await import('../lib/astral-auditor.js');

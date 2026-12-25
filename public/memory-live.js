@@ -20,12 +20,12 @@ export function memoryStreamPresentation({active=null,selected='chronicle',lastS
 export function memoryMetricsText(metric,elapsed=metric?.elapsedMs){
  const number=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('ru-RU'):'—';
  const duration=Number.isFinite(elapsed)&&elapsed>=0?(elapsed/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' с':'—';
- return 'Output '+number(metric?.usage?.completion_tokens)+' · '+duration+' · Max '+number(metric?.maxOutput)+' · Reasoning '+number(metric?.usage?.reasoning_tokens)+(metric?.reasoningEffort?' ('+metric.reasoningEffort+')':'');
+ return 'Ответ '+number(metric?.usage?.completion_tokens)+' · '+duration+' · Лимит '+number(metric?.maxOutput)+' · Рассуждения '+number(metric?.usage?.reasoning_tokens)+(metric?.reasoningEffort?' ('+metric.reasoningEffort+')':'');
 }
 export function createMemoryLive(){
  const root=document.createElement('details');root.className='panel-card memory-live';root.hidden=true;
  const summary=document.createElement('summary');summary.textContent='✧ Живой поток памяти';
- const metrics=document.createElement('p');metrics.className='panel-note memory-live-metrics';metrics.style.fontSize='0.78em';metrics.style.margin='4px 0';metrics.style.fontVariantNumeric='tabular-nums';metrics.title='Output и Reasoning — токены по данным API; время — длительность запроса; Max — установленный лимит выходных токенов. Прочерк означает, что API пока не сообщил значение. Reasoning может входить в Output в зависимости от провайдера.';
+ const metrics=document.createElement('p');metrics.className='panel-note memory-live-metrics';metrics.style.fontSize='0.78em';metrics.style.margin='4px 0';metrics.style.fontVariantNumeric='tabular-nums';metrics.title='Ответ и рассуждения — токены по данным API; время — длительность запроса; лимит — установленный предел выходных токенов. Прочерк означает, что API пока не сообщил значение. Токены рассуждений могут входить в токены ответа в зависимости от провайдера.';
  const label=document.createElement('p');label.className='panel-note memory-live-status';label.setAttribute('aria-live','polite');
  const tabs=document.createElement('div');tabs.className='memory-live-tabs';
  const output=document.createElement('pre');output.className='memory-live-output';output.tabIndex=0;output.setAttribute('aria-label','Полученный текст модели');
@@ -71,7 +71,7 @@ export function createMemoryLive(){
   const key=job.kind==='epoch'?'epoch':'chronicle';begin(key,job.text??'',true);text(key,job.text??'');
   if(job.metrics)metric(key,{...job.metrics,done:true});
   lastStage=active??key;active=null;root.open=false;
-  phase=(job.status==='interrupted'?'Прервано':'Сохранённый checkpoint')+' · '+(job.text?.length??0).toLocaleString('ru-RU')+' символов';render();
+  phase=(job.status==='interrupted'?'Прервано':'Сохранённая контрольная точка')+' · '+(job.text?.length??0).toLocaleString('ru-RU')+' символов';render();
  }
  function finish(message){stopClock();for(const m of Object.values(measurements))if(!m.done){m.elapsedMs+=Math.max(0,performance.now()-m.receivedAt);m.done=true}if(!started)return;lastStage=active??lastStage;active=null;selected=lastStage??selected;phase=message;root.open=false;render(true)}
  return {root,begin,stage,text,restore,finish,metric,dispose:stopClock};
@@ -175,7 +175,7 @@ export function nextAutomaticEvidence(offers,storage,story,seen,{blockedKeys=[]}
 // The result event is terminal and already represents a durable server result.
 export async function readEvidenceResult(reader,onEvent=()=>{}){
  const decoder=new TextDecoder();let buffer='';
- const consume=line=>{if(!line.trim())return null;const e=JSON.parse(line);if(e.type==='error')throw Error(e.message);if(e.type==='result'){if(!e.result||!Number.isSafeInteger(e.result.revision)||e.result.revision<0)throw Error('Invalid Evidence result');return e.result}onEvent(e);return null};
+ const consume=line=>{if(!line.trim())return null;const e=JSON.parse(line);if(e.type==='error')throw Error(e.message);if(e.type==='result'){if(!e.result||!Number.isSafeInteger(e.result.revision)||e.result.revision<0)throw Error('Некорректный результат Evidence');return e.result}onEvent(e);return null};
  try{for(;;){const {value,done}=await reader.read();buffer+=done?decoder.decode():decoder.decode(value,{stream:true});let i;
   while((i=buffer.indexOf('\n'))>=0){const result=consume(buffer.slice(0,i));buffer=buffer.slice(i+1);if(result)return result}
   if(done){const result=consume(buffer);if(result)return result;throw Error('Поток закрыт без подтверждения результата; проверь сохранённое состояние')}

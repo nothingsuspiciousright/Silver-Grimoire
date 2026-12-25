@@ -223,7 +223,7 @@ test('Celestial Simplicity exposes six daily memory switches and keeps advanced 
  const drawer=memory.locator('details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();
  await expect(drawer).toBeVisible();
  await expect(drawer).not.toHaveAttribute('open','');
- const budget=memory.getByLabel('Memory budget · базовый (estimated)',{exact:true});
+ const budget=memory.getByLabel('Базовый бюджет памяти (оценка)',{exact:true});
  await expect(budget).toBeHidden();
  const psyche=memory.getByRole('checkbox',{name:'✧ Psyche · психологическая память',exact:true});
  await expect(psyche).toBeHidden();
@@ -277,7 +277,7 @@ test('Console Trace belongs to Observatory rather than connection profiles',asyn
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="providers"]').click();
  await expect(page.locator('.connection-diagnostics')).toHaveCount(0);await expect(page.getByRole('checkbox',{name:/Console Trace/})).toHaveCount(0);
  await page.locator('#panel-close').click();await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
- await expect(page.getByLabel('Enable Console Trace',{exact:true})).toBeVisible();await expect(page.getByLabel('Enable Console Trace',{exact:true})).not.toBeChecked();
+ await expect(page.getByLabel('Включить Console Trace',{exact:true})).toBeVisible();await expect(page.getByLabel('Включить Console Trace',{exact:true})).not.toBeChecked();
 });
 
 
@@ -323,7 +323,7 @@ test('Chronicle locks settings while a local operation waits for autosave and re
  await page.locator('#narrative-text').fill('The observatory is quiet.');
  await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('The observatory is quiet.');
  const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="memory"]').click();const drawer=page.locator('.chronicle-native details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();await drawer.locator(':scope > summary').click();await drawer.getByText('✧ Memory Foundation',{exact:true}).click()};
- await open();const budget=page.getByLabel('Memory budget · базовый (estimated)',{exact:true});await expect(budget).toBeVisible();const prior=await budget.inputValue(),next=prior==='20000'?'21000':'20000';
+ await open();const budget=page.getByLabel('Базовый бюджет памяти (оценка)',{exact:true});await expect(budget).toBeVisible();const prior=await budget.inputValue(),next=prior==='20000'?'21000':'20000';
  let release;const gate=new Promise(resolve=>{release=resolve});let held=false;
  await page.route('**/api/chronicle/settings',async route=>{if(route.request().method()==='POST'&&!held){held=true;await gate}await route.continue()});
  const read=()=>page.evaluate(async()=>{const r=await fetch('/api/chronicle/settings',{headers:{'X-Starlight-Import':'1'}});return (await r.json()).settings?.budget});
@@ -494,7 +494,7 @@ test('Scene Finder negative search can stop between cursor pages; index reports 
  await finder.getByRole('button',{name:'Остановить',exact:true}).click();
  await expect(finder.locator('.library-status')).toContainText('Поиск остановлен');
  const stopped=requests;await page.waitForTimeout(250);expect(requests).toBe(stopped);
- await finder.getByRole('button',{name:'✧ Index entire library',exact:true}).click();
+ await finder.getByRole('button',{name:'✧ Индексировать всю библиотеку',exact:true}).click();
  await expect(finder.locator('.library-status')).toContainText('без индекса 64 (доступны поиску)');
  await expect(finder.locator('.library-status')).toContainText('индекс готов');
 });

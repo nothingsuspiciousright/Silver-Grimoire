@@ -8,7 +8,7 @@ const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
 const fmt=v=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('ru-RU'):'—';
-const fields={prompt_tokens:'Вход',completion_tokens:'Выход (по API)',total_tokens:'Всего',cached_tokens:'Кеш',cache_creation_tokens:'Создание кеша',reasoning_tokens:'Reasoning',tool_input_tokens:'Tool input'};
+const fields={prompt_tokens:'Вход',completion_tokens:'Выход (по API)',total_tokens:'Всего',cached_tokens:'Кеш',cache_creation_tokens:'Создание кеша',reasoning_tokens:'Рассуждения',tool_input_tokens:'Входные данные инструмента'};
 async function get(path,story){const r=await fetch('/api/observatory'+path+'?story='+encodeURIComponent(story??''),{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Observatory · HTTP '+r.status);return r.json()}
 function line(host,key,value){const row=el('div','obs-line');row.append(el('span','',key),el('span','',value));host.append(row)}
 function download(data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='starlight-observatory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
@@ -75,7 +75,7 @@ function paintCounter(){
   const state=el('span','orbit-context-state',orbitState||(b?.tokenizerStatus==='fallback'?'Запасной UTF-8 расчёт':label));
   const count=el('span','orbit-context-line');count.append(el('span','','Сообщений'),el('span','orbit-context-value',Number.isSafeInteger(current.messages)&&current.messages>=0?fmt(current.messages):'—'));count.title='Все сохранённые сообщения текущей ветки, включая архивированные; альтернативные свайпы не считаются отдельными сообщениями';
   caption.replaceChildren(count,heading,track,savings,...extra,state);
-  caption.title=label+' · вход без резерва ответа · экономия рекапов, prompt regex и подтверждённого архива; не provider cache. Нажми для деталей.';
+  caption.title=label+' · вход без резерва ответа · экономия рекапов, prompt regex и подтверждённого архива; не кеш провайдера. Нажми для деталей.';
  }
  if(!current||!b){rail.textContent='— / —';meter.style.width='0%';desc.textContent=current?'Нет снимка · нажми ◉':'История не открыта';return}
  rail.textContent='≈'+fmt(b.estimated)+' / '+fmt(b.context);meter.style.width=Math.max(0,Math.min(100,ratio))+'%';desc.textContent=label+' · резерв '+fmt(b.output)+(last?' · '+last.cache:'');
@@ -169,7 +169,7 @@ function rowCard(row,host,{label=''}={}){
  const diagnostic=completionDiagnostic(row);
  line(d,'Пресет запроса',row.preset?.name??'Не записано');
  if(row.preset){line(d,'Ревизия пресета',row.preset.revision==null?'—':fmt(row.preset.revision));line(d,'SHA-256 пресета',row.preset.sha256??'Не записано');}
- line(d,'Max Output (HTTP)',Object.entries(diagnostic.outputLimits).map(([k,v])=>k+': '+fmt(v)).join(' · ')||'Не записано');
+ line(d,'Максимум токенов ответа (HTTP)',Object.entries(diagnostic.outputLimits).map(([k,v])=>k+': '+fmt(v)).join(' · ')||'Не записано');
  line(d,'Протокол / режим',row.protocol+' / '+row.mode);if(row.transport==='silly-custom-wire')line(d,'Точка перехвата','SillyTavern Original Router · исходящее HTTP-тело');if(row.promptPostProcessing)line(d,'Prompt Post-Processing',row.promptPostProcessing);if(row.protocol==='gemini'){const settings=row.shape?.safetySettings;line(d,'Gemini safetySettings',settings?.length?settings.map(s=>s.category.replace('HARM_CATEGORY_','')+': '+s.threshold).join(' · '):'Не записано');}line(d,'Завершение (API)',row.finish??'Не записано');if(row.providerOutcome)line(d,'Результат провайдера',({structured_refusal:'Структурированный отказ',provider_block:'Блокировка провайдера',empty_response:'Пустой ответ'})[row.providerOutcome]??'Не записано');line(d,'Размер payload',fmt(row.payloadBytes)+' B');line(d,'Время',fmt(row.durationMs)+' ms');line(d,'Изображения',fmt(row.mediaCount));
  if(row.integrity){const i=row.integrity,t=i.transport;const tagNames={header:'header',ruOpen:'<ru>',ruClose:'</ru>',poseOpen:'pose +',poseClose:'pose −',recapOpen:'<en>',recapClose:'</en>',detailsClose:'</details>'};const tags=s=>s?Object.keys(tagNames).filter(k=>s[k]).map(k=>tagNames[k]).join(' · ')||'нет':'не записано';
   d.append(el('h4','','✧ Response Integrity'));
@@ -256,7 +256,7 @@ function requestValues(row){
 function currentValues(s,common){
  const p=selectedConnection(s.id),settings={...(s.spectrum??{}),...(!s.assistant?common??{}:{output:common?.output??s.spectrum?.output??4096})};
  const v={Модель:p?.model??'ручной режим',Профиль:p?.name??'нет',Протокол:p?.selection?.protocol??'авто / ручной',Пресет:s.assistant?'Assistant':settings.preset??'встроенный',Контекст:settings.context??100000,'Резерв ответа':settings.output??4096,Сообщений:s.messages,Streaming:p?.stream!==false,Usage:p?.usage===true,Media:p?.media===true,'Prompt Post-Processing':p?.promptPostProcessing??'none'};
- for(const k of ['temperature','top_p','frequency_penalty','presence_penalty','reasoning'])v[k]=p?.[k]|| (p?.[k]===0?0:k==='reasoning'?'Auto · Provider Default':'не отправляется');
+ for(const k of ['temperature','top_p','frequency_penalty','presence_penalty','reasoning'])v[k]=p?.[k]|| (p?.[k]===0?0:k==='reasoning'?'Авто · настройки провайдера':'не отправляется');
  return v;
 }
 async function mountComparison(host,story){
@@ -281,7 +281,7 @@ async function mountComparison(host,story){
 }
 export function mountObservatory(parent,story){
  const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'),el('p','panel-note','Экспорт локальный: отчёт сам никуда не отправляется. Перед передачей даже числового отчёта проверь названия, адреса и другие метаданные.'));root.append(bar,status,body,exports);parent.append(root);
- const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Enable Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Enable Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики.'),traceStatus);root.insertBefore(trace,body);
+ const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Включить Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Включить Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики.'),traceStatus);root.insertBefore(trace,body);
  toggle.onchange=()=>{try{setConsoleTrace(toggle.checked);traceStatus.textContent=toggle.checked?'✧ Console Trace включён для подключений':'Console Trace выключен'}catch(error){toggle.checked=consoleTraceEnabled();traceStatus.textContent=error.message}};
  let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false;
  function paintLocalContext(){
@@ -500,7 +500,7 @@ export function openMessageItemization(row,story=null){
    if(record?.protocol)line(card,'Протокол',record.protocol);
    if(record?.geminiPartsMode)line(card,'Gemini Parts',record.geminiPartsMode);
    for(const [k,label] of Object.entries(fields))line(card,record?.protocol==='anthropic'&&k==='prompt_tokens'?'Вход без кеша (API)':label,fmt(usage[k]));
-   line(card,'Finish Reason',record?.finish??row.finishReason??'—');content.append(card);
+   line(card,'Причина завершения',record?.finish??row.finishReason??'—');content.append(card);
    if(!record?.budget)return;
    const b=record.budget,layers=b.layers??{},parts=Object.entries({archive:'Chronicle',verified:'Genesis / Anima',summary:'Summary',worldPulse:'World Pulse',psyche:'Psyche',recall:'Deep Archive',history:'История чата',fallback:'Восстановленные оригиналы',draft:'Ввод',other:'Пресет, лор и прочее'}).filter(([k])=>Number.isFinite(layers[k])&&layers[k]>=0);
    const palette=['#a99bc7','#88b9c9','#cf9fab','#bea97b','#8695bc','#89ba9d','#b5a19a','#9db6cc','#d0a090'];
@@ -562,7 +562,7 @@ export function openMessageItemization(row,story=null){
   copyComparison.disabled=copyOlder.disabled=copyCurrent.disabled=selection.disabled=true;saveComparison.hidden=true;compareArea.hidden=true;compareArea.value='';comparisonText='';compareStatus.textContent='Чтение сохранённых вариантов…';
   try{
    const q=new URLSearchParams({story:story.id,revision:String(story.revision),message});if(variants!==null)q.set('variants',variants.join(','));
-   const pending=fetch('/api/memory-swipe-comparison?'+q,{headers:{'X-Starlight-Import':'1'},cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data.variants))throw Error('Invalid comparison');return {data,text:JSON.stringify(data,null,2)}});
+   const pending=fetch('/api/memory-swipe-comparison?'+q,{headers:{'X-Starlight-Import':'1'},cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data.variants))throw Error('Некорректное сравнение');return {data,text:JSON.stringify(data,null,2)}});
    let copied=false;
    if(typeof ClipboardItem==='function'&&typeof navigator.clipboard?.write==='function'){
     try{await navigator.clipboard.write([new ClipboardItem({'text/plain':pending.then(v=>new Blob([v.text],{type:'text/plain'}))})]);copied=true}catch{}

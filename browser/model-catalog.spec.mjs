@@ -3,7 +3,7 @@ test('sync, search and pinned route persist with chosen model',async({page})=>{
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Модели'}).click();
  const models=[{id:'same',name:'A model',route:'moonshot',label:'Moonshot',protocol:'openai',base:'https://proxy.example/proxy/moonshot/v1',key:'moonshot/same'},{id:'same',name:'Z model',route:'google-ai',label:'Google AI',protocol:'gemini',base:'https://proxy.example/proxy/google-ai/v1beta',key:'google/same'}];
  await page.route('**/api/models/sync',route=>route.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
- await page.getByLabel('API Base URL').fill('https://proxy.example');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
+ await page.getByLabel('Базовый URL API').fill('https://proxy.example');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
  await expect(page.locator('.model-row')).toHaveCount(2);await page.getByRole('button',{name:'Закрепить Z model · Google AI'}).click();await expect(page.locator('.model-row').first()).toContainText('Z model');
  await page.getByLabel('Поиск моделей').fill('moonshot');await expect(page.locator('.model-row')).toHaveCount(1);await page.getByLabel('Поиск моделей').fill('');
  await page.getByRole('button',{name:'Выбрать Z model · Google AI'}).click();await expect(page.getByLabel('ID модели')).toHaveValue('same');await expect(page.getByRole('button',{name:'Сохранить подключение',exact:true})).toHaveCount(0);
@@ -17,7 +17,7 @@ test('connection survives panel reopen, refresh, scope change and route selectio
  await page.goto('/');await open();
  const models=[{id:'carbon-test',name:'Carbon Test',route:'google-ai',label:'Google AI',protocol:'openai',base:'https://proxy.example/proxy/google-ai/v1',key:'carbon-route'}];
  await page.route('**/api/models/sync',route=>route.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
- await page.getByLabel('API Base URL').fill('https://proxy.example');await page.getByLabel('API ключ').fill('secret-test-only');await page.getByRole('button',{name:'Sync'}).click();
+ await page.getByLabel('Базовый URL API').fill('https://proxy.example');await page.getByLabel('API ключ').fill('secret-test-only');await page.getByRole('button',{name:'Sync'}).click();
  await page.getByRole('button',{name:'Выбрать Carbon Test · Google AI'}).click();
  await expect(page.locator('.connection-save-status')).toContainText('сохранён');
  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')));expect(saved.selected).toBe(saved.profiles[0].id);expect(saved.profiles[0].selection.key).toBe('carbon-route');expect(JSON.stringify(saved)).not.toContain('secret-test-only');
@@ -49,7 +49,7 @@ test('Stellar Pulse preserves semantic colors despite silver theme and displays 
  const ids=['available','error','unavailable','unknown'],models=ids.map(id=>({id,name:id,route:'',label:'Direct',protocol:'openai',base:'https://pestcore.org/v1',key:id}));
  await page.route('**/api/models/sync',route=>route.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
  await page.route('**/api/models/health',route=>route.fulfill({json:{provider:'pestcore',status:'ok',checked:new Date().toISOString(),rows:[{id:'available',healthy:true,lastStatus:200},{id:'error',healthy:true,lastStatus:503},{id:'unavailable',healthy:false,lastStatus:422}],local:[]}}));
- await page.getByLabel('API Base URL').fill('https://pestcore.org/v1');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
+ await page.getByLabel('Базовый URL API').fill('https://pestcore.org/v1');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
  const row=id=>page.locator('.model-row').filter({has:page.getByRole('button',{name:'Выбрать '+id+' · Direct · OpenAI-compatible',exact:true})});
  for(const [id,code,color] of [['available','HTTP 200','rgb(131, 188, 154)'],['error','HTTP 503','rgb(216, 180, 117)'],['unavailable','HTTP 422','rgb(212, 119, 119)'],['unknown','HTTP —','rgb(147, 147, 153)']]){
   await expect(row(id).locator('.model-health-code')).toHaveText(code);
@@ -63,7 +63,7 @@ test('compact model rows show distinct IDs only and expand health details inline
  const models=[{id:'neon',name:'neon',route:'',label:'Direct',protocol:'openai',base:'https://pestcore.org/v1',key:'neon'},{id:'carbon',name:'Carbon Display',route:'',label:'Direct',protocol:'openai',base:'https://pestcore.org/v1',key:'carbon'}];
  await page.route('**/api/models/sync',r=>r.fulfill({json:{models,updatedAt:new Date().toISOString(),errors:[]}}));
  await page.route('**/api/models/health',r=>r.fulfill({json:{provider:'pestcore',status:'ok',checked:new Date().toISOString(),rows:[{id:'neon',healthy:true,lastStatus:200}],local:[]}}));
- await page.getByLabel('API Base URL').fill('https://pestcore.org/v1');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
+ await page.getByLabel('Базовый URL API').fill('https://pestcore.org/v1');await page.getByLabel('API ключ').fill('fixture');await page.getByRole('button',{name:'Sync'}).click();
  const row=page.locator('.model-row').filter({has:page.getByRole('button',{name:'Выбрать neon · Direct · OpenAI-compatible',exact:true})});
  await expect(row.locator('.model-health-code')).toHaveText('HTTP 200');await expect(row.locator('.model-id')).toHaveCount(0);
  await expect(page.locator('.model-row .model-id')).toHaveText('carbon');
@@ -72,7 +72,7 @@ test('compact model rows show distinct IDs only and expand health details inline
 
 test('Prompt Post-Processing is saved per connection and survives reload',async({page})=>{
  await page.goto('/');await page.locator('.header-actions > [data-panel="providers"]').click();
- await page.getByLabel('Название подключения').fill('Role formatting fixture');await page.getByLabel('API Base URL').fill('https://example.invalid/v1');await page.getByLabel('ID модели').fill('fixture');await page.getByLabel('Сервер без API-ключа').check();
+ await page.getByLabel('Название подключения').fill('Role formatting fixture');await page.getByLabel('Базовый URL API').fill('https://example.invalid/v1');await page.getByLabel('ID модели').fill('fixture');await page.getByLabel('Сервер без API-ключа').check();
  const mode=page.getByLabel('Prompt Post-Processing',{exact:true});await mode.selectOption('strict');await expect(page.getByRole('button',{name:'Сохранить подключение',exact:true})).toHaveCount(0);await expect(page.locator('.connection-save-status')).toContainText('сохранён');await page.reload();await page.locator('.header-actions > [data-panel="providers"]').click();await expect(mode).toHaveValue('strict');
 });
 
@@ -90,7 +90,7 @@ test('Generation options persist in the built-in preset rather than connection p
 test('editing connection URL preserves saved API key, including a port change and confirmed new host',async({page})=>{
  await page.goto('/');await page.locator('.header-actions > [data-panel="providers"]').click();
  await page.route('**/api/models/health',r=>r.fulfill({json:{status:'unsupported',rows:[],local:[]}}));
- const address=page.getByLabel('API Base URL'),model=page.getByLabel('ID модели'),secret=page.getByLabel('API ключ',{exact:true});
+ const address=page.getByLabel('Базовый URL API'),model=page.getByLabel('ID модели'),secret=page.getByLabel('API ключ',{exact:true});
  await page.getByLabel('Название подключения').fill('Retained key fixture');await address.fill('https://proxy.example/v1');await secret.fill('synthetic-edit-fixture');await model.fill('fixture-model');await model.blur();
  await expect(page.locator('.connection-save-status')).toContainText('сохранён');await expect(secret).toHaveValue('');await expect(page.locator('.credential-status')).toContainText('Ключ сохранён');
  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('starlight-connections-v1')).profiles[0]);const id=(await read()).id;

@@ -3,7 +3,7 @@ const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cl
 const headers={'Content-Type':'application/json','X-Starlight-Import':'1'};
 async function api(path,body,signal){
  const r=await fetch('/api/update/'+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal});
- const v=await r.json();if(!r.ok)throw Error(v.error||'Updater unavailable');return v;
+ const v=await r.json();if(!r.ok)throw Error(v.error||'Проверка обновлений недоступна');return v;
 }
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function operationHint(value){
@@ -27,7 +27,7 @@ export function mountUpdater(host){
  api('status').then(v=>{if(busy||info)return;version.textContent='Версия '+v.version+(v.supervised?'':' · требуется запуск через npm start / новый BAT');const hint=operationHint(v.operations);if(hint)status.textContent=hint;}).catch(e=>{if(!busy&&!info)version.textContent=e.message});
  check.onclick=async()=>{
   if(busy)return;busy=true;info=null;apply.disabled=check.disabled=true;status.textContent='Проверяю текущую ветку…';
-  const loader=beginLoading('✧ Starlight Updater',{sky:'updater',detail:'Checking Git upstream…'});
+  const loader=beginLoading('✧ Starlight Updater',{sky:'updater',detail:'Проверка обновлений в Git…'});
   try{
    const v=await api('check',{});info=v;
    version.textContent='Версия '+v.version+' · '+v.branch+' · '+v.head.slice(0,7);
@@ -44,8 +44,8 @@ export function mountUpdater(host){
   let navigating=false;
   try{
    const v=await api('apply',{consent:true,expected:info.head,target:info.target});
-   if(!v.restarting)throw Error('Restart not confirmed');
-   loader.update({detail:'Restarting local server…'});status.textContent='Перезапуск локального сервера…';
+   if(!v.restarting)throw Error('Перезапуск не подтверждён');
+   loader.update({detail:'Перезапуск локального сервера…'});status.textContent='Перезапуск локального сервера…';
    for(let i=0;i<45;i++){
     await pause(1000);
     let next;try{next=await api('status',undefined,AbortSignal.timeout(1800))}catch{continue}

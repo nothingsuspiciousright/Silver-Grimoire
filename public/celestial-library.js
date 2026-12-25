@@ -4,7 +4,7 @@ const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=f
 const headers={'X-Starlight-Import':'1','Content-Type':'application/json'};
 async function request(story,body){
  const r=await fetch('/api/celestial-library'+(body?'':'?story='+encodeURIComponent(story)),body?{method:'POST',headers,body:JSON.stringify({story,...body})}:{headers,cache:'no-store'});
- const v=await r.json();if(!r.ok)throw Error(v.error||'Library unavailable');return v;
+ const v=await r.json();if(!r.ok)throw Error(v.error||'Библиотека недоступна');return v;
 }
 export function mountCelestialLibrary(parent,currentStory){
  const root=el('details'),summary=el('summary','✧ Celestial Library'),host=el('div'),status=el('p'),list=el('div'),query=el('input'),results=el('div');

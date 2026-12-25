@@ -230,7 +230,7 @@ test('character chat import icon creates a separate bound working story from JSO
  await panel(page,'Персонажи');await page.getByRole('button',{name:'Открыть Assistant',exact:true}).click();await expect(page.locator('#panel')).not.toBeVisible();await expect(page.locator('#story-title')).toHaveText(name);
  await page.getByRole('button',{name:'Чаты Assistant',exact:true}).click();await expect(page.locator('.character-chat-title').filter({hasText:name})).toBeVisible();
  await page.getByLabel('Поиск по названиям и содержимому чатов Assistant').fill(name);await expect(page.locator('.character-chat-title')).toHaveCount(1);await expect(page.locator('.character-chat-title')).toHaveText(name);
- await page.getByRole('button',{name:'‹ Профиль Assistant',exact:true}).click();await expect(page.locator('.identity-editor-name')).toHaveText('Assistant');await expect(page.getByLabel('System prompt',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'‹ Профиль Assistant',exact:true}).click();await expect(page.locator('.identity-editor-name')).toHaveText('Assistant');await expect(page.getByLabel('Системный промпт',{exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'‹ Назад',exact:true}).first().click();await expect(page.locator('.identity-character-grid')).toBeVisible();
  });
 

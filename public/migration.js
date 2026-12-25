@@ -69,7 +69,7 @@ export function mountMigration(host){
  }
  async function switchLibrary(v,entry){
   if(busy)return;if(!confirm('Переключиться на '+entry.label+'? Сохрани редакторы и черновики, заверши генерацию и закрой другие экземпляры. Библиотеки останутся отдельными; ключи API не копируются. Настройки оформления и профили браузера общие.'))return;
-  busy=true;for(const b of libraryList.querySelectorAll('button'))b.disabled=true;const loader=beginLoading('✧ Migration Studio',{detail:'Switching local library…'});
+  busy=true;for(const b of libraryList.querySelectorAll('button'))b.disabled=true;const loader=beginLoading('✧ Migration Studio',{detail:'Переключение локальной библиотеки…'});
   try{const r=await fetch('/api/migration/select',{method:'POST',headers,body:JSON.stringify({consent:true,instance:v.instance,expected:v.active,target:entry.id})}),next=await r.json();if(!r.ok)throw Error(next.error||'Не удалось переключить библиотеку');
    if(!next.restarting)throw Error('Перезапуск не подтверждён');
    for(let i=0;i<45;i++){await new Promise(r=>setTimeout(r,1000));let current;try{current=await libraryState()}catch{continue}if(current.instance!==v.instance&&current.active===entry.id){location.reload();return}}
@@ -105,12 +105,12 @@ export function mountMigration(host){
  browse.setAttribute('aria-expanded','false');browse.onclick=()=>picker.hidden?navigate():closePicker();
  const run=async(deep)=>{
   if(busy||!path.value.trim())return;invalidate();closePicker();busy=true;browse.disabled=true;button.disabled=validate.disabled=path.disabled=profile.disabled=true;results.replaceChildren();
-  const loader=beginLoading('✧ Migration Studio',{detail:deep?'Validating formats and SHA-256…':'Scanning source folders…'});
+  const loader=beginLoading('✧ Migration Studio',{detail:deep?'Проверка форматов и SHA-256…':'Сканирование исходных папок…'});
   const controller=new AbortController(),cancel=el('button','','Отменить проверку');cancel.type='button';cancel.onclick=()=>controller.abort();document.getElementById('starlight-loading')?.append(cancel);
   try{
    const r=await fetch('/api/migration/scan',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},signal:controller.signal,body:JSON.stringify({source:path.value.trim(),profileName:profile.hidden?'':profile.value,consent:true,validate:deep,stream:deep})});
    let v;
-   if(!r.ok){const e=await r.json();throw Error(e.error||'Scan failed')}
+   if(!r.ok){const e=await r.json();throw Error(e.error||'Не удалось просканировать')}
    if(deep&&r.headers.get('content-type')?.includes('application/x-ndjson')){
     const reader=r.body.getReader(),decoder=new TextDecoder();let tail='';
     const event=x=>{if(x.phase==='error')throw Error(x.detail);if(x.phase==='ready')v=x.value;else if(x.phase==='validate')loader.update({detail:'Проверено '+x.files+' файлов · '+(x.bytesRead/1e6).toFixed(1)+' МБ прочитано'})};
@@ -142,11 +142,11 @@ export function mountMigration(host){
  snapshot.onclick=async()=>{
   if(busy||!approved)return;if(!confirm('Создать отдельную библиотеку в ленивом режиме? Чаты будут преобразованы при первом открытии. Нынешняя библиотека и SillyTavern не изменятся. Повреждённые или неподдерживаемые файлы будут перечислены в отчёте.'))return;
   closePicker();busy=true;browse.disabled=true;button.disabled=validate.disabled=snapshot.disabled=bridge.disabled=path.disabled=profile.disabled=true;
-  const controller=new AbortController(),loader=beginLoading('✧ Migration Studio',{detail:'Preparing verified snapshot…'}),cancel=el('button','','Отменить перенос');cancel.type='button';cancel.onclick=()=>controller.abort();document.getElementById('starlight-loading')?.append(cancel);
+  const controller=new AbortController(),loader=beginLoading('✧ Migration Studio',{detail:'Подготовка проверенного снимка…'}),cancel=el('button','','Отменить перенос');cancel.type='button';cancel.onclick=()=>controller.abort();document.getElementById('starlight-loading')?.append(cancel);
   const status=el('p','panel-note','Повторная проверка источников…');results.append(status);
   try{
    const r=await fetch('/api/migration/snapshot',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},signal:controller.signal,body:JSON.stringify({...approved,consent:true})});
-   if(!r.ok)throw Error((await r.json()).error||'Migration failed');
+   if(!r.ok)throw Error((await r.json()).error||'Не удалось выполнить перенос');
    const reader=r.body.getReader(),decoder=new TextDecoder();let tail='',done=false;
    const event=x=>{if(x.phase==='error')throw Error(x.detail);if(x.phase==='ready'){done=true;const v=x.value;status.textContent=v.reused?'Снимок уже существует; без повторного импорта.':'Отдельная библиотека создана.';
     results.append(el('p','panel-note','Путь новой библиотеки:'),el('code','',v.root));
@@ -160,12 +160,12 @@ export function mountMigration(host){
  };
  bridge.onclick=async()=>{
   if(busy)return;try{
-   const r=await fetch('/api/migration/browser',{headers:{'X-Starlight-Import':'1'}}),v=await r.json();if(!r.ok)throw Error(v.error||'No imported browser data');
+   const r=await fetch('/api/migration/browser',{headers:{'X-Starlight-Import':'1'}}),v=await r.json();if(!r.ok)throw Error(v.error||'Нет импортированных данных браузера');
    if(!confirm('Добавить перенесённые фоны и профили в браузер? Существующие записи и выбранное подключение останутся без изменений. Ключи нужно ввести самостоятельно.'))return;
    const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k)||'null')??f}catch{return f}};
    const bKey='starlight-backgrounds-v1',cKey='starlight-connections-v1',sKey='starlight-story-appearance-v1';
    const oldBg=read(bKey,[]),oldCon=read(cKey,{}),oldStories=read(sKey,{});
-   if(!Array.isArray(oldBg)||!oldCon||typeof oldCon!=='object'||Array.isArray(oldCon)||!oldStories||typeof oldStories!=='object'||Array.isArray(oldStories))throw Error('Browser settings need review before import');
+   if(!Array.isArray(oldBg)||!oldCon||typeof oldCon!=='object'||Array.isArray(oldCon)||!oldStories||typeof oldStories!=='object'||Array.isArray(oldStories))throw Error('Перед импортом нужно проверить настройки браузера');
    const backgrounds=[...oldBg],profiles=Array.isArray(oldCon.profiles)?[...oldCon.profiles]:[],stories={...oldStories};let storyCount=Object.keys(stories).length;
    let skipped=0;for(const x of v.backgrounds??[]){if(backgrounds.some(y=>y.hash===x.hash))continue;if(backgrounds.length>=512){skipped++;continue}backgrounds.push(x)}
    for(const x of v.profiles??[]){if(profiles.some(y=>y.id===x.id||y.endpoint===x.endpoint&&y.model===x.model&&y.name===x.name))continue;if(profiles.length>=30){skipped++;continue}profiles.push(x)}

@@ -204,7 +204,7 @@ function decorateMarks(article,row){
 document.addEventListener('starlight:luminance',()=>{for(const [id,node] of nodes){const row=cache.get(id);if(row&&node.dataset.temporary!=='true')decorateMarks(node,row)}});
 const regexNotice=document.createElement('button');regexNotice.type='button';regexNotice.className='regex-compat-notice';regexNotice.hidden=true;status.after(regexNotice);let regexNoticeRefs=[];
 function clearRegexNotice(){regexNoticeRefs=[];regexNotice.hidden=true;regexNotice.textContent=''}
-function showRegexNotice(refs){const seen=new Set(regexNoticeRefs.map(x=>JSON.stringify(x)));for(const ref of refs){const key=JSON.stringify(ref);if(!seen.has(key)){seen.add(key);regexNoticeRefs.push(ref)}}regexNotice.textContent='Native compatibility · HTML display skipped: '+[...new Set(regexNoticeRefs.map(x=>x.name))].join(', ')+' ↗';regexNotice.title='Открыть и подсветить эти регексы';regexNotice.hidden=false;}
+function showRegexNotice(refs){const seen=new Set(regexNoticeRefs.map(x=>JSON.stringify(x)));for(const ref of refs){const key=JSON.stringify(ref);if(!seen.has(key)){seen.add(key);regexNoticeRefs.push(ref)}}regexNotice.textContent='Совместимость встроенного отображения · пропущен HTML: '+[...new Set(regexNoticeRefs.map(x=>x.name))].join(', ')+' ↗';regexNotice.title='Открыть и подсветить эти регексы';regexNotice.hidden=false;}
 regexNotice.onclick=()=>{const refs=regexNoticeRefs.slice();clearRegexNotice();document.dispatchEvent(new CustomEvent('starlight:regex-diagnostic',{detail:{refs}}))};
 const display=createDisplayPipeline((row,value)=>{if(cache.get(row.id)!==row)return;row.displayText=value;if(!liveRow(row.id)&&value!==row.text)replaceRow(row.id,row);schedule()},(message,refs)=>{if(refs?.length){showRegexNotice(refs);return}showStatus(message,{ttl:12000})});
 let signature='',identity='',saveTimer=0,started=0,firstText=false,origin=0,segment=null,restore=null,width=0,resizeFrame=0;
@@ -595,7 +595,7 @@ function reset(){
  nodes.clear();cache.clear();pending.clear();selected.clear();pendingSizes.clear();measuredRows.clear();savedReveal=null;scrollUp=false;lastUserTop=0;internalScrollTop=null;
  epigraph=null;view.dataset.fadeTop=view.dataset.fadeBottom='off';count=0;heights=[];prefix=new HeightIndex([]);canvas.replaceChildren();canvas.style.height='0px';view.scrollTop=0;document.body.dataset.reader='closed';
  for(const id of ['first','last','number','jump'])$(id).disabled=true;
- $('position').textContent='0 / 0';$('diagnostic').textContent='Reader idle';
+ $('position').textContent='0 / 0';$('diagnostic').textContent='Чтение не активно';
 }
 function jump(id){
  if(!count)return;restore=null;id=Math.max(0,Math.min(count-1,id));if(id<firstVisible())expandRecent();tailHold=id===count-1;place(tailHold?tailTop():prefix.at(id)+1);schedule();
