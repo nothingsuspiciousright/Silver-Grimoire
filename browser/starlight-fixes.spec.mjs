@@ -304,9 +304,38 @@ test('Nomina quarantine confirmation adds the two spelling variants to the exist
  await page.getByRole('button',{name:/Разобрать карантин/}).click();
  const card=page.locator('[data-memory-view-key="quarantine"] [data-memory-view-key="record:'+c.id+'"]');
  await card.locator('summary').first().click();
- const calls=[];page.on('request',r=>{if(/\/api\/(evidence|chronicle)(?:\/|$)/.test(new URL(r.url()).pathname)&&r.method()==='POST')calls.push(r.url())});
+ const calls=[];page.on('request',r=>{if(/^\/api\/(evidence|chronicle)$/.test(new URL(r.url()).pathname)&&r.method()==='POST')calls.push(r.url())});
  page.once('dialog',d=>d.accept());await card.getByRole('button',{name:'Подтвердить',exact:true}).click();
  await expect(card).toHaveCount(0);
  await expect.poll(async()=>(await read()).entities[0].aliasProofs?.map(x=>x.name)).toEqual(['Mira','Мира']);
  const after=await read();expect(after.entities).toHaveLength(1);expect(after.entities[0].id).toBe(before.entities[0].id);expect(after.evidenceQuarantine).toEqual([]);expect(calls).toEqual([]);
+});
+
+test('Verdict Repair promotes an audited full name locally on the existing short card',async({page})=>{
+ await page.goto('/');
+ const request=async(path,data)=>page.evaluate(async({path,data})=>{
+  const r=await fetch('/api/'+path,{headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},...(data?{method:'POST',body:JSON.stringify(data)}:{})});
+  if(!r.ok)throw Error(await r.text());return r.json();
+ },{path,data});
+ let story=await request('stories',{title:'Nomina full spelling repair',text:'<ru>Мира кивнула.</ru><en><details closed><summary>recap</summary>Mira nodded.</details></en>'});
+ const path='stories/'+story.id,action=async action=>story=await request(path,{op:'memory',revision:story.revision,action});
+ const read=async()=>(await request(path+'/memory')).memory;
+ await action({type:'chronicle-enable',enabled:true});
+ await action({type:'evidence-batch',origin:'model',kind:'both',from:1,to:1,items:[{kind:'entity',nomina:true,message:1,en:'Mira',ru:'Мира',quote:'Mira',ruQuote:'Мира',category:'other',scope:'current'}]});
+ let c=(await read()).candidates[0];
+ await action({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Exact names verified.',privacy:'public'}]});
+ const id=(await read()).entities[0].id;
+ story=await request(path,{op:'append',role:'assistant',revision:story.revision,text:'<ru>Мира Вейл кивнула.</ru><en><details closed><summary>recap</summary>Mira Vale nodded.</details></en>'});
+ await action({type:'evidence-batch',origin:'model',kind:'both',from:2,to:2,items:[{kind:'entity',nomina:true,message:2,en:'Mira Vale',ru:'Мира Вейл',quote:'Mira Vale',ruQuote:'Мира Вейл',category:'other',scope:'current'}]});
+ c=(await read()).candidates[0];
+ // Simulate a legacy stored quarantine produced AFTER the prior public audit.
+ await action({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Nomina: name overlap · Both spellings verified.'}]});
+ await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
+ await page.getByRole('button',{name:/Разобрать карантин/}).click();
+ const btn=page.getByRole('button',{name:/Astral Verdict Repair · 1/});await expect(btn).toBeVisible();
+ const calls=[];page.on('request',r=>{if(/^\/api\/(evidence|chronicle)$/.test(new URL(r.url()).pathname)&&r.method()==='POST')calls.push(r.url())});
+ page.once('dialog',d=>d.accept());await btn.click();
+ await expect.poll(async()=>(await read()).entities.map(e=>[e.id,e.en,e.ru])).toEqual([[id,'Mira Vale','Мира Вейл']]);
+ expect((await read()).evidenceQuarantine).toEqual([]);expect(calls).toEqual([]);
 });

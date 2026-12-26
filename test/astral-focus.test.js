@@ -201,3 +201,11 @@ test('delegated send and regeneration preserve tomorrow’s prospective search c
  assert.equal(buildAstralFocus([...rows,row('dot','.',{is_user:true})],'Stay here.',memory).diagnostics.prospectiveHints,0);
  assert.equal(buildAstralFocus([...rows,row('dot','.',{is_user:true}),row('next','<mobile_header location="Dormitory" date="1890-09-06"/><ru>The student woke up.</ru>')],'',memory).diagnostics.prospectiveHints,0);
 });
+
+test('calendar recognizes diverse explicit native header spellings without guessing ambiguous date order',async()=>{
+ const {storyDay,obligationDay}=await import('../lib/narrative-calendar.js');
+ const day=storyDay('2005-02-07');
+ for(const date of ['7 февраля 2005, понедельник','Пн. 7 фев. 2005 г.','Monday, February 7th, 2005','07.02.2005','2005/2/7','Monday 02/07/2005','Monday 07/02/2005','7-го февраля 2005 года','2005年2月7日(月)','Mon · 7-Feb-2005','February 7, 2005 (Monday)','Monday, 2005-02-07 (evening)','7 Feb 2005'])assert.equal(storyDay(date),day,date);
+ for(const date of ['07/02/2005','03/04/05','2005/02-07','7 февраля 2005, вторник','2005年2月7日(火)','Monday 31/02/2005','Tuesday, February 7, 2005','Monday, February 7, 2005, Wednesday','February 7, 2005 or later','7 февраля'])assert.equal(storyDay(date),null,date);
+ for(const due of ['Monday, February 7th, 2005, 5:30–6:00 PM','07.02.2005 в 17:30','2005-02-07 at 17:30'])assert.equal(obligationDay({category:'obligation',due,text:'Explicit agreed duty.'}),day,due);
+});

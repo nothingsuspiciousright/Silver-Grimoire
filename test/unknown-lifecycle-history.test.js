@@ -47,3 +47,38 @@ test('Editing a selected original removes its historical unknown assertion',()=>
  const f=fixture(),original=f.memory.facts[0].text,rows=f.rows.map((r,i)=>i===0?row('The original no longer contained that assertion.',i):r),memory=inheritStableMemory(f.memory,rows.map(r=>r._memoryRef)),c=run({rows,memory},'Where is the cerulean astrolabe?');
  assert(!verified(c).includes(original));
 });
+
+test('future dated historical-only duty is a last-reviewed schedule, not an erased or reapproved obligation',async()=>{
+ const {storyDay,obligationDay}=await import('../lib/narrative-calendar.js');
+ const text='Ada and Bea must return home by the agreed curfew and call their guardian.';
+ const f=fixture({count:2});f.rows[0]=row(text,0);
+ f.memory.facts[0]={...f.memory.facts[0],source:f.rows[0]._memoryRef,quote:text,text,category:'obligation',slot:'obligation:ada-and-bea:curfew',due:'Tuesday, February 8, 2005, 5:30–6:00 PM',hidden:true,knows:['Ada','Bea']};
+ const saved=JSON.stringify(f.memory);
+ for(const [date,label] of [['7 февраля 2005, понедельник','UPCOMING'],['8 февраля 2005, вторник','DUE TODAY'],['9 февраля 2005, среда','HISTORICAL ONLY']]){
+  for(const living of [true,false]){
+   const memory={...f.memory,stableConfig:{...f.memory.stableConfig,living}};
+   const p=projectMemory(memory,f.rows,'','A quiet scene.',null,undefined,null,{calendar:{day:storyDay(date)},deckPressure:true});
+   const line=p.blocks.flatMap(b=>b.content.split('\n')).find(l=>l.includes(text));
+   assert.ok(line,date);assert.ok(line.includes(label),line);assert.ok(line.includes('HIDDEN · KNOWS: Ada, Bea'));
+   assert.doesNotMatch(line,/FULFILLED|CANCELLED/);
+   if(label!=='HISTORICAL ONLY')assert.match(line,/DUE \(as stated\): Tuesday, February 8, 2005, 5:30–6:00 PM/);
+  }
+ }
+ assert.equal(obligationDay({...f.memory.facts[0],due:'Tuesday, February 8, 2005, 99:00 PM'}),null);
+ assert.equal(obligationDay({...f.memory.facts[0],due:'Wednesday, February 8, 2005, 5:30 PM'}),null);
+ assert.equal(obligationDay({...f.memory.facts[0],due:'Tuesday, February 8, 2005, 5:30 PM or later'}),null);
+ assert.equal(storyDay('7 февраля 2005, вторник'),null);
+ assert.equal(storyDay('Tuesday, February 8, 2005, Monday'),null);
+ assert.equal(JSON.stringify(f.memory),saved);
+});
+
+test('actual compiler reads native trailing-weekday header and delivers prior exact due date',()=>{
+ const original='Ada promised to call Bea before Tuesday evening.';
+ const rows=[row(original,0),row('<mobile_header location="Home" date="7 февраля 2005, понедельник" time="20:54" /><ru>Ada closed the book.</ru>',1)];
+ const fact={id:'call',kind:'anima',category:'obligation',scope:'current',slot:'obligation:ada:call-bea',due:'Tuesday, February 8, 2005, 6:00 PM',text:original,quote:original,source:rows[0]._memoryRef,message:1,hidden:true,knows:['Ada','Bea'],historyOnly:true,lifecycle:'unknown',uncertainty:'Later outcome unavailable'};
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,worldPulseEnabled:false,stableConfig:{enabled:true,living:true},facts:[fact]};
+ const before=JSON.stringify(memory),c=run({rows,memory},'Она решила пойти спать.'),body=verified(c);
+ assert(!c.blocked,c.warnings.join('\n'));assert.match(body,/LAST REVIEWED SCHEDULE · UPCOMING · OUTCOME UNKNOWN/);
+ assert.match(body,/Ada promised to call Bea before Tuesday evening/);
+ assert.equal(JSON.stringify(memory),before);
+});

@@ -228,3 +228,20 @@ test('Psyche-only disposition retains one source-local tentative reaction withou
  await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,read);
  assert.equal(s.candidates.length,0);assert.equal(s.evidenceQuarantine.length,0);
 });
+
+test('legacy contaminated spoken quote is only requeued with exact speech; repaired citations require independent audit',async()=>{
+ const s={...emptyMemory(),mode:'chronicle'};
+ const rs=[{id:'quoted',hash:'q'},{id:'citation',hash:'c'}];
+ const rows=[{is_user:true,mes:'"Привет", сказала она соседке тихо.'},{mes:'<ru>The lantern is lit.</ru><en>Someone seemed pleased.</en>'}];
+ const read=async r=>rows[rs.findIndex(x=>x.id===r.id)];
+ const echo={id:'echo',kind:'genesis',category:'quote',scope:'current',text:'A greeting addressed to her neighbor',source:rs[0],quote:rows[0].mes,hidden:true,knows:['Nora'],origin:'model',audit:{status:'quarantine',reason:'Stored quote includes narration'}};
+ const citation={id:'citation',kind:'anima',category:'state',scope:'current',text:'Someone seemed pleased',source:rs[1],quote:'Not in source prose',citationRepair:['citation'],hidden:false,knows:[],origin:'model',audit:{status:'quarantine',reason:'State or permission proof was not supplied in original prose [citationProofs #2]'}};
+ s.evidenceQuarantine=[echo,citation];
+ await evidenceAction(s,{type:'evidence-requeue-verdict-repair'},rs,read);
+ assert.equal(s.facts.length,0);
+ assert.equal(s.evidenceQuarantine.length,0);
+ assert.equal(s.candidates.find(x=>x.id==='echo').quote,'Привет');
+ assert.deepEqual(s.candidates.find(x=>x.id==='echo').knows,['Nora']);
+ assert.deepEqual(s.candidates.find(x=>x.id==='citation').citationRepair,['citation']);
+ assert(s.candidates.every(x=>x.recoveryPending));
+});

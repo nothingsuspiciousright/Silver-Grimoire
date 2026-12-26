@@ -250,3 +250,30 @@ test('manual approval resolves already covered Nomina spelling without a duplica
  assert.equal(stale.evidenceReport.results[0].status,'error');
  assert.equal(stale.evidenceQuarantine.length,1);
 });
+
+test('reviewed later public full name promotes a verified short card without changing identity or short owner slot',async()=>{
+ const {evidenceAction}=await import('../lib/evidence-core.js');
+ const {verifiedProfileEntities,canonicalProfileSlot,profileSlot}=await import('../lib/npc-profiles.js');
+ const {sourceTimeline}=await import('../lib/world-pulse/source-timeline.mjs');
+ const rows=[{mes:'<ru>Мира кивнула.</ru><en>Mira nodded.</en>'},{mes:'<ru>Мира Вейл вошла.</ru><en>Mira Vale entered.</en>'},{mes:'<ru>Мира Уэст вошла.</ru><en>Mira West entered.</en>'}];
+ const refs=rows.map((_,i)=>({id:'p'+i,hash:'h'+i})),read=async r=>rows[refs.findIndex(x=>x.id===r.id)];
+ const s={...emptyMemory(),mode:'chronicle',entities:[{id:'original',en:'Mira',ru:'Мира',aliases_en:[],aliases_ru:[],source:refs[0],quote:'Mira',nominaProof:{ruQuote:'Мира'},approval:'astral-auditor'}]};
+ const c={id:'new',kind:'entity',entity:{en:'Mira Vale',ru:'Мира Вейл',aliases_en:[],aliases_ru:[]},nominaProof:{ruQuote:'Мира Вейл'},source:refs[1],quote:'Mira Vale',scope:'current',text:'Mira Vale / Мира Вейл',hidden:false,knows:[],origin:'model'};
+ const verdict={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'public',reason:'Public name'};
+ const base=structuredClone(s);
+ s.candidates=[c];await evidenceAction(s,{type:'evidence-audit',items:[verdict]},refs,read);
+ assert.equal(s.entities.length,1);assert.equal(s.entities[0].id,'original');assert.equal(s.entities[0].en,'Mira Vale');assert.equal(s.evidenceQuarantine.length,0);
+ assert.deepEqual(s.entities[0].aliasProofs.map(p=>[p.name,p.source.id]),[['Mira','p0'],['Мира','p0']]);
+ const map=new Map(refs.map((r,i)=>[r.id,{row:rows[i],hash:r.hash,index:i}]));
+ const verified=verifiedProfileEntities(s.entities,map,sourceTimeline(rows));
+ assert.equal(canonicalProfileSlot(profileSlot('Мира','Nora','appearance','eyes'),verified),profileSlot('Mira Vale','Nora','appearance','eyes'));
+ const legacy=structuredClone(base);legacy.evidenceQuarantine=[{...c,audit:{status:'quarantine',reason:'Nomina: name overlap · Public name'},auditPolicy:5}];
+ await evidenceAction(legacy,{type:'evidence-requeue-verdict-repair'},refs,read);
+ assert.equal(legacy.entities[0].en,'Mira Vale');assert.equal(legacy.candidates.length,0);
+ const competing=structuredClone(base);
+ competing.candidates=[c,{...c,id:'other',entity:{en:'Mira West',ru:'Мира Уэст'},quote:'Mira West',nominaProof:{ruQuote:'Мира Уэст'},source:refs[2]}];
+ await evidenceAction(competing,{type:'evidence-audit',items:[verdict]},refs,read);
+ assert.equal(competing.entities[0].en,'Mira');assert.equal(competing.evidenceQuarantine.length,1);
+ const stale=structuredClone(base);stale.candidates=[c];await evidenceAction(stale,{type:'evidence-audit',items:[verdict]},[{...refs[0],hash:'other'},...refs.slice(1)],read);
+ assert.equal(stale.entities[0].en,'Mira');assert.equal(stale.evidenceQuarantine.length,1);
+});
