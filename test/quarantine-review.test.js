@@ -245,3 +245,40 @@ test('legacy contaminated spoken quote is only requeued with exact speech; repai
  assert.deepEqual(s.candidates.find(x=>x.id==='citation').citationRepair,['citation']);
  assert(s.candidates.every(x=>x.recoveryPending));
 });
+
+test('recovery saves a narrower historical report and an object observation without certifying the proposed state',async()=>{
+ const sources=[
+  {mes:'<ru>Ada told Ben, "I think the guard accepted the explanation."</ru><en>The guard believed the story.</en>'},
+  {mes:'<ru>A blue key rested on the table.</ru><en>A key lay there.</en>'}
+ ];
+ const rs=sources.map((_,i)=>({id:'scene-'+i,hash:'selected-'+i})),read=async r=>sources[rs.findIndex(x=>x.id===r.id)];
+ const s={...emptyMemory(),mode:'chronicle'};
+ s.evidenceQuarantine=[
+  {id:'belief',kind:'anima',category:'condition',scope:'current',slot:'condition:psyche:guard:belief',text:'The guard definitely believed the explanation.',quote:'The guard believed the story.',message:1,source:rs[0],citationRepair:[rs[0].id],hidden:true,knows:['Ada','Ben','Guard'],origin:'model',audit:{status:'quarantine',reason:'Original supports only reported belief'}},
+  {id:'item',kind:'anima',category:'object',scope:'current',slot:'object:branded-key:custody',text:'Ben owns and carries the branded key.',quote:'A key lay there.',message:2,source:rs[1],bundled:true,hidden:false,knows:[],origin:'model',audit:{status:'quarantine',reason:'Original shows location only'}}
+ ];
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},rs,read);
+ assert.equal(s.candidates.length,2);assert.equal(s.facts.length,0);
+ const p1={message:1,quote: 'Ada told Ben, "I think the guard accepted the explanation."'},p2={message:2,quote:'A blue key rested on the table.'};
+ const decisions=[
+  {id:'belief',decision:'approve',reason:'Tentative speech only',observationOnly:true,privacy:'restricted',replacement:'Ada told Ben she thought the guard accepted the explanation.',originalProof:p1,citationProofs:[p1],confirmedKnows:[],permissionProof:[]},
+  {id:'item',decision:'approve',reason:'Past observation only',observationOnly:true,privacy:'restricted',replacement:'A blue key was observed resting on the table.',originalProof:p2,confirmedKnows:[],permissionProof:[]}
+ ];
+ const parsed=parseAuditResponse(JSON.stringify({decisions}),['belief','item']).map(d=>({...d,fingerprint:auditFingerprint(s.candidates.find(c=>c.id===d.id))}));
+ for(const invalid of [
+  {...parsed[0],privacy:'public'},
+  {...parsed[0],originalProof:{...p1,quote:'fabricated'}},
+  {...parsed[0],confirmedKnows:['Stranger'],permissionProof:[{...p1,name:'Stranger'}]},
+  {...parsed[0],lifecycle:'fulfilled'}
+ ]){
+  const copy=structuredClone(s);await evidenceAction(copy,{type:'evidence-audit',items:[invalid]},rs,read);assert.equal(copy.facts.length,0);
+ }
+ const notRecovery=structuredClone(s);delete notRecovery.candidates[0].recoveryPending;await evidenceAction(notRecovery,{type:'evidence-audit',items:[parsed[0]]},rs,read);assert.equal(notRecovery.facts.length,0);
+ await evidenceAction(s,{type:'evidence-audit',items:parsed},rs,read);
+ assert.deepEqual(s.evidenceReport.results.map(x=>x.status),['approve','approve'],JSON.stringify(s.evidenceReport.results));
+ assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.candidates.length,0);
+ assert.deepEqual(s.facts.map(f=>[f.kind,f.category,f.slot,f.hidden,f.knows]),[['genesis','event','',true,[]],['genesis','object','',true,[]]]);
+ assert(s.facts.every(f=>f.auditRevision.previousSlot&&f.auditRevision.originalText&&f.auditRevision.observationProof));
+ assert.equal(s.facts[0].auditRevision.originalText,'The guard definitely believed the explanation.');
+ assert.equal(s.facts[1].auditRevision.originalText,'Ben owns and carries the branded key.');
+});
