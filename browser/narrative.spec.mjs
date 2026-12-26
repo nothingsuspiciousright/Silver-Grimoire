@@ -228,3 +228,19 @@ for(const partial of [false,true])test('quick erase maps native mixed Markdown '
  await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(expected);await row.getByRole('button',{name:'Отмена',exact:true}).click();
  await page.locator('#orbit-toggle').click();await page.locator('#narrative-undo').click();await expect(paragraph).toBeVisible();
 });
+
+test('message-local undo arrow restores quick deletions individually after reload',async({page})=>{
+ await page.goto('/');const story=await page.evaluate(async()=>{
+  const post=async(path,data)=>{const r=await fetch('/api/stories'+path,{method:'POST',headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},body:JSON.stringify(data)});if(!r.ok)throw Error(await r.text());return r.json()};
+  let v=await post('',{title:'Erase history',text:'First. remove one. remove two. Last.'});v=await post('/'+v.id,{op:'append',revision:v.revision,text:'Another message'});await(await import('/narrative.js')).openStory(v.id);return v.id;
+ });
+ const first=page.locator('.message[data-id="0"]'),second=page.locator('.message[data-id="1"]'),undo=first.locator('.quick-erase-undo');
+ await expect(first.locator('.body')).toHaveText('First. remove one. remove two. Last.');await expect(undo).toBeHidden();await expect(second.locator('.quick-erase-undo')).toBeHidden();
+ const erase=async text=>{await first.locator('.body').evaluate((el,text)=>{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const at=n.data.indexOf(text);if(at<0)continue;const r=document.createRange();r.setStart(n,at);r.setEnd(n,at+text.length);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));return}throw Error('Selection missing')},text);await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click()};
+ await erase('remove one. ');await expect(first.locator('.body')).toHaveText('First. remove two. Last.');await expect(undo).toBeVisible();
+ await erase('remove two. ');await expect(first.locator('.body')).toHaveText('First. Last.');await expect(undo).toHaveAttribute('title',/осталось 2/);await expect(undo.locator('svg')).toBeVisible();expect(await undo.evaluate(e=>e.nextElementSibling.getAttribute('aria-label'))).toBe('Править текст');
+ await second.getByRole('button',{name:'Править текст',exact:true}).click();await second.getByLabel('Исходный текст сообщения').fill('Other message edited');await second.getByRole('button',{name:'Сохранить',exact:true}).click();await expect(second.locator('.body')).toHaveText('Other message edited');
+ await page.reload();await page.evaluate(async id=>{await(await import('/narrative.js')).openStory(id)},story);await expect(undo).toBeVisible();await expect(undo).toHaveAttribute('title',/осталось 2/);
+ await undo.click();await expect(first.locator('.body')).toHaveText('First. remove two. Last.');await expect(undo).toBeVisible();await expect(second.locator('.body')).toHaveText('Other message edited');
+ await undo.click();await expect(first.locator('.body')).toHaveText('First. remove one. remove two. Last.');await expect(undo).toBeHidden();await expect(second.locator('.quick-erase-undo')).toBeHidden();await expect(second.locator('.body')).toHaveText('Other message edited');
+});

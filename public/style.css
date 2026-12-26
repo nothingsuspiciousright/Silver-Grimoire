@@ -986,7 +986,7 @@ body[data-theme="light"] .migration-libraries [data-audit="success"]{color:#396c
 .celestial-references .celestial-reference{display:block;color:var(--muted);overflow-wrap:anywhere;padding:5px 0;text-decoration:underline;text-underline-offset:3px}.celestial-reference:hover{color:var(--ink)}
 
 /* Luminance · Inline Edit / Quick Erase — no modal or extra toolbar in idle state. */
-.post-actions .quick-erase[hidden]{display:none!important}
+.post-actions :is(.quick-erase,.quick-erase-undo)[hidden]{display:none!important}
 .message.is-editing .post-actions:not(.inline-editor-actions){visibility:hidden;pointer-events:none}
 .inline-editor{display:grid;gap:6px;min-width:0;margin:6px 0 0}
 .inline-editor textarea{display:block;width:100%;min-width:0;box-sizing:border-box;resize:none;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--ink);font:var(--prose-size)/var(--leading) var(--prose-font);padding:9px;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}

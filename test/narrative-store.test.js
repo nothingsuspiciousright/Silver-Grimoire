@@ -210,3 +210,36 @@ test('list metadata stays detached and follows new revisions and removed directo
  await rm(join(data,'stories',v.id),{recursive:true});
  assert.equal((await story.list()).stories.length,0);
 });
+
+test('quick erase undo is per-message, exact, sequential and durable without entering exported prose',async t=>{
+ const {root,data,lib,story}=await setup(t);let v=await story.create({title:'Erase',text:'A\u2800red\u00a0blue green Z'});const id=v.id,first=(await story.snapshot(id)).rowIds[0];
+ const mutate=async body=>{v=await story.mutate(id,{revision:v.revision,...body});return v};
+ await mutate({op:'append',text:'Other row'});const second=(await story.snapshot(id)).rowIds[1];
+ const original='A\u2800red\u00a0blue green Z',one='A\u2800blue green Z',two='A\u2800green Z';
+ await mutate({op:'edit',message:first,text:one,erase:{start:2,end:6,replacement:''}});
+ await mutate({op:'edit',message:first,text:two,erase:{start:2,end:7,replacement:''}});
+ assert.deepEqual((await story.snapshot(id)).eraseUndo,{[first]:2});
+ assert.deepEqual((await story.delta(id,v.revision-1,v.revision)).story.eraseUndo,{[first]:2});
+ await mutate({op:'edit',message:second,text:'New other row'});
+ const restarted=createNarrative(data,lib);assert.deepEqual((await restarted.snapshot(id)).eraseUndo,{[first]:2});
+ const current=await exported(restarted,id,v.revision);assert.equal(rows(current)[0].mes,two);assert.doesNotMatch(current,/eraseUndo|red|blue/);
+ const backup=join(root,'erase-backup'),restored=join(root,'erase-restored');await makeBackup(data,backup);await restoreBackup(backup,restored);const copy=createNarrative(restored,createLibrary(restored));assert.deepEqual((await copy.snapshot(id)).eraseUndo,{[first]:2});const copyUndo=await copy.mutate(id,{revision:v.revision,op:'edit',message:first,restoreErase:true});assert.equal(rows(await exported(copy,id,copyUndo.revision))[0].mes,one);
+ v=await restarted.mutate(id,{revision:v.revision,op:'edit',message:first,restoreErase:true});assert.deepEqual((await restarted.snapshot(id)).eraseUndo,{[first]:1});assert.deepEqual(rows(await exported(restarted,id,v.revision)).map(r=>r.mes),[one,'New other row']);
+ v=await restarted.mutate(id,{revision:v.revision,op:'edit',message:first,restoreErase:true});assert.deepEqual((await restarted.snapshot(id)).eraseUndo,{});assert.deepEqual(rows(await exported(restarted,id,v.revision)).map(r=>r.mes),[original,'New other row']);
+ await assert.rejects(restarted.mutate(id,{revision:v.revision,op:'edit',message:first,restoreErase:true}),e=>e.status===409);
+ v=await restarted.mutate(id,{revision:v.revision,op:'undo'});assert.deepEqual((await restarted.snapshot(id)).eraseUndo,{[first]:1});
+ v=await restarted.mutate(id,{revision:v.revision,op:'redo'});assert.deepEqual((await restarted.snapshot(id)).eraseUndo,{});
+});
+
+test('quick erase undo is scoped to swipe and refuses changed text or fabricated deletions',async t=>{
+ const {story}=await setup(t);let v=await story.create({title:'Swipe erase',text:'First red blue'});const id=v.id,message=(await story.snapshot(id)).rowIds[0];
+ const mutate=async body=>{v=await story.mutate(id,{revision:v.revision,message,...body});return v};
+ await assert.rejects(mutate({op:'edit',text:'First BAD blue',erase:{start:6,end:9,replacement:'BAD'}}),e=>e.status===409);
+ let regexCalls=0;story.setRegexProcessor(async(_id,_revision,items)=>{regexCalls++;return items.map(x=>x.value+'!')});
+ await mutate({op:'edit',text:'First blue',erase:{start:6,end:10,replacement:''}});assert.equal(regexCalls,0);
+ await mutate({op:'alternate',text:'Other variant'});assert.deepEqual((await story.snapshot(id)).eraseUndo,{});
+ await mutate({op:'select',variant:0});assert.deepEqual((await story.snapshot(id)).eraseUndo,{[message]:1});
+ const priorCalls=regexCalls;await mutate({op:'edit',restoreErase:true});assert.equal(regexCalls,priorCalls);assert.deepEqual(rows(await exported(story,id,v.revision))[0].swipes,['First red blue','Other variant!']);
+ await mutate({op:'edit',text:'First blue',erase:{start:6,end:10,replacement:''}});await mutate({op:'edit',text:'A deliberate replacement'});
+ assert.deepEqual((await story.snapshot(id)).eraseUndo,{});await assert.rejects(mutate({op:'edit',restoreErase:true}),e=>e.status===409);
+});

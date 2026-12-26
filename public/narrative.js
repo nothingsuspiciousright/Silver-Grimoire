@@ -358,6 +358,7 @@ export function mountStoryLuminance(parent,close){
   close();if(target.changed){showStatus('Исходный текст изменился; первоначальный фрагмент сохранён в Luminance.',{ttl:12000})}
  }});
 }
+function eraseUndoCount(row){return active?.eraseUndo?.[active.rowIds[row.id]]??0}
 function editTicket(row){return active&&active.rowIds[row.id]?{story:active.id,revision:active.revision,message:active.rowIds[row.id],index:row.id}:null}
 function swipeState(row){const canContinue=!!active&&row.role==='assistant'&&!!active.rowIds[row.id]&&!!selectedConnection(active.id);return {busy:busy||!active,connected:canContinue&&row.id===active.messages-1,canContinue}}
 const brandTitle=$('brand-title'),brandName=$('brand-name'),brandSubtitle=$('brand-subtitle');
@@ -419,7 +420,7 @@ export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,re
  const portraits=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.portrait])),names=Object.fromEntries(Object.entries(identities).map(([role,v])=>[role,v.name]));
  if(active?.id!==id){saveDraft(true);const saved=await readDraft(id);if(ticket!==serial||!guard())return false;saveDraft(true);discardOnExit(active);draftState=saved;draft.value=saved.text;$('narrative-role').value=saved.role==='assistant'?'assistant':'user';draft.title=''}
  if(active?.id!==id){marks=new Map();marksSerial++;failedVault=null;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true}
- const previousStory=active?.id;active=v;activePersona=identities.user??null;if(!v.assistant&&links.persona&&identities.user&&lastPersona()===null)rememberLastPersona(links);opening=true;try{openHistory(new File([blob],v.title,{type:'application/json'}),{id,anchor,action,editTicket,marksFor,portraits,names,swipeState,preset:v.spectrum?.preset??null,character:links.character??null,assistant:v.assistant===true,revealNonstream})}finally{opening=false}sync();refreshMarks(id);void refreshVaultNotice();if(previousStory!==id)void eventSource.emit(event_types.CHAT_CHANGED,id);if(newStory&&!v.assistant)document.dispatchEvent(new CustomEvent('starlight:new-story',{detail:{id,title:v.title}}));setTimeout(()=>void checkBackground(v),0);return true;
+ const previousStory=active?.id;active=v;activePersona=identities.user??null;if(!v.assistant&&links.persona&&identities.user&&lastPersona()===null)rememberLastPersona(links);opening=true;try{openHistory(new File([blob],v.title,{type:'application/json'}),{id,anchor,action,editTicket,eraseUndoCount,marksFor,portraits,names,swipeState,preset:v.spectrum?.preset??null,character:links.character??null,assistant:v.assistant===true,revealNonstream})}finally{opening=false}sync();refreshMarks(id);void refreshVaultNotice();if(previousStory!==id)void eventSource.emit(event_types.CHAT_CHANGED,id);if(newStory&&!v.assistant)document.dispatchEvent(new CustomEvent('starlight:new-story',{detail:{id,title:v.title}}));setTimeout(()=>void checkBackground(v),0);return true;
 }
 async function adoptRevision(a,revision,ticket,identityChanged=false,{revealNonstream=false,preservePosition=null}={}){
  let delta;try{delta=await(await api('/'+a.id+'/delta?base='+a.revision+'&revision='+revision)).json()}catch{return null}
@@ -484,8 +485,9 @@ async function action(op,row,variant){
  if(op==='inline-save'){
   const t=variant?.ticket;if(!t||t.story!==a.id||t.revision!==a.revision||t.message!==message)throw Error('История изменилась. Скопируй черновик, отмени редактирование и открой актуальный текст.');
   if(typeof variant.text!=='string'||!variant.text.trim())throw Error('Сообщение не может быть пустым. Для удаления целиком используй действие удаления.');
-  return operation({op:'edit',message,text:variant.text},row.id,variant.position);
+  return operation({op:'edit',message,text:variant.text,...(variant.erase?{erase:variant.erase}:{})},row.id,variant.position);
  }
+ if(op==='undo-erase'){if(!eraseUndoCount(row))return false;return operation({op:'edit',message,restoreErase:true},row.id,readerPosition())}
  if(op==='regenerate'){if(swipeState(row).connected)await generate('regenerate',false,true);return}
  if(op==='select'){if(await operation({...base,variant},row.id))clearEmptySendHint();return}
  let args;
