@@ -1337,3 +1337,32 @@ test('Astral Recovery wire offers historical observation repair after a semantic
  assert.equal(m.evidenceQuarantine.length,0);assert.equal(m.facts.length,1);assert.equal(m.facts[0].kind,'genesis');assert.equal(m.facts[0].slot,'');assert.equal(m.facts[0].hidden,true);assert.deepEqual(m.facts[0].knows,[]);
  assert.equal(m.facts[0].quote,original);
 });
+
+for(const repeat of ['missing','mistyped','unrelated-source'])test('Astral Recovery reuses a verified primary proof and never grants unproved holders: '+repeat,async t=>{
+ const {n}=await setup(t);
+ const {createEvidenceService}=await import('../lib/evidence-service.js');
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const original='Ada told Ben, "I think the guard accepted the explanation."';
+ const recap='The guard believed the explanation.';
+ let story=await n.create({title:'Report recovery',text:'<ru>'+original+'</ru><en><details closed><summary>recap</summary>'+recap+'</details></en>'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'We left.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'anima',from:1,to:1,items:[{kind:'anima',category:'condition',scope:'current',message:1,quote:recap,text:'The guard definitely believed the explanation.',slot:'condition:psyche:guard:cover-belief',hidden:true,knows:['Ada','Ben','Guard']}]}});
+ let m=(await n.memory(story.id,story.revision)).memory;
+ assert.equal(m.candidates.length,1);
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:m.candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Only a speaker’s tentative report is established'}))}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-requeue-recovery'}});
+ let calls=0;
+ const extract=createEvidenceService(n,null,async(url,o)=>{
+  calls++;const req=JSON.parse(o.body),packet=JSON.parse(req.messages.at(-1).content),c=packet.candidates[0];
+  assert.equal(c.observationRecovery,true);assert.deepEqual(c.citationRepair,[1]);assert.match(req.messages[0].content,/FINAL RECOVERY EXCEPTION/);
+  const p={message:1,quote:original};
+  const decisions=[{id:c.id,decision:'approve',reason:'Only past attributed report',privacy:'restricted',observationOnly:true,replacement:'Ada told Ben she thought the guard accepted the explanation.',originalProof:p,...(repeat==='missing'?{}:{citationProofs:[{message:repeat==='unrelated-source'?2:1,quote:'a paraphrased quotation'}]}),confirmedKnows:['Ben'],permissionProof:[{name:'Ben',message:1,quote:'Ben heard the guard accepted the explanation.'}]}];
+  return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ assert.equal(calls,1);assert.equal(out.auditStatus,'completed');m=(await n.memory(story.id,out.revision)).memory;
+ if(repeat==='unrelated-source'){assert.equal(m.facts.length,0);assert.equal(m.evidenceQuarantine.length,1);return;}
+ assert.equal(m.evidenceQuarantine.length,0);assert.equal(m.facts.length,1);assert.equal(m.facts[0].kind,'genesis');assert.equal(m.facts[0].slot,'');assert.equal(m.facts[0].hidden,true);assert.deepEqual(m.facts[0].knows,[]);assert(m.facts[0].unconfirmedKnows.includes('Ben'));
+ assert.equal(m.facts[0].quote,original);
+});
