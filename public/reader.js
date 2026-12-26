@@ -2,7 +2,7 @@ import {syncSoundscapeScene} from './soundscape.js';
 import {syncOriginalWeather,syncStillWeather,enabledWeatherKinds} from './original-weather.js';
 import {composerFrostScene,syncComposerFrost,clearComposerFrost} from './composer-frost.js';
 import {HeightIndex,recentStart,rowAt,windowFor,trimCache,captureAnchor,anchorTop,measurementAnchor,measuredAnchorTop,scrollSegment,readerRow,eraseRange,swipeAxis,swipeDirection,diagnosticCopy} from './reader-core.js';
-import {fingerprint,anchorMatches,sourceSelection,formattedSourceSelection,selectionProjectionSafe,selectionSpaces} from './margin-core.js';
+import {fingerprint,anchorMatches,sourceSelection,formattedSourceSelection,multiBlockSourceSelection,selectionProjectionSafe,selectionSpaces} from './margin-core.js';
 import {renderManuscript,reconcileStream} from './manuscript.js';
 import {streamProjection,cleanCopy,displaySpaces} from './manuscript-core.js';
 import {createDisplayPipeline} from './display-regex.js';
@@ -125,8 +125,26 @@ function updateEraseSelection(){
   const protectedMarkup='.scene-transition,.manuscript-paper,.list-marker,.drop-cap,.corvus-secret';
   const startEl=start.nodeType===Node.ELEMENT_NODE?start:start.parentElement,endEl=end.nodeType===Node.ELEMENT_NODE?end:end.parentElement;
   if(!startEl?.closest(protectedMarkup)&&!endEl?.closest(protectedMarkup)&&!r.cloneContents().querySelector(protectedMarkup)){
+   // Native dialogue and paragraph elements are separate blocks; their
+   // textContent has no separators even when the source has blank lines.
+   let pos=0,first=-1,last=-1,firstAt=0,lastAt=0;
+   const children=[...host.children];
+   for(const [i,child] of children.entries()){
+    const end=pos+child.textContent.length;
+    if(first<0&&from<end){first=i;firstAt=pos}
+    if(to>pos&&to<=end){last=i;lastAt=pos;break}
+    pos=end;
+   }
+   const across=first>=0&&last>first;
+   if(across){
+    const pieces=children.slice(first,last+1),provenance=pieces[0]?.eraseProjection;
+    if(!row.assistant&&provenance&&pieces.every((p,i)=>p.eraseProjection?.ordinal===provenance.ordinal&&p.eraseProjection?.unit===provenance.unit+i&&p.matches('p:not(.native-plain):not(.manuscript-list),div.celestial-whisper')&&!p.querySelector('.legacy-inline,br,.corvus-secret,.list-marker'))){
+     match=multiBlockSourceSelection(row.text,pieces.map(p=>({kind:p.matches('div.celestial-whisper')?'speech':'paragraph',text:p.textContent})),from-firstAt,to-lastAt,{provenance,dialogue:display.features().dialogue!==false&&['assistant','user'].includes(row.role),userDirections:row.role==='user'});
+    }
+   }
    const paragraph=startEl?.closest('p'),styled=paragraph&&host.contains(paragraph)&&paragraph.querySelector('em,strong,del,code');
-   if(styled){
+   if(across){/* Multi-block ranges must use the verified projection above. */}
+   else if(styled){
     const at=selectionOffset(host,paragraph,0);
     if(from>=at&&to<=at+paragraph.textContent.length)match=formattedSourceSelection(row.text,text,paragraph.textContent,from-at,{userDirections:row.role==='user'});
    }else{

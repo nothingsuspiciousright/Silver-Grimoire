@@ -1,4 +1,4 @@
-import {splitMessage,markdownBlocks,inlineTokens} from './manuscript-core.js';
+import {splitMessage,markdownBlocks,inlineTokens,speechParts} from './manuscript-core.js';
 // Local annotation anchors: fingerprints are change detectors, not authentication.
 export function fingerprint(value){const s=String(value??'');let a=2166136261,b=0x9e3779b9;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b^c,2246822519)}return s.length+':'+(a>>>0).toString(16)+':'+(b>>>0).toString(16)}
 export function normalizeAnchor(a,source){if(!a||!Number.isInteger(a.body)||a.body<0||a.body>1000||!Number.isInteger(a.start)||!Number.isInteger(a.end)||a.start<0||a.end<=a.start||a.end>4000000||typeof a.quote!=='string'||a.quote.length!==a.end-a.start||a.quote.length>4000||!a.quote.trim()||typeof a.display!=='string'||!/^\d{1,8}:[a-f0-9]{1,8}:[a-f0-9]{1,8}$/.test(a.display)||!['raw','reader'].includes(a.mode)||a.source!==fingerprint(source))return null;return {body:a.body,start:a.start,end:a.end,quote:a.quote,display:a.display,mode:a.mode,source:a.source}}
@@ -79,5 +79,80 @@ export function formattedSourceSelection(raw,selected,nodeText,offset,{userDirec
  const expected=node.slice(0,offset)+node.slice(to),styles=tree.styles.slice(0,offset).concat(tree.styles.slice(to));
  if(replacement.trim()){const parts=splitMessage(selectionSpaces(replacement),0,false,false,userDirections).parts,blocks=parts.length===1&&parts[0].kind==='prose'?markdownBlocks(parts[0].text):[];if(blocks.length!==1||blocks[0].kind!=='paragraph')return null;}
  if(!after||selectionSpaces(after.plain)!==expected||after.styles.length!==styles.length||!after.styles.every((s,i)=>s===styles[i])||!(raw.slice(0,start)+replacement+raw.slice(end)).trim())return null;
+ return {start,end,replacement};
+}
+
+// Build the same native paragraph/dialogue pieces as the reader, retaining
+// source offsets. Do not cross a document, transition, hidden annotation,
+// or unrecognized markup. A prose part must be locatable exactly in source.
+function proseSelectionUnits(raw,dialogue){
+ const source=selectionSpaces(raw),units=[];let cursor=0;
+ for(const block of markdownBlocks(source)){
+  if(block.kind!=='paragraph'||block.text.length>32768||/[<>]/.test(block.text))return null;
+  const base=source.indexOf(block.text,cursor);
+  if(base<0||source.slice(cursor,base).trim())return null;
+  cursor=base+block.text.length;
+  const speeches=dialogue?speechParts(block.text):[],split=speeches.some(p=>p.kind==='speech');
+  let at=base;
+  for(const piece of split?speeches:[{kind:'text',text:block.text}]){
+   const end=at+piece.text.length,trimmed=split?piece.text.trim():piece.text;
+   if(trimmed){
+    const start=at+(split?piece.text.length-piece.text.trimStart().length:0),finish=start+trimmed.length;
+    const tree=inlineTree(raw.slice(start,finish));
+    if(!tree)return null;
+    units.push({start,end:finish,kind:piece.kind==='speech'?'speech':'paragraph',tree,plain:selectionSpaces(tree.plain)});
+   }
+   at=end;
+  }
+  if(at!==cursor)return null;
+ }
+ return source.slice(cursor).trim()?null:units;
+}
+const unitText=units=>units.map(u=>u.plain).join('');
+const unitStyles=units=>units.flatMap(u=>u.tree.styles);
+// A multi-block DOM range is not a contiguous string: textContent discards
+// paragraph separators and the dialogue renderer trims its fragments. Match
+// the full consecutive rendered pieces, then erase their exact source span.
+// Verify the complete remaining projection and style ownership before writing.
+export function multiBlockSourceSelection(raw,pieces,from,to,{dialogue=true,userDirections=false,provenance=null}={}){
+ if(raw.length>256000||!Array.isArray(pieces)||pieces.length<2||pieces.length>1000)return null;
+ if(pieces.some(p=>!['paragraph','speech'].includes(p.kind)||typeof p.text!=='string'||!p.text.length))return null;
+ const picks=pieces.map(p=>({...p,text:selectionSpaces(p.text)}));
+ if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||from>=picks[0].text.length||to<=0||to>picks.at(-1).text.length)return null;
+ const source=selectionSpaces(raw),parsed=splitMessage(source,0,false,false,userDirections);
+ if(parsed.large)return null;
+ if(provenance&&(!Number.isInteger(provenance.ordinal)||provenance.ordinal<0||!Number.isInteger(provenance.unit)||provenance.unit<0))return null;
+ let match=null,ordinal=-1;
+ for(const [index,part] of parsed.parts.entries()){
+  if(part.kind!=='prose')continue;
+  ordinal++;if(provenance&&ordinal!==provenance.ordinal)continue;
+  const base=source.indexOf(part.text);
+  if(base<0||source.indexOf(part.text,base+1)>=0){if(!provenance)return null;continue;}
+  const units=proseSelectionUnits(raw.slice(base,base+part.text.length),dialogue);
+  if(!units){if(!provenance)return null;continue;}
+  for(let i=provenance?provenance.unit:0;i+picks.length<=units.length;i++){
+   if(provenance&&i!==provenance.unit)break;
+   if(!picks.every((p,j)=>p.kind===units[i+j].kind&&p.text===units[i+j].plain))continue;
+   if(match)return null;
+   match={base,index,part,units,i};
+  }
+ }
+ if(!match)return null;
+ const {base,index,part,units,i}=match,last=i+picks.length-1,a=units[i],b=units[last];
+ // Between rendered pieces only layout whitespace may be absent. Never
+ // accidentally erase transport or other hidden material.
+ for(let j=i;j<last;j++)if(source.slice(base+units[j].end,base+units[j+1].start).trim())return null;
+ const start=base+a.start,end=base+b.end;
+ const replacement=eraseInline(a.tree,from,a.plain.length)+eraseInline(b.tree,0,to);
+ const next=raw.slice(0,start)+replacement+raw.slice(end);
+ if(!next.trim())return null;
+ const revisedPart=source.slice(base,start)+selectionSpaces(replacement)+source.slice(end,base+part.text.length);
+ const expected=unitText(units.slice(0,i))+a.plain.slice(0,from)+b.plain.slice(to)+unitText(units.slice(last+1));
+ const styles=unitStyles(units.slice(0,i)).concat(a.tree.styles.slice(0,from),b.tree.styles.slice(to),unitStyles(units.slice(last+1)));
+ const newParts=splitMessage(selectionSpaces(next),0,false,false,userDirections).parts;
+ const expectedParts=parsed.parts.slice();if(revisedPart.trim())expectedParts[index]={kind:'prose',text:revisedPart.trim()};else expectedParts.splice(index,1);
+ if(JSON.stringify(newParts)!==JSON.stringify(expectedParts))return null;
+ const after=proseSelectionUnits(revisedPart.trim(),dialogue);
+ if(!after||unitText(after)!==expected||unitStyles(after).length!==styles.length||!unitStyles(after).every((s,k)=>s===styles[k]))return null;
  return {start,end,replacement};
 }

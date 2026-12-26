@@ -244,3 +244,22 @@ test('message-local undo arrow restores quick deletions individually after reloa
  await undo.click();await expect(first.locator('.body')).toHaveText('First. remove two. Last.');await expect(undo).toBeVisible();await expect(second.locator('.body')).toHaveText('Other message edited');
  await undo.click();await expect(first.locator('.body')).toHaveText('First. remove one. remove two. Last.');await expect(undo).toBeHidden();await expect(second.locator('.quick-erase-undo')).toBeHidden();await expect(second.locator('.body')).toHaveText('Other message edited');
 });
+
+test('quick erase spans separate narration and dialogue blocks and undo restores exact source',async({page})=>{
+ await page.goto('/');
+ const selection='She⠀paused by the door.\n\n"Did you notice?"\n\n— she asked.\n\n"That was unusual."';
+ const source='<mobile_header location="School" />\n<ru>Opening.\n\n'+selection+'\n\nHe waited.</ru>\n<!--SC_MEMORY\nNOTE: Keep.\n-->\n<en><details><summary>recap</summary>Old recap.</details></en>';
+ const expected=source.replace(selection,'');
+ await page.evaluate(async source=>{
+  const post=async(path,data)=>{const r=await fetch('/api/stories'+path,{method:'POST',headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},body:JSON.stringify(data)});if(!r.ok)throw Error(await r.text());return r.json()};
+  let v=await post('',{title:'Multi-block erase',text:'Opening'});v=await post('/'+v.id,{op:'append',revision:v.revision,role:'assistant',text:source});await(await import('/narrative.js')).openStory(v.id);
+ },source);
+ const row=page.locator('.message[data-id="1"]'),body=row.locator('.body');
+ await expect(body.locator('.celestial-whisper')).toHaveCount(2);
+ await body.evaluate(el=>{const first=[...el.children].find(p=>p.textContent==='She paused by the door.'),last=[...el.children].find(p=>p.textContent==='"That was unusual."');if(!first||!last)throw Error('Selection missing');const r=document.createRange();r.setStart(first.firstChild,0);r.setEnd(last.lastChild,last.lastChild.textContent.length);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'))});
+ await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();
+ await expect(body).not.toContainText('She paused');await expect(body).toContainText('He waited.');await expect(row.locator('.inline-editor')).toHaveCount(0);
+ await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(expected);await row.getByRole('button',{name:'Отмена',exact:true}).click();
+ await row.locator('.quick-erase-undo').click();await expect(body.locator('.celestial-whisper')).toHaveCount(2);
+ await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(source);
+});

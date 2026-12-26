@@ -104,10 +104,22 @@ export function renderManuscript(article,row,mode,folds,config){
  // Keep .body restricted to narrative for legacy tests/selection. Put metadata beside it,
  // preserving ordering for transitions and in-story paper elements.
  let prose=body,added=false;function attach(){if(!prose.isConnected&&!article.contains(prose)){article.append(prose);added=true}}
- const renderPart=(host,text,index,d=null,dialogue=false)=>{if(!(rich||documentMarkup(text)||parts[index]?.imported)||!appendImportedMarkup(host,text,(dst,s)=>markdown(dst,s,d,dialogue),folds,row.id+':'+row.chosen+':'+index))markdown(host,text,d,dialogue)};
+ const renderPart=(host,text,index,d=null,dialogue=false)=>{
+  if((rich||documentMarkup(text)||parts[index]?.imported)&&appendImportedMarkup(host,text,(dst,s)=>markdown(dst,s,d,dialogue),folds,row.id+':'+row.chosen+':'+index))return false;
+  markdown(host,text,d,dialogue);return true;
+ };
+ let proseOrdinal=0;
  if(row.reasoning&&mode!=='book'){if(native.reasoning)article.append(details('reasoning',row.reasoning,"ORACLE'S REVERIE",row.id+':'+row.chosen,'extra',folds));else article.append(el('div','native-plain manuscript-reasoning',row.reasoning))}
  for(const [i,p] of parts.entries()){
-  if(p.kind==='prose'){attach();renderPart(prose,p.text,i,drop,native.dialogue&&['assistant','user'].includes(row.role));continue}
+  if(p.kind==='prose'){
+   attach();const ordinal=proseOrdinal++,before=prose.childElementCount;
+   if(renderPart(prose,p.text,i,drop,native.dialogue&&['assistant','user'].includes(row.role))){
+    // Ephemeral render provenance, never imported from story markup. A
+    // cross-block selection must belong to this exact native prose part.
+    [...prose.children].slice(before).forEach((child,unit)=>{child.eraseProjection={ordinal,unit}});
+   }
+   continue;
+  }
   if(p.kind==='transition'&&!native.transition){attach();prose.append(el('p','native-plain','['+p.text+']'));continue}
   if(p.kind==='transition'){attach();const divider=el('div','scene-transition'),label=el('span','scene-transition-label'),copy=el('span','scene-transition-copy'),at=p.text.indexOf(' · ');if(at>=0){copy.append(el('span','scene-transition-type',p.text.slice(0,at)),document.createTextNode(' · '+p.text.slice(at+3)))}else copy.textContent=p.text;label.append(copy);divider.append(label);divider.classList.toggle('scene-end',/\bEND$/i.test(p.text));prose.append(divider);continue}
   // An imported document already owns its title, frame and fold. Do not
@@ -145,6 +157,7 @@ export function reconcileStream(host,next,{final=false}={}){
  function sync(a,b){
   if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName){a.replaceWith(b);return}
   if(a.nodeType===3){if(a.data!==b.data)a.data=b.data;return}
+  a.eraseProjection=b.eraseProjection;
   if(a.shadowRoot||b.shadowRoot){a.replaceWith(b);return}
   if(a.className!==b.className||a.classList?.contains('legacy-inline')&&a.getAttribute('style')!==b.getAttribute('style')){a.replaceWith(b);return}
   if(a.tagName==='DETAILS'&&b.foldSource){
