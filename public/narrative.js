@@ -3,7 +3,7 @@ import {parseCommand,findReply} from './command-core.js';
 import {replyRequest,bindQuickReplies,quickRepliesEnabled} from './quick-replies.js';
 import {runInteractiveScript} from './stscript-dialog.js';
 import {cognitiveEnabled} from './cognitive-tools.js';
-import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex,showStatus,clearStatus} from './reader.js';
+import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex,showStatus,clearStatus,readerPosition} from './reader.js';
 import EventSourceStream,{power_user,Stopwatch} from './silly-streaming.js';
 import {smoothStreamingEnabled,createSmoothPresenter,presentProviderStream} from './smooth-presenter.js';
 import {createGenerationLifecycle,eventSource,event_types,nexus_events,revisionEvents} from './nexus.js';
@@ -421,7 +421,7 @@ export async function openStory(id,anchor=null,guard=()=>true,{newStory=false,re
  if(active?.id!==id){marks=new Map();marksSerial++;failedVault=null;if($('recovery-vault-notice'))$('recovery-vault-notice').hidden=true}
  const previousStory=active?.id;active=v;activePersona=identities.user??null;if(!v.assistant&&links.persona&&identities.user&&lastPersona()===null)rememberLastPersona(links);opening=true;try{openHistory(new File([blob],v.title,{type:'application/json'}),{id,anchor,action,editTicket,marksFor,portraits,names,swipeState,preset:v.spectrum?.preset??null,character:links.character??null,assistant:v.assistant===true,revealNonstream})}finally{opening=false}sync();refreshMarks(id);void refreshVaultNotice();if(previousStory!==id)void eventSource.emit(event_types.CHAT_CHANGED,id);if(newStory&&!v.assistant)document.dispatchEvent(new CustomEvent('starlight:new-story',{detail:{id,title:v.title}}));setTimeout(()=>void checkBackground(v),0);return true;
 }
-async function adoptRevision(a,revision,ticket,identityChanged=false,{revealNonstream=false}={}){
+async function adoptRevision(a,revision,ticket,identityChanged=false,{revealNonstream=false,preservePosition=null}={}){
  let delta;try{delta=await(await api('/'+a.id+'/delta?base='+a.revision+'&revision='+revision)).json()}catch{return null}
  if(ticket!==serial||active?.id!==a.id)return false;
  if(delta.reload)return null;
@@ -430,16 +430,16 @@ async function adoptRevision(a,revision,ticket,identityChanged=false,{revealNons
   if(ticket!==serial||active?.id!==a.id)return false;
   const identities=Object.fromEntries(entries);activePersona=identities.user??null;options={portraits:Object.fromEntries(entries.map(([k,v])=>[k,v.portrait])),names:Object.fromEntries(entries.map(([k,v])=>[k,v.name]))};
  }
- if(!patchHistory(delta,{...options,revealNonstream,preset:delta.story.spectrum?.preset??null,character:delta.story.identity?.character??null}))return null;
+ if(!patchHistory(delta,{...options,revealNonstream,preservePosition,preset:delta.story.spectrum?.preset??null,character:delta.story.identity?.character??null}))return null;
  active=delta.story;$('story-title').textContent=active.title;sync();return true;
 }
-async function operation(payload,anchor){
- if(!active||busy)return false;if(payload.op!=='recover-partial')discardLive(false);
+async function operation(payload,anchor,position=null){
+ if(!active||busy)return false;const preservePosition=payload.op==='edit'&&anchor<active.messages-1?(position??readerPosition()):null;if(payload.op!=='recover-partial')discardLive(!!preservePosition);
  const a=active,ticket=serial;busy=true;sync();
  try{const v=await(await api('/'+a.id,{revision:a.revision,...payload})).json();
   void revisionEvents.committed(a,v,payload);
   if(ticket!==serial||active?.id!==a.id)return false;
-  if(v.id===a.id){const adopted=await adoptRevision(a,v.revision,ticket,payload.op==='identity'||payload.op==='undo'||payload.op==='redo');if(adopted!==null)return adopted}return await openStory(v.id,anchor,()=>active?.id===a.id)
+  if(v.id===a.id){const adopted=await adoptRevision(a,v.revision,ticket,payload.op==='identity'||payload.op==='undo'||payload.op==='redo',{preservePosition});if(adopted!==null)return adopted}const latest=preservePosition&&readerPosition();return await openStory(v.id,preservePosition?(latest.intent===preservePosition.intent?preservePosition:latest):anchor,()=>active?.id===a.id)
  }catch(e){if(active?.id===a.id){showStatus(e.message,{ttl:12000});}return false}finally{busy=false;sync()}
 }
 let resolveForm=null;
@@ -484,7 +484,7 @@ async function action(op,row,variant){
  if(op==='inline-save'){
   const t=variant?.ticket;if(!t||t.story!==a.id||t.revision!==a.revision||t.message!==message)throw Error('История изменилась. Скопируй черновик, отмени редактирование и открой актуальный текст.');
   if(typeof variant.text!=='string'||!variant.text.trim())throw Error('Сообщение не может быть пустым. Для удаления целиком используй действие удаления.');
-  return operation({op:'edit',message,text:variant.text},row.id);
+  return operation({op:'edit',message,text:variant.text},row.id,variant.position);
  }
  if(op==='regenerate'){if(swipeState(row).connected)await generate('regenerate',false,true);return}
  if(op==='select'){if(await operation({...base,variant},row.id))clearEmptySendHint();return}

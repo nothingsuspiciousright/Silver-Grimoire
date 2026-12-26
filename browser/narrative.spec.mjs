@@ -187,3 +187,28 @@ test('quick erase keeps manual safeguard for changed prose even when projected p
  await row.locator('.body p').last().evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'))});
  await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(source);await expect(row.locator('.inline-editor-note')).toContainText('не имеет однозначного соответствия');
 });
+
+for(const reload of [false,true])test('editing old text keeps the reading position'+(reload?' on full reload':' on incremental update'),async({page})=>{
+ await page.goto('/');
+ const story=await page.evaluate(async()=>{
+  const post=async(path,data)=>{const r=await fetch('/api/stories'+path,{method:'POST',headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},body:JSON.stringify(data)});if(!r.ok)throw Error(await r.text());return r.json()};
+  let v=await post('',{title:'Scroll anchor',text:'Opening'});
+  for(let i=1;i<16;i++)v=await post('/'+v.id,{op:'append',revision:v.revision,role:'assistant',text:i===15?'Tail':i===14?'Scene '+i+'\n\n'+Array.from({length:18},(_,n)=>'Paragraph '+n+' · erase this text. Keep this text.').join('\n\n'):'Scene '+i+' '+('A quiet paragraph. '.repeat(12))});
+  await(await import('/narrative.js')).openStory(v.id);return v.id;
+ });
+ // Near the end, with the previous long reply visible, but not at the tail.
+ await expect(page.locator('#last')).toBeEnabled();await page.locator('#last').evaluate(el=>el.click());
+ const row=page.locator('.message[data-id="14"]'),view=page.locator('#viewport');
+ await expect(row.locator('.body')).toContainText('Paragraph 17');
+ await expect.poll(()=>view.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop)).toBeLessThan(3);
+ await view.evaluate(e=>{e.dispatchEvent(new Event('wheel'));e.scrollTop-=80});
+ await expect.poll(()=>view.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop)).toBeGreaterThan(60);
+ await expect(view).not.toHaveAttribute('data-scrolling','true');
+ if(reload)await page.route('**/api/stories/'+story+'/delta?*',async route=>{const res=await route.fetch();const data=await res.json();await route.fulfill({json:{story:data.story,reload:true}})});
+ const selected=await row.locator('.body').evaluate(el=>{const view=document.querySelector('#viewport').getBoundingClientRect(),ps=[...el.querySelectorAll('p')].filter(p=>p.getBoundingClientRect().top>view.top+15&&p.getBoundingClientRect().bottom<view.bottom-15&&p.textContent.includes('erase this text.'));const p=ps[0];if(!p)throw Error('No visible selection');const n=p.firstChild,offset=n.textContent.indexOf('erase this text. '),r=document.createRange();r.setStart(n,offset);r.setEnd(n,offset+17);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));return p.textContent.match(/Paragraph \d+/)[0]});
+ const prior=await row.evaluate((e,label)=>{const p=[...e.querySelectorAll('.body p')].find(p=>p.textContent.startsWith(label+' ·'));return p.getBoundingClientRect().top},selected);
+ await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();
+ const changed=row.locator('.body p').filter({hasText:selected+' · Keep this text.'});await expect(changed).toBeVisible();
+ await expect.poll(async()=>Math.abs(await changed.evaluate(p=>p.getBoundingClientRect().top)-prior)).toBeLessThan(20);
+ await expect.poll(()=>view.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop)).toBeGreaterThan(20);
+});

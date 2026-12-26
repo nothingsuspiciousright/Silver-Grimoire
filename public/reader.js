@@ -31,9 +31,9 @@ function syncRecentControl(){
  const first=firstVisible();recentControl.hidden=!count||!first;
  if(first){const title='✧ Показать предыдущие сообщения ('+first+')';if(recentControl.textContent!==title)recentControl.textContent=title}
 }
-function expandRecent(){if(!firstVisible())return;const anchor=logicalTop();expandedHistory=true;syncRecentControl();place(anchor);positionNodes();schedule()}
+function expandRecent(){if(!firstVisible())return;readingIntent++;const anchor=logicalTop();expandedHistory=true;syncRecentControl();place(anchor);positionNodes();schedule()}
 recentControl.onclick=expandRecent;
-let working=null,initialAnchor=null,sourceCount=0,live=null,patchBytes=0,tailHold=false;
+let working=null,initialAnchor=null,sourceCount=0,live=null,patchBytes=0,tailHold=false,readingIntent=0;
 // One transient reveal per acknowledged non-streamed answer, never stored.
 const ANSWER_FADE_MS=780;let savedReveal=null;
 function startSavedReveal(id){savedReveal=Number.isInteger(id)&&id>=0?{id,at:performance.now()}:null}
@@ -140,10 +140,10 @@ function updateEraseSelection(){
 document.addEventListener('selectionchange',updateEraseSelection);
 document.addEventListener('pointerdown',e=>{if(!selectionBox.hidden&&!selectionBox.contains(e.target)&&!e.target.closest?.('.quick-quote')&&!eraseSelection?.host.contains(e.target))clearErase();if(!marginBox.hidden&&!marginBox.contains(e.target)&&!e.target.closest?.('.margin-anchor'))closeMargin()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){clearErase();closeMargin()}});
-async function quickErase(picked){if(eraseSelection!==picked)return;const {row,text,match,ticket}=picked;clearErase();document.getSelection()?.removeAllRanges();if(!ticket)return;
+async function quickErase(picked){if(eraseSelection!==picked)return;const {row,text,match,ticket}=picked,position=readerPosition();clearErase();document.getSelection()?.removeAllRanges();if(!ticket)return;
  if(!match){startEdit(row,text);return}
  const next=row.text.slice(0,match.start)+row.text.slice(match.end);
- try{if(!await working?.action('inline-save',row,{ticket,text:next}))note('Фрагмент не удалён. История не изменена.')}catch(err){note(err.message)}
+ try{if(!await working?.action('inline-save',row,{ticket,text:next,position}))note('Фрагмент не удалён. История не изменена.')}catch(err){note(err.message)}
 }
 async function saveQuote(button){const picked=eraseSelection;if(!picked||picked.quote!==button)return;clearErase();document.getSelection()?.removeAllRanges();await working?.action('luminance',picked.row,{kind:'quote',text:picked.text,ticket:picked.ticket})}
 function openMargin(span,item,row){if(!span.isConnected||!selectionBox.hidden)return;clearTimeout(marginTimer);if(marginTarget?.id===item.id&&!marginBox.hidden)return;closeMargin();const ticket=working?.editTicket?.(row);if(!ticket)return;marginTarget={id:item.id,row:row.id,span};const content=textEl('div','margin-popover-text',item.text),area=document.createElement('textarea');area.value=item.text;area.maxLength=4000;area.hidden=true;area.setAttribute('aria-label','Править маргиналию');
@@ -214,6 +214,10 @@ let perfObserver;
 try{perfObserver=new PerformanceObserver(list=>{if(!count&&!worker)return;for(const e of list.getEntries()){if(e.startTime<started)continue;metrics.longTasks++;metrics.maxLongTask=Math.max(metrics.maxLongTask,e.duration)}});perfObserver.observe({type:'longtask',buffered:false})}catch{}
 // Prefix heights are integers; mobile scroll positions can be subpixel-quantized.
 const logicalTop=()=>origin+view.scrollTop;
+// Save the logical reading position before selection teardown or a revision
+// request. Explicit navigation during the request supersedes the snapshot.
+export function readerPosition(){return {...(restore??captureAnchor(prefix,logicalTop())),intent:readingIntent}}
+function resolveReaderPosition(position){return position?.intent===readingIntent?position:readerPosition()}
 function save(){
  if(!identity||!count||live)return;
  try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');delete v[identity];v[identity]=restore??captureAnchor(prefix,logicalTop());const keys=Object.keys(v);while(keys.length>64)delete v[keys.shift()];localStorage.setItem(KEY,JSON.stringify(v))}catch{}
@@ -403,9 +407,9 @@ export function updateLive(text,model,failure='',recoverable=false){
  if(!liveFrame)liveFrame=requestAnimationFrame(()=>{liveFrame=0;if(!live)return;const target=live.target??(live.kind==='opening'?0:live.kind==='send'?sourceCount+1:live.kind==='reply'?sourceCount:sourceCount-1),n=nodes.get(target);if(n?.updateLive)n.updateLive(liveRow(target));else if(n)remove(target);schedule()});
  if(!node)schedule();
 }
-export function patchHistory(delta,options={}){
+export function patchHistory(delta,{preservePosition=null,...options}={}){
  if(!working||!worker||delta.reload||working.id!==delta.story.id||!Array.isArray(delta.rows))return false;
- const added=delta.rows.reduce((s,x)=>s+x.raw.length*2,0);if(patchBytes+added>16*1024*1024)return false;patchBytes+=added;const anchor=captureAnchor(prefix,logicalTop()),follow=nearTail(),old=heights,wasLive=live;const parsed=delta.rows.map(x=>[x.index,readerRow(x.raw,x.index)]);
+ const added=delta.rows.reduce((s,x)=>s+x.raw.length*2,0);if(patchBytes+added>16*1024*1024)return false;patchBytes+=added;const anchor=preservePosition?resolveReaderPosition(preservePosition):captureAnchor(prefix,logicalTop()),follow=!preservePosition&&nearTail(),old=heights,wasLive=live;const parsed=delta.rows.map(x=>[x.index,readerRow(x.raw,x.index)]);
  const oldCount=sourceCount,edit=currentEdit();
  // A generation may finish while an earlier message has unsaved edits.
  // Only carry the edit ticket forward when that exact row was unchanged.
@@ -432,7 +436,7 @@ export function patchHistory(delta,options={}){
  requestComposerScene();updateComposerScene();
  for(const [id,node] of nodes){if(id>=count){remove(id);continue}if(node.dataset.temporary==='true'&&cache.has(id))replaceRow(id,cache.get(id));if(options.portraits){const row=cache.get(id);if(row&&node.dataset.temporary!=='true')updatePortrait(nodes.get(id),row)}}
  if(wasLive&&wasLive.kind==='send'&&count>=2){for(const id of [count-2,count-1])if(cache.has(id)&&nodes.has(id)&&nodes.get(id).dataset.temporary==='true')replaceRow(id,cache.get(id))}
- syncRecentControl();place(follow?tailTop():anchorTop(prefix,{...anchor,id:Math.min(anchor.id,count-1)}));positionNodes();schedule();return true;
+ syncRecentControl();if(preservePosition&&count&&parsed.some(([id])=>id===anchor.id)){restoreAnchor(anchor)}else place(follow?tailTop():anchorTop(prefix,{...anchor,id:Math.min(anchor.id,count-1)}));positionNodes();schedule();return true;
 }
 export function macroDisplayedIndex(){const ids=[...nodes.keys()].filter(i=>Number.isInteger(i)&&i>=0&&i<sourceCount);return ids.length?Math.min(...ids):null}
 export function liveAnchor(fallback){return live&&sourceCount>0&&!nearTail()?Math.min(sourceCount-1,rowAt(prefix,logicalTop())):fallback}
@@ -598,11 +602,13 @@ function reset(){
  $('position').textContent='0 / 0';$('diagnostic').textContent='Чтение не активно';
 }
 function jump(id){
- if(!count)return;restore=null;id=Math.max(0,Math.min(count-1,id));if(id<firstVisible())expandRecent();tailHold=id===count-1;place(tailHold?tailTop():prefix.at(id)+1);schedule();
+ if(!count)return;readingIntent++;restore=null;id=Math.max(0,Math.min(count-1,id));if(id<firstVisible())expandRecent();tailHold=id===count-1;place(tailHold?tailTop():prefix.at(id)+1);schedule();
 }
 export function openHistory(f,options=null){
  if(!(f instanceof File))return;
- cancelHomeMotion();save();epoch++;worker?.terminate();reset();working=options;configureDisplay();initialAnchor=options?.anchor??null;document.dispatchEvent(new CustomEvent('starlight:opening',{detail:{working:!!options,id:options?.id??null}}));started=performance.now();metrics=freshMetrics();$('file').value='';$('cancel').hidden=false;$('cancel').disabled=false;
+ const preserving=!!options?.id&&options.id===working?.id&&options.anchor&&typeof options.anchor==='object';
+ const anchor=preserving?resolveReaderPosition(options.anchor):options?.anchor??null,keepExpanded=preserving&&expandedHistory;
+ cancelHomeMotion();save();epoch++;worker?.terminate();reset();expandedHistory=!!keepExpanded;working=options;configureDisplay();initialAnchor=anchor;document.dispatchEvent(new CustomEvent('starlight:opening',{detail:{working:!!options,id:options?.id??null}}));started=performance.now();metrics=freshMetrics();$('file').value='';$('cancel').hidden=false;$('cancel').disabled=false;
  worker=new Worker('/reader-worker.js',{type:'module'});
  worker.onerror=e=>{showStatus('Ошибка чтения: '+e.message,{ttl:15000});pending.clear();readingWindow=null};
  worker.onmessage=({data:m})=>{
@@ -614,7 +620,7 @@ export function openHistory(f,options=null){
    for(const id of ['first','last','number','jump'])$(id).disabled=!count;
    if(!count){document.dispatchEvent(new Event('starlight:empty-story'));return}
    let saved;try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')[identity]}catch{}
-   syncRecentControl();if(initialAnchor!==null){if(initialAnchor<firstVisible())expandRecent();restoreAnchor({id:initialAnchor,offset:0});initialAnchor=null}else if(saved&&(!firstVisible()||saved.id>=firstVisible()))restoreAnchor(saved);else{tailHold=firstVisible()>0;place(tailHold?tailTop():0);schedule()}return;
+   syncRecentControl();if(initialAnchor!==null){const a=typeof initialAnchor==='object'?initialAnchor:{id:initialAnchor,offset:0};if(a.id<firstVisible())expandRecent();restoreAnchor(a);initialAnchor=null}else if(saved&&(!firstVisible()||saved.id>=firstVisible()))restoreAnchor(saved);else{tailHold=firstVisible()>0;place(tailHold?tailTop():0);schedule()}return;
   }
   if(m.type==='composer-scene'){if(m.ticket===composerSceneTicket){savedComposerCold=m.cold===true;updateComposerScene()}return}
   if(m.type==='row'&&m.request===request){const row=m.row;if(pending.get(row.id)!==m.request)return;pending.delete(row.id);cache.delete(row.id);cache.set(row.id,row);if(live&&row.id===sourceCount-1)live.base=row;if(!liveRow(row.id))replaceRow(row.id,row);schedule();return}
@@ -625,7 +631,7 @@ export function openHistory(f,options=null){
 }
 $('file').addEventListener('change',()=>openHistory($('file').files?.[0]));
 view.addEventListener('scroll',()=>{const y=logicalTop();if(internalScrollTop!==null&&Math.abs(y-internalScrollTop)<1){internalScrollTop=null}else if(Math.abs(y-lastUserTop)>1){scrollUp=y<lastUserTop;internalScrollTop=null}lastUserTop=y;if(!selectionBox.contains(document.activeElement))clearErase();if(!marginBox.contains(document.activeElement))closeMargin();if(!view.dataset.scrolling)view.dataset.scrolling='true';clearTimeout(scrollIdle);scrollIdle=setTimeout(()=>{delete view.dataset.scrolling;scrollIdle=0;schedule()},140);schedule()},{passive:true});
-for(const event of ['wheel','touchstart','pointerdown','keydown'])view.addEventListener(event,()=>{restore=null;tailHold=false},{passive:true});
+for(const event of ['wheel','touchstart','pointerdown','keydown'])view.addEventListener(event,()=>{readingIntent++;restore=null;tailHold=false},{passive:true});
 function reflow(){
  clearErase();closeMargin();
  messageGap=Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--message-gap'))||12;
