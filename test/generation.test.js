@@ -1366,3 +1366,38 @@ for(const repeat of ['missing','mistyped','unrelated-source'])test('Astral Recov
  assert.equal(m.evidenceQuarantine.length,0);assert.equal(m.facts.length,1);assert.equal(m.facts[0].kind,'genesis');assert.equal(m.facts[0].slot,'');assert.equal(m.facts[0].hidden,true);assert.deepEqual(m.facts[0].knows,[]);assert(m.facts[0].unconfirmedKnows.includes('Ben'));
  assert.equal(m.facts[0].quote,original);
 });
+
+test('unilateral relationship labels remain sourced events, not mutual status, in the real generation request',async t=>{
+ const {id,n,s}=await setup(t);
+ const {auditFingerprint,AUDIT_INSTRUCTION}=await import('../lib/astral-auditor.js');
+ const {HISTORICAL_CHRONICLE_RULES,EVIDENCE_LAYER_RULES}=await import('../lib/memory-layers.js');
+ const {ECHO_RECAP_RULES,ECHO_EXTRACT_RULES,ECHO_AUDIT_RULES}=await import('../lib/echoes.js');
+ const card=await id.save({kind:'character',payload:{name:'Jo',description:'Jo lives with Mira, a family friend.'}});
+ const quote='You upset my sister... I mean Jo.';
+ const wp={op:'ADD',id:'mira_calls_jo_sister',kind:'relationship',text:'Mira accidentally called Jo her sister, then corrected herself.',scope:'KNOWN',known:['Mira','Jo']};
+ const original='<ru>Mira said, "'+quote+'" Jo blinked and continued reading.</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify([wp])+'-->\n<en><details closed><summary>recap</summary>Mira called Jo her sister, then corrected herself.</details></en>';
+ let story=await n.create({title:'Unilateral label fixture',text:original,binding:{character:card.id}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'We left.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'genesis',from:1,to:1,items:[{kind:'genesis',category:'quote',scope:'current',message:1,quote,text:'ECHO · Mira → Jo: Mira used a familial label and immediately corrected it.'}]}});
+ let m=(await n.memory(story.id,story.revision)).memory;
+ assert.equal(m.candidates.length,1);
+ const c=m.candidates[0];story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'public',reason:'Independent original proof of the utterance'}]}});
+ m=(await n.memory(story.id,story.revision)).memory;assert.equal(m.facts.length,1);
+ let calls=0,wire;
+ const generate=createGeneration(n,s,id,async(url,o)=>{calls++;wire=JSON.parse(o.body).messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');return Response.json({choices:[{message:{content:'Jo looked up from the book.'},finish_reason:'stop'}]});});
+ await generate({story:story.id,revision:story.revision,connection:{...config,stream:false},draft:'Jo looks at Mira.'},signal(),()=>{});
+ assert.equal(calls,1);
+ assert.match(wire,/RELATIONSHIP DIRECTION: A calling B a sister, friend, rival or lover establishes neither B’s reciprocal viewpoint nor actual kinship\/status/);
+ assert.match(wire,/new NPC viewpoint develop naturally as an attributed current perception, not an unqualified narrator label/);
+ assert.match(wire,/One-sided labels prove no reciprocity or kinship\/status/);
+ assert.match(wire,/Mira accidentally called Jo her sister, then corrected herself/);
+ assert(wire.includes(quote),'exact quoted wording remains delivered');
+ assert.match(wire,/Keep one-sided labels and viewpoints attributed/);
+ assert.match(wire,/Attribute significance to the evidenced person/);
+ for(const p of [HISTORICAL_CHRONICLE_RULES,EVIDENCE_LAYER_RULES])assert.match(p,/ALL relationships, attribute labels, feelings and viewpoints to owner\/counterpart/);
+ assert.match(AUDIT_INSTRUCTION,/never infer the reverse view or a shared relationship from a unilateral designation/);
+ assert.match(ECHO_RECAP_RULES,/relational label or slip does not prove reciprocal feelings or actual status/);
+ assert.match(ECHO_EXTRACT_RULES,/speaker-specific significance/);
+ assert.match(ECHO_AUDIT_RULES,/verify significance only for the evidenced speaker\/viewpoint/);
+});
