@@ -378,3 +378,10 @@ test('signed diary, letter and note separate date, paragraphs, place and italic 
   else await expect(row.locator('.paper-signature')).toHaveCount(3);
  }
 });
+
+test('multiline italic verse is rendered in full without changing original text',async({page})=>{
+ await page.goto('/');const verse='A lantern waits,\nThe bells whisper "rest",\nThe silver river glows.',mes='She remembered a poem:\n*'+verse+'*';
+ await page.locator('#file').setInputFiles({name:'verse.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:true}))});
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body em')).toHaveCount(1);expect(await row.locator('.body em').textContent()).toBe(verse);await expect(row.locator('.body em')).toHaveCSS('font-style','italic');await expect(row.locator('.body .celestial-whisper')).toHaveCount(0);
+ await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('raw');await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});

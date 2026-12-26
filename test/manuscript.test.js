@@ -371,3 +371,13 @@ test('complete signed Sola paper fields are a display projection, not changes to
  }
  assert.equal(splitMessage('{diary|date|body|place|signature',0,true).parts[0].fields,undefined);
 });
+
+test('multiline verse emphasis preserves hard line breaks and quoted words',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ const verse='*Silver tides rise,\nThe bells whisper "rest",\nA lantern glows.*';
+ assert.deepEqual(inlineTokens(verse),[{kind:'em',text:verse.slice(1,-1)}]);
+ assert.deepEqual(speechParts(verse),[{kind:'text',text:verse}]);
+ assert.deepEqual(markdownBlocks('Before\n'+verse).map(b=>b.kind),['paragraph']);
+ assert.equal(inlineTokens('**line one\nline two**')[0].kind,'strong');
+ assert.equal(inlineTokens('`line one\nline two`')[0].kind,'text');
+});

@@ -229,7 +229,7 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
 }
 // A deliberately small Markdown subset. AST contains only text and known formats.
 export function inlineTokens(s){
- const out=[];let end=0;const re=/\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|~~([^~\n]+)~~/g;
+ const out=[];let end=0;const re=/\x60([^\x60\n]+)\x60|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_]+)_|~~([^~]+)~~/g;
  for(const m of s.matchAll(re)){if(m.index>end)out.push({kind:'text',text:s.slice(end,m.index)});const n=m.slice(1).findIndex(x=>x!==undefined);out.push({kind:['code','strong','strong','em','em','del'][n],text:m[n+1]});end=m.index+m[0].length}
  if(end<s.length)out.push({kind:'text',text:s.slice(end)});return out;
 }
@@ -291,7 +291,7 @@ export function speechParts(s){
  // A complete Markdown span owns its contents: quotation marks inside an
  // italic thought must never split the span into separate dialogue blocks.
  // A quotation beginning outside a span still owns its inline formatting.
- const re=/(\x60[^\x60\n]*\x60|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~)|«[^»\n]+»|“[^”\n]+”|„[^“\n]+“|"[^"\n]+"/g;
+ const re=/(\x60[^\x60\n]*\x60|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~)|«[^»\n]+»|“[^”\n]+”|„[^“\n]+“|"[^"\n]+"/g;
  let hit;
  while((hit=re.exec(s))){
   if(hit.index<end||hit[1]!==undefined)continue;
