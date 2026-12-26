@@ -61,7 +61,7 @@ const clues={
  dense:'At the north observatory, Ada North, Bela South, Ciro Lane, Dara Reed, Evan Hall, Faye Lake, Galen West, Hana Field, Ivy Wood, Jon Vale, Kira Wells and Lio Moss entered the archive. Bela held an antique ledger while Ada tilted a piece of cobalt wax toward the lamp. The group paused in the quiet of the room.'
 };
 
-test('5000-message lifecycle-rich history retains anchors and retrieves a returning clue without the irrelevant World Pulse copy',()=>{
+test('5000-message lifecycle-rich history retains anchors and retrieves a returning clue without irrelevant cross-layer copies',()=>{
  const {rows,memory}=makeNatural(4998);
  for(const kind of ['return','unrelated','dense']){
   const scene=clues[kind],rs=[...rows,makeRow(rows.length,'The group proceeds.',true),makeRow(rows.length+1,'<mobile_header location="A distinct active scene" time="19:00" date="2007-03-01" />'+wrap(scene,[]))],before=JSON.stringify({rows:rs,memory});
@@ -71,6 +71,10 @@ test('5000-message lifecycle-rich history retains anchors and retrieves a return
   const wp=c.messages.find(m=>typeof m.content==='string'&&m.content.includes('[SOLA ANIMA | CURRENT WORLD STATE]'))?.content??'';
   for(const id of ['ada_allergy','return_silver_key','ada_camera'])assert(wp.includes('"'+id+'"'),kind+': '+id);
   assert.equal(wp.includes('"cobalt_seal"'),kind!=='unrelated',kind);
+  const wireMemory=c.messages.filter((m,i)=>c.trace[i]?.source?.startsWith('memory:')).map(m=>String(m.content)).join('\n');
+  assert.equal(wireMemory.includes('cobalt wax seal identifies'),kind!=='unrelated',kind);
+  if(kind==='unrelated'){assert(c.memory.evidence.crossLayerRelevance.verifiedDuplicatesDeferred>=1);assert(c.memory.evidence.crossLayerRelevance.archiveLinesDeferred>=1);}
+
   assert.equal(JSON.stringify({rows:rs,memory}),before);
  }
 });
