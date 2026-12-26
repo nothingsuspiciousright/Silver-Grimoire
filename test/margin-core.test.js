@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fingerprint,normalizeAnchor,anchorMatches,overlap,sourceSelection,selectionProjectionSafe} from '../public/margin-core.js';
+import {fingerprint,normalizeAnchor,anchorMatches,overlap,sourceSelection,selectionProjectionSafe,formattedSourceSelection} from '../public/margin-core.js';
 test('exact display anchors reject changed source or rendering and detect overlap',()=>{const raw='<ru>silver moon</ru>',text='silver moon',a={body:0,start:0,end:6,quote:'silver',display:fingerprint(text),source:fingerprint(raw),mode:'reader'};assert.deepEqual(normalizeAnchor(a,raw),a);assert.equal(anchorMatches(a,raw,text,'reader'),true);assert.equal(anchorMatches(a,raw+'!',text,'reader'),false);assert.equal(anchorMatches(a,raw,text+'!','reader'),false);assert.equal(overlap(a,{...a,start:4,end:8}),true);assert.equal(normalizeAnchor({...a,source:'fake'},raw),null)});
 test('unique source selection maps Braille spaces without guessing duplicated nodes',()=>{assert.deepEqual(sourceSelection('<ru>silver⠀moon</ru>','silver moon','silver moon',0),{start:4,end:15});assert.equal(sourceSelection('moon moon','moon','moon',0),null)});
 
@@ -29,4 +29,24 @@ test('normalized raw annotations survive restoration of the exact source view',(
  assert.equal(selectionProjectionSafe(raw,projected.replace('Last.','First sentence.')),false);
  assert.equal(selectionProjectionSafe(raw,projected.replace('<ru>','<ru>[LOCATION CHANGE - Pier]\n')),false);
  assert.equal(selectionProjectionSafe(raw,projected,{assistant:true}),false);
+ });
+
+ test('delete mixed italic and ordinary text with its exact formatting delimiters',()=>{
+ const raw='<ru>Before.\n\n*Quiet\u2800thought,* — said she. *More\u00a0thought.*\n[MEANWHILE - END]\nAfter.</ru><en>Recap.</en>';
+ const node='Quiet thought, — said she. More thought.',m=formattedSourceSelection(raw,node,node,0);
+ assert.deepEqual(m,{start:raw.indexOf('*Quiet'),end:raw.indexOf('\n[MEANWHILE'),replacement:''});
+ assert.equal(raw.slice(0,m.start)+m.replacement+raw.slice(m.end),'<ru>Before.\n\n\n[MEANWHILE - END]\nAfter.</ru><en>Recap.</en>');
+ });
+ test('partial styled deletion preserves surviving style and exact spaces',()=>{
+ const raw='<ru>*One\u2800two* plain **three four**.</ru>',node='One two plain three four.';
+ const m=formattedSourceSelection(raw,'two plain three ',node,4);
+ // The spaces on each side of the surviving tokens must stay exactly as written.
+ assert.equal(m.replacement,'*One\u2800***four**.');
+ });
+ test('formatted matching refuses duplicate visible paragraphs, changed text and markup boundaries',()=>{
+ const raw='<ru>*Same* thought.\n\n**Same** thought.</ru>';
+ assert.equal(formattedSourceSelection(raw,'Same thought.','Same thought.',0),null);
+ assert.equal(formattedSourceSelection('<ru>*Before* after</ru>','Different','Different',0),null);
+ assert.equal(formattedSourceSelection('<ru>*A* text <b>B</b></ru>','A text B','A text B',0),null);
+ assert.equal(formattedSourceSelection('<ru>*Prefix* # Heading</ru>','Prefix ','Prefix # Heading',0),null);
  });

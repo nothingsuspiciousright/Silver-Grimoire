@@ -2,7 +2,7 @@ import {syncSoundscapeScene} from './soundscape.js';
 import {syncOriginalWeather,syncStillWeather,enabledWeatherKinds} from './original-weather.js';
 import {composerFrostScene,syncComposerFrost,clearComposerFrost} from './composer-frost.js';
 import {HeightIndex,recentStart,rowAt,windowFor,trimCache,captureAnchor,anchorTop,measurementAnchor,measuredAnchorTop,scrollSegment,readerRow,eraseRange,swipeAxis,swipeDirection,diagnosticCopy} from './reader-core.js';
-import {fingerprint,anchorMatches,sourceSelection,selectionProjectionSafe,selectionSpaces} from './margin-core.js';
+import {fingerprint,anchorMatches,sourceSelection,formattedSourceSelection,selectionProjectionSafe,selectionSpaces} from './margin-core.js';
 import {renderManuscript,reconcileStream} from './manuscript.js';
 import {streamProjection,cleanCopy,displaySpaces} from './manuscript-core.js';
 import {createDisplayPipeline} from './display-regex.js';
@@ -125,12 +125,18 @@ function updateEraseSelection(){
   const protectedMarkup='.scene-transition,.manuscript-paper,.list-marker,.drop-cap,.corvus-secret';
   const startEl=start.nodeType===Node.ELEMENT_NODE?start:start.parentElement,endEl=end.nodeType===Node.ELEMENT_NODE?end:end.parentElement;
   if(!startEl?.closest(protectedMarkup)&&!endEl?.closest(protectedMarkup)&&!r.cloneContents().querySelector(protectedMarkup)){
-   if(start===end&&start.nodeType===Node.TEXT_NODE)match=sourceSelection(row.text,text,start.nodeValue,r.startOffset);
-   // A repeated word or split inline node can still be identified by its
-   // enclosing paragraph. Only accept a unique, contiguous normalized source.
-   for(let parent=startEl;!match&&parent&&host.contains(parent);parent=parent.parentElement){
-    if(parent.contains(end))match=sourceSelection(row.text,text,parent.textContent,selectionOffset(parent,start,r.startOffset));
-    if(parent===host)break;
+   const paragraph=startEl?.closest('p'),styled=paragraph&&host.contains(paragraph)&&paragraph.querySelector('em,strong,del,code');
+   if(styled){
+    const at=selectionOffset(host,paragraph,0);
+    if(from>=at&&to<=at+paragraph.textContent.length)match=formattedSourceSelection(row.text,text,paragraph.textContent,from-at,{userDirections:row.role==='user'});
+   }else{
+    if(start===end&&start.nodeType===Node.TEXT_NODE)match=sourceSelection(row.text,text,start.nodeValue,r.startOffset);
+    // A repeated word or split inline node can still be identified by its
+    // enclosing paragraph. Only accept a unique, contiguous normalized source.
+    for(let parent=startEl;!match&&parent&&host.contains(parent);parent=parent.parentElement){
+     if(parent.contains(end))match=sourceSelection(row.text,text,parent.textContent,selectionOffset(parent,start,r.startOffset));
+     if(parent===host)break;
+    }
    }
   }
  }
@@ -142,7 +148,7 @@ document.addEventListener('pointerdown',e=>{if(!selectionBox.hidden&&!selectionB
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){clearErase();closeMargin()}});
 async function quickErase(picked){if(eraseSelection!==picked)return;const {row,text,match,ticket}=picked,position=readerPosition();clearErase();document.getSelection()?.removeAllRanges();if(!ticket)return;
  if(!match){startEdit(row,text);return}
- const next=row.text.slice(0,match.start)+row.text.slice(match.end);
+ const next=row.text.slice(0,match.start)+(match.replacement??'')+row.text.slice(match.end);
  try{if(!await working?.action('inline-save',row,{ticket,text:next,position}))note('Фрагмент не удалён. История не изменена.')}catch(err){note(err.message)}
 }
 async function saveQuote(button){const picked=eraseSelection;if(!picked||picked.quote!==button)return;clearErase();document.getSelection()?.removeAllRanges();await working?.action('luminance',picked.row,{kind:'quote',text:picked.text,ticket:picked.ticket})}

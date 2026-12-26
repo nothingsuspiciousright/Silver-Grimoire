@@ -434,7 +434,7 @@ async function adoptRevision(a,revision,ticket,identityChanged=false,{revealNons
  active=delta.story;$('story-title').textContent=active.title;sync();return true;
 }
 async function operation(payload,anchor,position=null){
- if(!active||busy)return false;const preservePosition=payload.op==='edit'&&anchor<active.messages-1?(position??readerPosition()):null;if(payload.op!=='recover-partial')discardLive(!!preservePosition);
+ if(!active||busy)return false;const preservePosition=payload.op==='edit'&&(position||anchor<active.messages-1)?(position??readerPosition()):null;if(payload.op!=='recover-partial')discardLive(!!preservePosition);
  const a=active,ticket=serial;busy=true;sync();
  try{const v=await(await api('/'+a.id,{revision:a.revision,...payload})).json();
   void revisionEvents.committed(a,v,payload);

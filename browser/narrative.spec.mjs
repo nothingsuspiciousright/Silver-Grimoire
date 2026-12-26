@@ -212,3 +212,19 @@ for(const reload of [false,true])test('editing old text keeps the reading positi
  await expect.poll(async()=>Math.abs(await changed.evaluate(p=>p.getBoundingClientRect().top)-prior)).toBeLessThan(20);
  await expect.poll(()=>view.evaluate(e=>e.scrollHeight-e.clientHeight-e.scrollTop)).toBeGreaterThan(20);
 });
+
+for(const partial of [false,true])test('quick erase maps native mixed Markdown '+(partial?'partial selection':'whole paragraph'),async({page})=>{
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ const mixed=partial?'*One\u2800two* plain **three four**.':'*Quiet\u2800thought,* — said she. *More\u00a0thought.*';
+ const source='<ru>Before.\n\n'+mixed+'\n[MEANWHILE - END]\nAfter.</ru>\n<!--SC_MEMORY\nINTERIOR [PRIVATE]: A memory.\n-->\n<en><details><summary>recap</summary>Old recap.</details></en>';
+ const expected=source.replace(mixed,partial?'*One\u2800***four**.':'');
+ await page.locator('#narrative-name').fill('Formatted erase '+randomUUID());await page.locator('#narrative-text').fill(source);await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]'),paragraph=row.locator('.body p').filter({hasText:partial?'One two':'Quiet thought'});
+ await expect(paragraph.locator('em').first()).toBeVisible();await expect(paragraph.locator(partial?'strong':'em').last()).toBeVisible();
+ await paragraph.evaluate((p,partial)=>{const r=document.createRange();if(partial){const a=p.querySelector('em').firstChild,b=p.querySelector('strong').firstChild;r.setStart(a,4);r.setEnd(b,6)}else r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'))},partial);
+ await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();
+ if(partial){await expect(row.locator('.body em')).toHaveText('One ');await expect(row.locator('.body strong')).toHaveText('four')}else await expect(row.locator('.body')).not.toContainText('Quiet thought');
+ await expect(row.locator('.scene-transition')).toContainText('MEANWHILE');await expect(row.locator('.body')).toContainText('After.');await expect(row.locator('.inline-editor')).toHaveCount(0);
+ await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(expected);await row.getByRole('button',{name:'Отмена',exact:true}).click();
+ await page.locator('#orbit-toggle').click();await page.locator('#narrative-undo').click();await expect(paragraph).toBeVisible();
+});
