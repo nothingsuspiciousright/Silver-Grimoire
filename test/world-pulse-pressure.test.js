@@ -240,3 +240,55 @@ test('a recalled closed recipe request carries the later reported result, not un
  const reopened=projectWorldPulse(rows,memory,options);
  assert.equal(reopened.diagnostics.lifecycleRecall.retained,0);assert.equal(reopened.diagnostics.coldHand.continuityRecalled,0);
 });
+
+test('later plans, questions and new requests never displace the observed outcome companion',()=>{
+ const {rows,memory,add}=fixture(320);
+ const request='Bea asked Ada for the apple pie recipe.';
+ const start=add(request,[{op:'DAY',date:'2012-10-07'},{op:'ADD',id:'bea_pie_recipe_request',kind:'task',text:request,scope:'HIDDEN',known:['Ada','Bea']}]);
+ const fact={id:'recipe-obligation',kind:'anima',category:'obligation',scope:'current',slot:'obligation:ada:bea-pie-recipe',source:start._memoryRef,message:rows.length,quote:request,text:request,hidden:true,knows:['Ada'],historyOnly:true,lifecycle:'unknown',uncertainty:'Later state not established'};
+ add('Ada handed the written apple pie recipe to Bea.',[{op:'DONE',id:'bea_pie_recipe_request',outcome:'Ada handed the written apple pie recipe to Bea.'}]);
+ add('A new day.',[{op:'DAY',date:'2012-10-08'}]);
+ const later='Cora told Ada that Bea baked the apple pie from her recipe and shared it with her family.';
+ add(later,[{op:'ADD',id:'bea_baked_apple_pie',kind:'knowledge',text:later,scope:'HIDDEN',known:['Cora','Ada']}]);
+ const laterAlternatives=[
+  ['ada_wonders_pie_recipe','Ada wondered whether Bea might send another apple pie recipe next month.'],
+  ['bea_plans_pie_recipe','Ada learned that Bea plans to try a different pie recipe tomorrow.'],
+  ['bea_second_pie_request','Ada heard that Bea asked for another apple pie recipe.'],
+  ['bea_pie_recipe_future','Ada learned Bea will try the apple pie recipe next month.'],
+  ['bea_pie_recipe_theory','Ада предполагает, что Bea составит новый pie recipe.']
+ ];
+ for(const [id,text] of laterAlternatives)add(text,[{op:'ADD',id,kind:'knowledge',text,scope:'HIDDEN',known:['Ada']}]);
+ for(let i=0;i<40;i++)add('A quiet day passed.');
+ add('It is now noon.',[{op:'CLOCK',time:'12:00'}]);
+ memory.facts=[fact];
+ const opts=()=>({measure:estimate,projectionBudget:24000,coveredSources:new Set(rows.map(r=>r._memoryRef.id)),query:'Ada and Cora were quietly sitting in the garden.',sceneText:'Ada and Cora were quietly sitting in the garden.',primary:'Ada smiled.',playerName:'Ada'});
+ const original=JSON.stringify({rows,memory}),p=projectWorldPulse(rows,memory,opts()),view=decode(p.base);
+ assert.equal(p.diagnostics.lifecycleRecall.retained,1);
+ assert.equal(p.diagnostics.coldHand.continuityRecalled,1);
+ assert.deepEqual(view.active.find(r=>r.id==='bea_baked_apple_pie')?.known,['Cora','Ada']);
+ assert(estimate(p.base)<=13200);
+ // The ordinary recall lane still has the plans and guesses: no mutation or
+ // unearned conclusion about what a character did or whose knowledge it is.
+ assert.equal(JSON.stringify({rows,memory}),original);
+ assert(laterAlternatives.every(([id])=>replayAnima(rows).active.some(r=>r.id===id)));
+ const specific=projectWorldPulse(rows,{...memory,facts:[]},{...opts(),primary:'Ada wonders whether Bea might send another apple pie recipe next month.',query:'Ada wonders whether Bea might send another apple pie recipe next month.'});
+ assert(decode(specific.base).active.some(r=>r.id==='ada_wonders_pie_recipe'));
+ const without=projectWorldPulse(rows,{...memory,facts:[]},opts());
+ const companion=without.lifecycleCatalog.find(r=>r.id==='bea_pie_recipe_request')?.laterObservation;
+ assert.equal(companion?.id,'bea_baked_apple_pie');
+ const card={archiveCard:true,f:{kind:'archive',text:'Bea asked Ada for the apple pie recipe [m'+fact.message+'].'},line:'Earlier request.'};
+ const pulled=archiveObligationCompanion(card,without.lifecycleCatalog);
+ assert.match(pulled.line,/"id":"bea_baked_apple_pie"/);
+ assert.doesNotMatch(pulled.line,/ada_wonders_pie_recipe|bea_plans_pie_recipe|bea_second_pie_request/);
+ assert.match(pulled.line,/"known":\["Cora","Ada"\]/);
+ // A genuinely separate later occurrence is allowed. Names and dates are not
+ // speculative verbs; the new report keeps its own independent audience.
+ const second='Will told Ada that Bea baked the apple pie recipe again on May 2 and gave it to her neighbour.';
+ add(second,[{op:'ADD',id:'bea_second_baked_pie',kind:'knowledge',text:second,scope:'HIDDEN',known:['Will','Ada']}]);
+ for(let i=0;i<40;i++)add('A quiet day passed.');
+ add('It is now noon.',[{op:'CLOCK',time:'12:00'}]);
+ const next=projectWorldPulse(rows,{...memory,facts:[]},opts());
+ const nextCompanion=next.lifecycleCatalog.find(r=>r.id==='bea_pie_recipe_request')?.laterObservation;
+ assert.equal(nextCompanion?.id,'bea_second_baked_pie');assert.deepEqual(nextCompanion.known,['Will','Ada']);
+ assert.equal(replayAnima(rows).active.find(r=>r.id==='bea_baked_apple_pie')?.text,later);
+});
