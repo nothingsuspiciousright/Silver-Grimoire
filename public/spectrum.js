@@ -93,22 +93,35 @@ export function mountSpectrum(parent){
  }
  async function render(selected){
   const finish=panelPaint(body);body.replaceChildren();const state={...(story?.spectrum??{}),...(common??{}),...(story?.assistant?{context:story.spectrum?.context??100000,output:common?.output??story.spectrum?.output??4096}:{})};
-  body.append(el('h3','panel-section','✧ Spectrum · Prompt Manager'),el('p','panel-note','Импортированные пресеты сохраняются отдельными ревизиями. Инспектор использует последнюю сохранённую ревизию пресета.'));
+  body.append(el('h3','panel-section','✧ Spectrum · Prompt Manager'),el('p','panel-note','Импортированные пресеты сохраняются отдельными ревизиями. Инспектор использует последнюю сохранённую ревизию пресета. Копия сохраняется отдельно; общие параметры RP и тексты встроенного формата остаются общими.'));
   const presetBar=el('div','preset-transfer-bar');body.append(presetBar);
   const choose=choice(presetBar,'Пресет',[['','Встроенный минимальный'],...catalog.map(x=>[x.id,x.name])],selected??state.preset??'');
   const file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true;file.setAttribute('aria-label','Импорт пресета SillyTavern');
   function transferIcon(label,path,action){const b=button('',action);b.className='icon-button preset-transfer-icon';b.title=label;b.setAttribute('aria-label',label);const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');const p=document.createElementNS(ns,'path');p.setAttribute('d',path);svg.append(p);b.append(svg);return b}
   const importIcon=transferIcon('Импорт пресета','M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',()=>{if(!file.disabled&&!choose.disabled)file.click()});
-  let exporting=false;
+  let exporting=false,duplicating=false;
   const exportIcon=transferIcon('Экспорт пресета','M12 3v13m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',safe(async()=>{
    if(exporting||choose.disabled||!choose.value||choose.value!==activeChoice)return;
    const id=choose.value;exporting=true;syncTransfer();
    try{await flushIdentityEdits();if(!live()||choose.value!==id||choose.value!==activeChoice)return;const saved=await api('/'+id);if(live()&&choose.value===id)download(saved.name,saved.preset)}
    finally{exporting=false;syncTransfer()}
   }));
+  const duplicateIcon=transferIcon('Копировать пресет','M9 9h11v11H9zM15 9V4H4v11h5',safe(async()=>{
+   if(duplicating||exporting||choose.disabled||!choose.value||choose.value!==activeChoice||!record)return;
+   const id=activeChoice;duplicating=true;choose.disabled=true;file.disabled=true;editor.inert=true;settings.inert=true;syncTransfer();paintManage();
+   try{
+    await trackIdentityWrite((async()=>{
+     await Promise.all([presetSave?.flush(),formatSave.flush(),settingsSave.flush()]);
+     if(record?.id!==id)throw Error('Пресет изменился. Открой его заново.');
+     const v=await api('/duplicate',{id,revision:record.revision,formatRevision:formatState.revision});
+     formatState={...formatState,...v.format};catalog.push({id:v.id,name:v.name,revision:v.revision});
+     if(live()){fillChoices(id);say('✧ Создан пресет «'+v.name+'». Выбери его в списке для экспериментов. Оригинал не переключён.')}
+    })());
+   }finally{duplicating=false;choose.disabled=false;file.disabled=false;editor.inert=false;settings.inert=false;syncTransfer();paintManage()}
+  }));
   const renameIcon=transferIcon('Переименовать пресет','M4 20h4L20 8l-4-4L4 16v4M13 7l4 4',()=>{const input=editor.querySelector('[aria-label="Название пресета"]');if(input){input.scrollIntoView({block:'center'});input.focus();input.select()}});
-  function syncTransfer(){importIcon.disabled=choose.disabled||file.disabled||exporting;exportIcon.disabled=renameIcon.disabled=choose.disabled||!choose.value||exporting}
-  presetBar.append(renameIcon,importIcon,exportIcon,file);syncTransfer();
+  function syncTransfer(){importIcon.disabled=choose.disabled||file.disabled||exporting||duplicating;exportIcon.disabled=renameIcon.disabled=choose.disabled||!choose.value||exporting||duplicating;duplicateIcon.disabled=exportIcon.disabled||!record}
+  presetBar.append(renameIcon,duplicateIcon,importIcon,exportIcon,file);syncTransfer();
   const manage=el('details','panel-card preset-manager');manage.append(el('summary','','✧ Управление пресетами'));body.append(manage);
   file.onchange=safe(async()=>{const f=file.files?.[0];if(!f)return;file.disabled=true;choose.disabled=true;syncTransfer();try{await flushIdentityEdits();if(f.size>8*1024*1024)throw Error('Лимит 8 MiB');const preset=JSON.parse(await f.text());const v=await api('',{name:f.name.replace(/\.json$/i,''),preset});catalog.push({id:v.id,name:v.name,revision:v.revision});fillChoices(v.id);await switchPreset();say('Пресет импортирован и активен')}finally{file.value='';file.disabled=false;choose.disabled=false;syncTransfer()}});
   function fillChoices(id){catalog.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));choose.replaceChildren();for(const [v,t] of [['','Встроенный минимальный'],...catalog.map(x=>[x.id,x.name])]){const o=el('option','',t);o.value=v;choose.append(o)}choose.value=id;syncTransfer();paintManage()}
@@ -118,7 +131,7 @@ export function mountSpectrum(parent){
   const allButton=button('Выбрать все найденные',()=>{for(const x of visiblePresets())if(selectablePreset(x))selectedIds.add(x.id);paintManage()});
   const clearButton=button('Снять выделение',()=>{selectedIds.clear();paintManage()});
   const applyButton=button('В корзину',safe(async()=>{
-   if(manageBusy||choose.disabled||!selectedIds.size)return;
+   if(manageBusy||choose.disabled||duplicating||!selectedIds.size)return;
    const ids=[...selectedIds],restore=inTrash;
    if(!confirm((restore?'Восстановить':'Переместить в корзину')+' пресетов: '+ids.length+'?'))return;
    manageBusy=true;choose.disabled=true;file.disabled=true;syncTransfer();editor.inert=true;settings.inert=true;paintManage();
@@ -133,9 +146,9 @@ export function mountSpectrum(parent){
    for(const id of [...selectedIds])if(!(inTrash?trashCatalog:catalog).some(x=>x.id===id&&selectablePreset(x)))selectedIds.delete(id);
    const shown=visiblePresets();manageList.replaceChildren();
    modeButton.textContent=inTrash?'‹ Пресеты':'Корзина';applyButton.textContent=(inTrash?'Восстановить':'В корзину')+' ('+selectedIds.size+')';
-   modeButton.disabled=manageBusy;allButton.disabled=manageBusy||!shown.some(selectablePreset);clearButton.disabled=manageBusy||!selectedIds.size;applyButton.disabled=manageBusy||!selectedIds.size;filter.disabled=manageBusy;
+   modeButton.disabled=manageBusy||duplicating;allButton.disabled=manageBusy||duplicating||!shown.some(selectablePreset);clearButton.disabled=manageBusy||duplicating||!selectedIds.size;applyButton.disabled=manageBusy||duplicating||!selectedIds.size;filter.disabled=manageBusy||duplicating;
    manageNotice.textContent=(inTrash?'Корзина сохраняет все ревизии.':'Активный пресет защищён.')+' · Найдено: '+shown.length+' · Выбрано: '+selectedIds.size;
-   for(const item of shown){const row=el('label','setting-toggle',item.name+(selectablePreset(item)?'':' · активный')),check=el('input');check.type='checkbox';check.checked=selectedIds.has(item.id);check.disabled=manageBusy||!selectablePreset(item);check.setAttribute('aria-label','Выбрать '+item.name);check.onchange=()=>{if(check.checked)selectedIds.add(item.id);else selectedIds.delete(item.id);paintManage()};row.append(check);manageList.append(row)}
+   for(const item of shown){const row=el('label','setting-toggle',item.name+(selectablePreset(item)?'':' · активный')),check=el('input');check.type='checkbox';check.checked=selectedIds.has(item.id);check.disabled=manageBusy||duplicating||!selectablePreset(item);check.setAttribute('aria-label','Выбрать '+item.name);check.onchange=()=>{if(check.checked)selectedIds.add(item.id);else selectedIds.delete(item.id);paintManage()};row.append(check);manageList.append(row)}
    if(!shown.length)manageList.append(el('p','panel-note',inTrash?'Корзина пуста или нет совпадений.':'Нет подходящих пресетов.'));
   }
   manage.addEventListener('toggle',paintManage);filter.oninput=paintManage;

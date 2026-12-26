@@ -338,3 +338,26 @@ test('checkpoint restore of shared preset settings is guarded, removes absent no
  assert.equal(await s.saveShared({checkpointRestore:true,expected:original,settings:null}),null);
  assert.equal(await s.shared(),null);assert.deepEqual(await n.snapshot(a.id),before);
 });
+
+test('preset duplication copies independent full settings and native format scopes without selecting or overwriting',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-copy-preset-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),s=createSpectrum(root,createNarrative(root,createLibrary(root),identity),identity);
+ const preset={...defaultPreset(),temperature:.81,extensions:{regex_scripts:[{id:'rx',scriptName:'Parallel',findRegex:'moon',replaceString:'star',disabled:false,placement:[2],promptOnly:true}],starlight_regex_enabled:false,starlight_generation_options:{stream:false,temperature:.81},arbitrary:{x:['a','b']}}};
+ const source=await s.save({name:'Experiment',preset}),other=await s.save({name:'Other',preset});
+ const sourceScope=JSON.stringify([source.id,'100001']),secondScope=JSON.stringify([source.id,'1234']),otherScope=JSON.stringify([other.id,'100001']);
+ await s.saveShared({settings:{preset:source.id,context:70000}});
+ const shared=await s.shared();const saved=await s.saveFormat({revision:0,texts:{format:'Shared format'},positions:{[sourceScope]:{format:1},[secondScope]:{reminder:2,reminderFirst:true},[otherScope]:{format:2}},states:{[sourceScope]:{format:null},[secondScope]:{reminder:false}}});
+ await assert.rejects(s.duplicate({id:source.id,revision:99,formatRevision:saved.revision}),e=>e.status===409);
+ await assert.rejects(s.duplicate({id:source.id,revision:0,formatRevision:0}),e=>e.status===409);
+ const first=await s.duplicate({id:source.id,revision:0,formatRevision:saved.revision});
+ const firstScope=JSON.stringify([first.id,'100001']),firstSecondScope=JSON.stringify([first.id,'1234']);
+ assert.notEqual(first.id,source.id);assert.equal(first.name,'Experiment — копия');assert.equal(first.revision,0);
+ assert.deepEqual((await s.get(first.id)).preset,source.preset);assert.deepEqual(await s.shared(),shared);assert.deepEqual(await s.get(source.id),source);
+ assert.deepEqual(first.format.positions[firstScope],{format:1});assert.deepEqual(first.format.positions[firstSecondScope],{reminder:2,reminderFirst:true});assert.deepEqual(first.format.states[firstScope],{format:null});assert.deepEqual(first.format.states[firstSecondScope],{reminder:false});assert.deepEqual(first.format.texts,{format:'Shared format'});assert.deepEqual(first.format.positions[otherScope],{format:2});
+ const second=await s.duplicate({id:source.id,revision:0,formatRevision:first.format.revision});assert.equal(second.name,'Experiment — копия 2');assert.notEqual(second.id,first.id);
+ const copy=await s.get(first.id);copy.preset.extensions.arbitrary.x.push('edited');copy.preset.extensions.regex_scripts[0].replaceString='different';await s.save({name:copy.name,revision:copy.revision,preset:copy.preset},copy.id);
+ assert.deepEqual(await s.get(source.id),source);assert.deepEqual((await s.get(second.id)).preset,source.preset);
+ const format=await s.readFormat();await s.saveFormat({...format,positions:{...format.positions,[firstScope]:{format:3}},states:{...format.states,[firstScope]:{format:false}}});
+ assert.deepEqual((await s.readFormat()).positions[sourceScope],{format:1});assert.deepEqual((await s.readFormat()).states[sourceScope],{format:null});
+ await s.bulk({op:'trash',ids:[other.id]});await assert.rejects(s.duplicate({id:other.id,revision:other.revision,formatRevision:(await s.readFormat()).revision}),e=>e.status===409);
+});

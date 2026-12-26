@@ -401,3 +401,26 @@ isolatedTest('Assistant inherits shared output and editing it preserves independ
  await page.evaluate(async id=>{const {openStory}=await import('/narrative.js');return openStory(id)},assistant.id);
  await openPrompt();await expect(output).toHaveValue('16000');await expect(context).toHaveValue('64000');
 });
+
+isolatedTest('copy preset from Prompt Manager preserves latest edits, switches, layout and regex without activating the copy',async({page})=>{
+ await page.goto('/');const headers={Origin:new URL(page.url()).origin,'Content-Type':'application/json','X-Starlight-Import':'1'};
+ const get=async path=>(await page.request.get('/api/spectrum'+path)).json();
+ const post=async(path,data)=>{const r=await page.request.post('/api/spectrum'+path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()};
+ const name='Copy-'+randomUUID(),preset={temperature:.72,prompts:[{identifier:'main',name:'Main',role:'system',content:'Before',enabled:true},{identifier:'chatHistory',name:'History',role:'system',marker:true}],prompt_order:[{character_id:100001,order:[{identifier:'main',enabled:true},{identifier:'chatHistory',enabled:true}]}],extensions:{regex_scripts:[{id:'rx',scriptName:'Keep',findRegex:'moon',replaceString:'star',placement:[2],promptOnly:true}],starlight_regex_enabled:false,custom:{value:['keep']}}};
+ const original=await post('',{name,preset}),scope=JSON.stringify([original.id,'100001']);await post('/shared',{settings:{preset:original.id,context:64000}});
+ const format=await get('/format');await post('/format',{revision:format.revision,texts:format.texts,positions:{...format.positions,[scope]:{format:0}},states:format.states});
+ const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click()};
+ await open();const choose=page.getByLabel('Пресет',{exact:true}),copy=page.getByRole('button',{name:'Копировать пресет',exact:true}),status=page.locator('.spectrum-view .library-status'),formatToggle=page.locator('[data-builtin="format"]').getByRole('checkbox');
+ await expect(choose).toHaveValue(original.id);await expect(copy).toBeEnabled();await expect(copy).toBeVisible();await expect(copy).toHaveText('');
+ expect(await page.locator('.preset-transfer-bar').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+ await page.getByRole('button',{name:'Редактировать: Main',exact:true}).click();await page.locator('[data-prompt-id="main"]').getByLabel('Текст модуля').fill('Latest pending edit');await formatToggle.uncheck();
+ await copy.click();await expect(status).toContainText('Оригинал не переключён');await expect(choose).toHaveValue(original.id);expect((await get('/shared')).settings.preset).toBe(original.id);
+ const entries=(await get('')).items,first=entries.find(e=>e.name===name+' — копия');expect(first).toBeTruthy();
+ const source=await get('/'+original.id),clone=await get('/'+first.id);expect(clone.preset).toEqual(source.preset);expect(clone.preset.prompts[0].content).toBe('Latest pending edit');expect(clone.revision).toBe(0);
+ const cloneScope=JSON.stringify([first.id,'100001']),after=await get('/format');expect(after.positions[cloneScope]).toEqual(after.positions[scope]);expect(after.states[cloneScope]).toEqual(after.states[scope]);
+ await copy.click();await expect(choose.locator('option').filter({hasText:name+' — копия 2'})).toHaveCount(1);await expect(choose).toHaveValue(original.id);
+ await choose.selectOption(first.id);await expect(page.getByLabel('Название пресета')).toHaveValue(first.name);await expect(formatToggle).not.toBeChecked();await formatToggle.check();
+ await page.getByRole('button',{name:'Редактировать: Main',exact:true}).click();await page.locator('[data-prompt-id="main"]').getByLabel('Текст модуля').fill('Experimental copy only');
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();expect(await get('/'+original.id)).toEqual(source);expect((await get('/'+first.id)).preset.prompts[0].content).toBe('Experimental copy only');expect((await get('/format')).states[scope]).toEqual({format:false});
+ await open();await expect(choose).toHaveValue(first.id);await choose.selectOption('');await expect(copy).toBeDisabled();
+});
