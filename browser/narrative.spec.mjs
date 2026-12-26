@@ -163,3 +163,27 @@ test('Memory Constellation displays immutable delivered blocks with honest attri
  await page.evaluate(async ({story,message})=>{const {openMemoryDelivery}=await import('/observatory.js');openMemoryDelivery({id:story,revision:12},{id:150,chosen:1,valid:[0,1],model:'fixture'},message)},{story,message});
  const d=page.getByRole('dialog',{name:'✧ Memory Constellation'});await expect(d).toBeVisible();await expect(d).toContainText('HIDDEN · James only');await expect(d).toContainText('A letter at the window');await expect(d).toContainText('Выбрано компилятором · точное присутствие не подтверждено');await expect(d).toContainText('не доказательство её влияния');await d.getByRole('button',{name:'Закрыть',exact:true}).click();await expect(d).toHaveCount(0);
 });
+
+test('quick erase preserves original whitespace and hidden blocks after metadata projection',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([
+  {name:'Recap display',pattern:'Old recap',flags:'g',replacement:'Projected recap',enabled:true},
+  {name:'Space display',pattern:'[\\u00a0\\u202f]',flags:'g',replacement:' ',enabled:true}
+ ])));
+ const source='<mobile_header location="Garden" />\n<ru>First.\n\nСохранить\u2800лишние\u00a0слова\u202fконец.</ru>\n<!--SC_MEMORY\nINTERIOR [PRIVATE]: A memory.\n-->\n<en><details><summary>recap</summary>Old recap.</details></en>';
+ const expected=source.replace('лишние\u00a0слова\u202f','');
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill('Projected erase '+randomUUID());await page.locator('#narrative-text').fill(source);await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await row.locator('.manuscript-recap summary').click();await expect(row.locator('.manuscript-recap .fold-content')).toContainText('Projected recap');
+ await row.locator('.body').evaluate(el=>{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const pick='лишние слова ',i=n.data.indexOf(pick);if(i<0)continue;const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+pick.length);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));return}throw Error('projected selection missing')});
+ await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();await expect(row.locator('.body')).toContainText('Сохранить конец.');await expect(row.locator('.inline-editor')).toHaveCount(0);
+ await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(expected);await row.getByRole('button',{name:'Отмена',exact:true}).click();
+ await page.locator('#orbit-toggle').click();await page.locator('#narrative-undo').click();await expect(row.locator('.body')).toContainText('лишние слова');await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(source);
+});
+
+test('quick erase keeps manual safeguard for changed prose even when projected phrase occurs in raw metadata',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([{name:'Prose display',pattern:'Original phrase',flags:'g',replacement:'Different phrase',enabled:true}])));
+ const source='<ru>First.\n\nOriginal phrase</ru>\n<en><details><summary>recap</summary>Different phrase</details></en>';
+ await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();await page.locator('#narrative-name').fill('Guarded erase '+randomUUID());await page.locator('#narrative-text').fill(source);await page.locator('#narrative-confirm').click();
+ const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toContainText('Different phrase');
+ await row.locator('.body p').last().evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'))});
+ await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(source);await expect(row.locator('.inline-editor-note')).toContainText('не имеет однозначного соответствия');
+});

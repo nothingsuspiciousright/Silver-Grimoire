@@ -2,7 +2,7 @@ import {syncSoundscapeScene} from './soundscape.js';
 import {syncOriginalWeather,syncStillWeather,enabledWeatherKinds} from './original-weather.js';
 import {composerFrostScene,syncComposerFrost,clearComposerFrost} from './composer-frost.js';
 import {HeightIndex,recentStart,rowAt,windowFor,trimCache,captureAnchor,anchorTop,measurementAnchor,measuredAnchorTop,scrollSegment,readerRow,eraseRange,swipeAxis,swipeDirection,diagnosticCopy} from './reader-core.js';
-import {fingerprint,anchorMatches,sourceSelection} from './margin-core.js';
+import {fingerprint,anchorMatches,sourceSelection,selectionProjectionSafe,selectionSpaces} from './margin-core.js';
 import {renderManuscript,reconcileStream} from './manuscript.js';
 import {streamProjection,cleanCopy,displaySpaces} from './manuscript-core.js';
 import {createDisplayPipeline} from './display-regex.js';
@@ -68,7 +68,7 @@ function startEdit(row,selection=null){
  const ticket=working?.editTicket?.(row);if(!ticket||working?.swipeState?.(row)?.busy)return;
  const existing=currentEdit();if(existing&&existing.ticket.message!==ticket.message){note('Сначала сохрани или отмени открытый редактор сообщения #'+(existing.ticket.index+1));return}
  const e=existing??{ticket,text:row.text,start:0,end:0,focus:true,saving:false,note:''};
- if(selection&&!existing){const source=displaySpaces(row.text),selected=displaySpaces(selection),at=source.indexOf(selected);if(at>=0&&source.indexOf(selected,at+1)<0){e.start=at;e.end=at+selection.length}e.note='Выделение не имеет однозначного соответствия исходнику. Проверь текст и удали нужный фрагмент вручную.'}
+ if(selection&&!existing){const source=selectionSpaces(row.text),selected=selectionSpaces(selection),at=source.indexOf(selected);if(at>=0&&source.indexOf(selected,at+1)<0){e.start=at;e.end=at+selection.length}e.note='Выделение не имеет однозначного соответствия исходнику. Проверь текст и удали нужный фрагмент вручную.'}
  if(!existing){if(inlineDrafts.size>=12){note('Открыто 12 редакторов. Сохрани или отмени один из них перед новым редактированием.');return}inlineDrafts.set(ticket.story,e)}
  clearErase();replaceRow(row.id,row,true);
 }
@@ -121,7 +121,7 @@ function updateEraseSelection(){
  clearErase();closeMargin();
  let match=null;
  if(mode.value==='raw'&&bodyText===row.text)match=eraseRange(row.text,text,bodyText,from,true);
- else if(displaySpaces(row.displayText??row.text)===displaySpaces(row.text)){
+ else if(selectionProjectionSafe(row.text,row.displayText??row.text,{assistant:!!row.assistant,userDirections:row.role==='user'})){
   const protectedMarkup='.scene-transition,.manuscript-paper,.list-marker,.drop-cap,.corvus-secret';
   const startEl=start.nodeType===Node.ELEMENT_NODE?start:start.parentElement,endEl=end.nodeType===Node.ELEMENT_NODE?end:end.parentElement;
   if(!startEl?.closest(protectedMarkup)&&!endEl?.closest(protectedMarkup)&&!r.cloneContents().querySelector(protectedMarkup)){
