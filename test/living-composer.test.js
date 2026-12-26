@@ -419,3 +419,14 @@ test('relevance snapshot preserves actual decisions, limits previews and never d
  assert.equal(d.items.find(x=>x.id==='b').chosen,false);assert(!JSON.stringify(d).includes('SECRET CONTENT DO NOT COPY'));
  const large=relevanceSnapshot({protectedRecords:Array.from({length:300},(_,i)=>rec('r'+i))});assert.equal(large.total,300);assert.equal(large.items.length,240);assert(large.truncated);
 });
+
+test('relevant archive foreground receives a bounded chance, without consuming the room for a due fact or forcing unrelated recall',()=>{
+ const render=(base,selected)=>[...base,...selected.map(r=>r.line)].join(''),measure=s=>s.length;
+ const archive={id:'arc',line:'a'.repeat(15),index:1,score:8,archiveCard:true,archiveForeground:true};
+ const due={id:'due',line:'d'.repeat(30),index:2,score:100,temporalPriority:2};
+ const records=[due,...Array.from({length:10},(_,i)=>({id:'f'+i,line:'n'.repeat(8),index:3+i,score:20})),archive];
+ const opts={protectedLines:['m'.repeat(20)],optionalRecords:records,render,measure,target:200,archiveOpportunity:true};
+ const p=balanceLivingMemory(opts);assert.equal(p.diagnostics.archiveFirst.id,'arc');assert(p.diagnostics.selectedIds.includes('due'));assert(p.content.length<=200);
+ const q=balanceLivingMemory({...opts,optionalRecords:records.map(r=>r.id==='arc'?{...r,archiveForeground:false,score:0,sceneEligible:false}:r)});assert.equal(q.diagnostics.archiveFirst,null);assert(!q.diagnostics.selectedIds.includes('arc'));
+ const tight=balanceLivingMemory({...opts,target:50});assert.equal(tight.diagnostics.archiveFirst,null);assert(tight.diagnostics.selectedIds.includes('due'));
+});

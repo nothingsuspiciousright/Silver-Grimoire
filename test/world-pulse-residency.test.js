@@ -70,3 +70,16 @@ test('Awakening optional journal lane uses its own cached vectors and does not c
   assert.equal(bad.journalState,'fallback');assert(!bad.input.linguistic.journalDense);
  }finally{await rm(dir,{recursive:true,force:true})}
 });
+
+test('grouped active field layouts preserve every row, exact audience and source while removing repeated headers',()=>{
+ const rows=[];
+ for(let i=0;i<90;i++){
+  const scope=i%5===0?'KNOWN':'HIDDEN',known=i%5===0?['Bela South','Ada North']:['Ada North'];
+  const o=add('record_'+i,i%3?'knowledge':'item','Original detail '+i+'.',known,{scope,...(i%3?{}:{lifetime:'persistent'})});
+  rows.push(row(i,o.text,[o]));
+ }
+ const state=replayAnima(rows),before=JSON.stringify(state),base=animaPrompt(state,{compactActive:true,compactAudience:true}),packed=animaPrompt(state,{compactActive:true,compactAudience:true,groupActiveSchemas:true});
+ const byId=xs=>xs.sort((a,b)=>a.id.localeCompare(b.id));
+ assert.deepEqual(byId(decode(packed)),byId(decode(base)));assert.match(packed,/Compare source indexes for chronology/);
+ assert(estimate(packed)+256<estimate(base));assert.equal(JSON.stringify(state),before);
+});

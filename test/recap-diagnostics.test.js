@@ -217,3 +217,22 @@ test('language metadata for an already archived ECHO is backfilled locally with 
  const after=await memoryAction(old,action,refs,read);assert.equal(after.candidates.length,0);assert.equal(after.facts[0].id,f.id);assert.deepEqual(after.facts[0].echoDocument,f.echoDocument);
  const normal=projectMemory(after,rows,'','Ада пошла домой.');assert(normal.blocks.some(b=>b.content.includes('IN-WORLD WRITING LANGUAGE: Japanese (declared in recap; not independently verified)')));assert(!normal.blocks.some(b=>b.source==='memory:echo-writing'));
 });
+
+test('Living hand reserves a fitting original ECHO only for a genuine writing cue under pressure',async()=>{
+ const quote='Среди морозных окон этот маленький свет оказался надеждой.';
+ const body='Над домом вечерняя тишина.\n\n'+quote;
+ const source=row('<ru>Ада достала дневник.\n[DIARY]\n{diary|2 марта|'+body+'|Дом|А.}\nАда закрыла дневник.</ru><en>Ada wrote privately.</en>');
+ const rows=[source,...Array.from({length:320},(_,i)=>row('Ада сохранила воспоминание номер '+i+'.',i+2)),row('Next',322)];
+ const refs=rows.map(r=>r._memoryRef),read=async ref=>rows[refs.indexOf(ref)];
+ const pending=await memoryAction(state(),{type:'evidence-recover-echoes',messages:[1]},refs,read),c=pending.candidates[0];
+ const approved=await memoryAction(pending,{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'restricted',reason:'Private diary',confirmedKnows:['Ада'],permissionProof:[{name:'Ада',message:1,quote:'Ада достала дневник.'}]}]},refs,read);
+ const facts=rows.slice(1,-1).map((r,i)=>({id:'extra_'+i,kind:'genesis',scope:'current',category:'event',hidden:false,knows:[],message:i+2,source:r._memoryRef,quote:r.mes,text:'Ада перечитала дневник, вспоминая отдельное событие '+i+'. '+('Давнее воспоминание о зимнем вечере. '.repeat(8))}));
+ const memory={...approved,stableConfig:{enabled:true,living:true,recallBudget:0,maxRecall:0},worldPulseEnabled:false,facts:[...approved.facts,...facts]};
+ const before=JSON.stringify(memory),measure=s=>Math.ceil(Buffer.byteLength(s,'utf8')/3)+6;
+ const opts={adaptiveMandatoryBudget:true,deckPressure:true,sceneText:'Ада перечитала дневник.'};
+ const p=projectMemory(memory,rows,'','Ада перечитала дневник.',null,measure,null,opts);
+ assert(p.evidence.composer.echoWritingReserve>0);assert(p.evidence.composer.deferred>0);
+ const block=p.blocks.find(b=>b.source==='memory:echo-writing');assert(block);assert.equal(JSON.parse(block.content.split('\n')[2]).body,body);assert(p.tokens<=memory.budget);
+ const q=projectMemory(memory,rows,'','Борис перечитал дневник.',null,measure,null,{...opts,sceneText:'Борис перечитал дневник.'});
+ assert.equal(q.evidence.composer.echoWritingReserve,0);assert(!q.blocks.some(b=>b.source==='memory:echo-writing'));assert.equal(JSON.stringify(memory),before);
+});

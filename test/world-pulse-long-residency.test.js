@@ -62,3 +62,15 @@ test('a dense 1000-message scene-local chronicle fits 24k and retrieves an old p
  assert(c.memory.worldPulse.coldHand.remoteActiveDeferred>0);
  assert.equal(JSON.stringify({rows,memory}),before);
 });
+
+test('1529-message hand leaves materially more room for verified facts without stripping a single protected journal claim',()=>{
+ const {rows,memory}=make(1529),before=JSON.stringify({rows,memory});
+ const cue='Ada North asks Bela South about the cobalt wax seal. She needs to keep her cedar pollen allergy and the borrowed silver key in mind.';
+ const c=compile({rows,memory,preset:defaultPreset(),persona:{name:'Ada North'},settings:{context:120000,output:3000,recapOnly:true,recapDepth:4},draft:cue});
+ const wp=c.messages.find(m=>typeof m.content==='string'&&m.content.includes('[SOLA ANIMA | CURRENT WORLD STATE]'))?.content??'';
+ assert.equal(c.blocked,false,c.warnings.join('\n'));assert(c.budget.memoryBudget.delivered<=24000);
+ assert(c.memory.worldPulse.metabolism.groupActiveSchemas);assert(c.memory.worldPulse.metabolism.groupSchemaSavings>1000);
+ assert(c.budget.layers.verified>=2500);assert(c.memory.evidence.factSelection.selected>=20);
+ for(const id of ['cobalt_seal','ada_allergy','return_silver_key','ada_camera'])assert(wp.includes('"'+id+'"'),id);
+ assert.equal(JSON.stringify({rows,memory}),before);
+});
