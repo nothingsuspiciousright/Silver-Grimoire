@@ -665,6 +665,10 @@ function paintAwakening(host,d,relevance){
 
  if(d.sourceState)line(panel,'Поиск по исходным цитатам',({'complete':'Выполнен','complete-cache-unavailable':'Выполнен · кеш не сохранён','deadline':'Индекс подготавливается · обычный поиск сохранён','fallback':'Недоступен · обычный поиск сохранён','deferred':'Отложен · обычный поиск сохранён','not-attempted':'Не запускался'})[d.sourceState]??'Неизвестно');
  if(d.sourcePassages)line(panel,'Кеш исходных цитат',fmt(d.sourcePassages.hits??0)+' / '+fmt(d.sourcePassages.misses??0)+' попаданий / новых');
+ if(d.journalState&&d.journalState!=='inactive')line(panel,'World Pulse · смысловой поиск',({'complete':'Выполнен','deadline':'Индекс постепенно подготавливается','fallback':'Резервный локальный отбор','deferred':'Отложен до следующего запроса'})[d.journalState]??'Неизвестно');
+ if(d.journalIndexed>0)line(panel,'World Pulse · записей в индексе',fmt(d.journalIndexed));
+ if(d.journalState==='complete')line(panel,'World Pulse · уверенные / слабые кандидаты',fmt(d.journalHits??0)+' / '+fmt(d.journalWeak??0));
+ if(d.journalPassages)line(panel,'Кеш World Pulse · из кеша / новые',fmt(d.journalPassages.hits??0)+' / '+fmt(d.journalPassages.misses??0));
 
  if(d.cacheState)line(panel,'Кеш E5',String(d.cacheState));
  if(d.passages)line(panel,'E5 · из кеша / новые',fmt(d.passages.hits)+' / '+fmt(d.passages.misses));
