@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {replayAnima} from '../lib/world-pulse/anima.mjs';
-import {projectWorldPulse} from '../lib/world-pulse/adapter.mjs';
+import {projectWorldPulse,archiveObligationCompanion} from '../lib/world-pulse/adapter.mjs';
 import {projectMemory,emptyMemory} from '../lib/memory-core.js';
 import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
 const envelope=(prose,delta=[])=>'<ru>'+prose+'</ru>\n'+(delta.length?'<!--SC_WORLD_DELTA '+JSON.stringify(delta)+'-->\n':'')+'<en><details closed><summary>recap</summary>'+prose+'</details></en>';
@@ -195,4 +195,48 @@ test('archive request card carries its later journal outcome as one measured uni
  assert.equal(archiveObligationCompanion(card,[{...closure,id:'bea_silver_compass_instructions_request'}]),card);
  assert.equal(archiveObligationCompanion(card,[closure,{...closure,id:'bea_amber_compass_instructions_task'}]),card);
  assert.equal(archiveObligationCompanion({...card,f:{...card.f,text:'Bea asked Ada for the amber compass instructions.'}},[closure]).line,card.line);
+});
+
+test('a recalled closed recipe request carries the later reported result, not unrelated names or a new duty',()=>{
+ const {rows,memory,add}=fixture(320);
+ const request='Bea asked Ada for the apple pie recipe.';
+ const start=add(request,[{op:'DAY',date:'2012-10-07'},{op:'ADD',id:'bea_pie_recipe_request',kind:'task',text:request,scope:'HIDDEN',known:['Ada','Bea']}]);
+ const fact={id:'recipe-obligation',kind:'anima',category:'obligation',scope:'current',slot:'obligation:ada:bea-pie-recipe',source:start._memoryRef,message:rows.length,quote:request,text:request,hidden:true,knows:['Ada'],historyOnly:true,lifecycle:'unknown',uncertainty:'Later state not established'};
+ add('Ada handed the written apple pie recipe to Bea.',[{op:'DONE',id:'bea_pie_recipe_request',outcome:'Ada handed the written apple pie recipe to Bea.'}]);
+ add('A new day.',[{op:'DAY',date:'2012-10-08'}]);
+ const later='Cora told Ada that Bea baked the apple pie from her recipe and shared it with her family.';
+ const result=add(later,[{op:'ADD',id:'bea_baked_apple_pie',kind:'knowledge',text:later,scope:'HIDDEN',known:['Cora','Ada']}]);
+ add('Ada learned Bea bought a pie dish.',[{op:'ADD',id:'bea_pie_dish',kind:'knowledge',text:'Ada learned Bea bought a pie dish.',scope:'HIDDEN',known:['Ada']}]);
+ add('Dora privately heard Bea discussing a pie recipe.',[{op:'ADD',id:'dora_secret_recipe',kind:'knowledge',text:'Dora privately heard Bea discussing a pie recipe.',scope:'HIDDEN',known:['Dora']}]);
+ for(let i=0;i<40;i++)add('A quiet day passed.');
+ add('It is now noon.',[{op:'CLOCK',time:'12:00'}]);
+ memory.facts=[fact];
+ const covered=new Set(rows.map(r=>r._memoryRef.id)),options={measure:estimate,projectionBudget:24000,coveredSources:covered,query:'Ada and Cora were quietly sitting in the garden.',sceneText:'Ada and Cora were quietly sitting in the garden.',primary:'Ada smiled.',playerName:'Ada'};
+ const before=JSON.stringify({rows,memory}),p=projectWorldPulse(rows,memory,options),view=decode(p.base);
+ assert.ok(p.diagnostics.coldHand);assert.equal(p.diagnostics.lifecycleRecall.retained,1);
+ assert.equal(p.diagnostics.coldHand.continuityRecalled,1);
+ assert.deepEqual(view.active.find(r=>r.id==='bea_baked_apple_pie')?.known,['Cora','Ada']);
+ assert.equal(view.active.find(r=>r.id==='bea_baked_apple_pie')?.text,later);
+ assert.equal(view.history.find(r=>r.id==='bea_pie_recipe_request')?.status,'done');
+ assert(!view.active.some(r=>r.id==='bea_pie_dish'||r.id==='dora_secret_recipe'));
+ assert.equal(JSON.stringify({rows,memory}),before);assert(estimate(p.base)<=13200);
+ // Without a delivered earlier obligation, no name-only recall is introduced.
+ const noClosure=projectWorldPulse(rows,{...memory,facts:[]},options);
+ assert.equal(noClosure.diagnostics.coldHand.continuityRecalled,0);
+ assert(!decode(noClosure.base).active.some(r=>r.id==='bea_baked_apple_pie'));
+ const companion=noClosure.lifecycleCatalog.find(r=>r.id==='bea_pie_recipe_request')?.laterObservation;
+ assert.equal(companion?.id,'bea_baked_apple_pie');assert.deepEqual(companion.known,['Cora','Ada']);
+ const card={archiveCard:true,f:{kind:'archive',text:'Bea asked Ada for the apple pie recipe [m'+fact.message+'].'},line:'Earlier request.'};
+ const cardWithOutcome=archiveObligationCompanion(card,noClosure.lifecycleCatalog);
+ assert.equal(cardWithOutcome.f,card.f);assert.match(cardWithOutcome.line,/"id":"bea_baked_apple_pie"/);
+ assert.match(cardWithOutcome.line,/"known":\["Cora","Ada"\]/);
+ assert.match(cardWithOutcome.line,/"known":\["Ada","Bea"\]/);
+ 
+ // Stale/removed source coverage cannot be resurrected by companion recall.
+ const uncovered=projectWorldPulse(rows,memory,{...options,coveredSources:new Set([...covered].filter(id=>id!==result._memoryRef.id))});
+ assert.equal(uncovered.diagnostics.coldHand.continuityRecalled,0);
+ // An explicit new request reopens the duty; the old closure no longer triggers recall.
+ add('Bea asked again.',[{op:'REOPEN',id:'bea_pie_recipe_request',text:'Bea asked for a fresh copy of the recipe.'}]);
+ const reopened=projectWorldPulse(rows,memory,options);
+ assert.equal(reopened.diagnostics.lifecycleRecall.retained,0);assert.equal(reopened.diagnostics.coldHand.continuityRecalled,0);
 });
