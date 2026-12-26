@@ -186,3 +186,47 @@ test('distinctive private banter merits a verbatim Echo despite no plot conseque
  assert.equal(validEchoSource(c,user),true);assert.equal(validEchoSource({...c,quote:'They joked about the kettle.'},answer),false);
  assert.deepEqual(originalDialogueHints(user),[quote]);
 });
+
+test('a retrospective witness claim in ECHO metadata is never evidence of who learned the words',async()=>{
+ const {safeEchoDescription}=await import('../lib/echoes.js');
+ const quote='Ни⠀единой⠀звёздочки на шарфе.';
+ const earlier=row('<ru>Ада шепнула Беа, что хочет шарф со звёздочками. Ночной пост держал Олег; Иво сменит его позднее.</ru><en>A private joke.</en>','earlier');
+ const mark=marker(quote,{speaker:'Иво',addressee:'Ада',context:'At the market, Ivo smilingly offered the parcel',significance:'Callback to her overheard private joke last night',hidden:true,knows:['Иво','Ада']});
+ const response=row('<ru>Иво протянул ей свёрток. «'+quote+'»</ru>\n<!--SC_MEMORY\n'+mark+'\n-->\n<en><details closed><summary>recap</summary>He offered a parcel.</details></en>','reply');
+ const before=JSON.stringify([earlier,response]),warnings=[];
+ const [candidate]=collectEchoCandidates([{message:1,row:earlier},{message:2,row:response}],w=>warnings.push(w));
+ assert.equal(candidate.quote,quote);assert.deepEqual(candidate.knows,['Иво','Ада']);
+ assert.match(candidate.text,/At the market, Ivo smilingly offered the parcel/);
+ assert.doesNotMatch(candidate.text,/overheard|private joke last night/);
+ assert(warnings.some(w=>w.code==='echo-acquisition-unverified'));
+ const projected=projectEchoPrivacy(response,response.mes);
+ assert.doesNotMatch(projected,/overheard/);assert.match(projected,/Ни⠀единой/);
+ assert.match(projected,/"knows":\["Иво","Ада"\]/);
+ // Existing reviewed text is projected conservatively, never rewritten.
+ const legacy={...candidate,text:'Иво → Ада: offered a parcel; significance: callback to her overheard private joke last night'};
+ assert.doesNotMatch(echoText(legacy),/overheard/);assert.match(echoText(legacy),/EXACT WORDS/);
+ assert.match(legacy.text,/overheard/);
+ assert.equal(safeEchoDescription('Ivo → Ada: a gift; significance: playful reference to their shared joke'),'Ivo → Ada: a gift; significance: playful reference to their shared joke');
+ assert.equal(safeEchoDescription('Ivo → Ada: a gift; significance: he had heard her comment during a previous watch'),'Ivo → Ada: a gift; significance: prior acquisition needs separate original evidence');
+ assert.match(safeEchoDescription('Иво → Ада: подслушал разговор; significance: тёплое воспоминание'),/Иво → Ада: prior acquisition needs separate original evidence; significance: тёплое воспоминание/);
+ // Literal words about perception are still preserved as words, not filtered.
+ const actual='I overheard music from the hallway.';
+ const genuine=row('<ru>Ivo said, "'+actual+'"</ru><en>'+marker(actual,{context:'A direct report of music',significance:'Report to Ada'})+'</en>');
+ assert.equal(collectEchoCandidates([{message:3,row:genuine}])[0].quote,actual);
+ assert.equal(JSON.stringify([earlier,response]),before);
+});
+
+test('compiled recent history and verified memory do not carry the invented Echo backstory',async()=>{
+ const {compile,defaultPreset}=await import('../lib/spectrum-core.js');
+ const {emptyMemory}=await import('../lib/memory-core.js');
+ const quote='The scarf has no stars.';
+ const fake='invented overheard private conversation at midnight';
+ const note=marker(quote,{speaker:'Ivo',addressee:'Ada',context:'A market gift',significance:fake,hidden:true,knows:['Ivo','Ada']});
+ const source=row('<ru>Ivo spoke to Ada. "'+quote+'"</ru>\n<!--SC_MEMORY\n'+note+'\n-->\n<en><details closed><summary>recap</summary>Ivo gave Ada a gift.</details></en>','origin');
+ const fact={id:'echo',kind:'genesis',scope:'current',category:'quote',hidden:true,knows:['Ivo','Ada'],quote,source:source._memoryRef,text:'Ivo → Ada: A market gift; significance: '+fake};
+ const rows=[source,row('New scene.','tail',true)],memory={...emptyMemory(),mode:'chronicle',recent:4,budget:24000,worldPulseEnabled:false,facts:[fact]},before=JSON.stringify({rows,memory});
+ const c=compile({rows,memory,preset:defaultPreset(),persona:{name:'Ada'},settings:{context:64000,output:1000,recapOnly:false,recapDepth:4},draft:'Continue the market conversation.'});
+ assert.equal(c.blocked,false);
+ const wire=c.messages.map(m=>m.content).join('\n');assert(wire.includes(quote));assert(!wire.includes(fake));
+ assert.equal(JSON.stringify({rows,memory}),before);
+});

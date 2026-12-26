@@ -350,3 +350,23 @@ test('one real audit-service transaction preserves observed cutaway history with
  const {evidenceProjection}=await import('../lib/evidence-core.js');
  const projection=evidenceProjection(saved.facts,new Map(saved.facts.map(f=>[f.source.id,{index:f.message-1}])));assert(!projection.active.some(f=>f.id===saved.facts.find(f=>f.scope==='meanwhile').id));assert(projection.historical.some(f=>f.scope==='meanwhile'));
 });
+
+test('ECHO extractor and audit cannot independently certify acquisition by repeating a real later quote',async t=>{
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const words='No stars on the scarf.';
+ const primary='Ivo handed Ada the parcel and said, "'+words+'" while Ada listened.';
+ const x=await setup(t,['<ru>Ada privately joked with Bea about stars on her scarf. Oleg was on watch.</ru><en>Private joke.</en>','<ru>'+primary+'</ru><en>They exchanged a parcel.</en>','New scene.']);
+ await x.act({type:'evidence-config',genesis:true,anima:false});
+ const bad='Ivo → Ada: gift exchange; significance: callback to the private joke he overheard the previous night';
+ let m=await x.act({type:'evidence-batch',from:1,to:2,kind:'genesis',origin:'model',items:[candidate(2,words,bad,{category:'quote',hidden:true,knows:['Ivo','Ada']})]});
+ const c=m.candidates[0];assert(c);assert.equal(c.quote,words);assert.deepEqual(c.knows,['Ivo','Ada']);assert.doesNotMatch(c.text,/overheard/);
+ // Simulate a bad audit response that reintroduces the earlier invented
+ // witness despite the source proving only this utterance to Ada.
+ m=await x.act({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',privacy:'restricted',reason:'Original utterance.',replacement:bad,confirmedKnows:['Ivo','Ada'],permissionProof:[{name:'Ivo',message:2,quote:primary},{name:'Ada',message:2,quote:primary}]}]});
+ assert.equal(m.facts.length,1,JSON.stringify(m.evidenceReport));
+ const f=m.facts[0];assert.equal(f.quote,words);assert.equal(f.hidden,true);assert.deepEqual(f.knows,['Ivo','Ada']);
+ assert.doesNotMatch(f.text,/overheard/);assert.match(f.text,/gift exchange/);
+ assert.match(f.auditRevision.originalText,/prior acquisition/);
+ const projected=await x.project(),wire=projected.blocks.map(b=>b.content).join('\n');
+ assert.doesNotMatch(wire,/overheard the previous night/);
+});
