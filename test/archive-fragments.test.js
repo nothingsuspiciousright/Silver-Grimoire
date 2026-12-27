@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {archiveHandProjection} from '../lib/stable-memory.js';
+import {balanceLivingMemory} from '../lib/eternal-memory.js';
+import {emptyMemory} from '../lib/memory-core.js';
+import {compile,defaultPreset,estimate} from '../lib/spectrum-core.js';
+import {createHash} from 'node:crypto';
+
+const original='At home, Beatrice straightened the collar of her indigo blazer before visiting the Hart household [m9–m10].';
+const protectedLine='Beatrice privately hid the secret collar insignia from Alice behind the cupboard [m7].';
+const wrongPerson='Catherine pressed the collar of her velvet blouse before going to work [m8].';
+const text=['# Narrative Chronicle',
+ '- **E1 (Monday)**: Alice went down to the kitchen and made breakfast [m1].',
+ '- **E2 (Tuesday)**: '+protectedLine,
+ '- **E3 (Wednesday)**: '+wrongPerson,
+ '- **E4 (Thursday)**: Alice walked through the snowy marketplace while Beatrice carried a book [m5–m6]. '+original,
+ '# Hidden Knowledge',
+ '- HIDDEN [m7] [KNOWS: ["Beatrice"]]: The secret collar insignia is on the inside of the cupboard.',
+ '# Unresolved Threads',
+ '- Alice and Beatrice discuss whether the library remains open [m10].'
+].join('\n\n');
+const refs=Array.from({length:10},(_,i)=>({id:'m'+(i+1),hash:'h'+(i+1)}));
+const v={id:'v',title:'History',text,source:refs,from:1,to:10};
+const entities=[{id:'a',en:'Alice',ru:'Алиса'},{id:'b',en:'Beatrice',ru:'Беатриса'},{id:'c',en:'Catherine',ru:'Кэтрин'}];
+const make=(primary,sceneText,extra={})=>archiveHandProjection({stableConfig:{living:true}},[{v,start:0,end:10}],new Map(),estimate,{primary,sceneText,entities,...extra}).cards;
+test('exact cited boundary fragment is independently recallable from a shared actor and bilingual topic, never from names alone',()=>{
+ const cards=make('Алиса спрашивает, нравятся ли тебе воротнички.','Алиса и Беатриса говорят об одежде.');
+ const excerpts=cards.filter(x=>x.archiveFragment);
+ assert.equal(excerpts.length,1);
+ const e=excerpts[0],parent=cards.find(r=>r.id===e.parentCard);
+ assert.equal(e.f.text,original);assert.deepEqual(e.sourceRanges,[[9,10]]);assert.equal(e.f.hidden,true);assert.deepEqual(e.f.knows,[]);
+ assert.match(e.line,/not current state or disclosure/);assert(parent.f.text.includes(original));assert(!e.line.includes(protectedLine));assert(!e.line.includes(wrongPerson));
+ assert.equal(make('Алиса и Беатриса пьют чай.','Алиса и Беатриса на кухне.').filter(x=>x.archiveFragment).length,0);
+ assert.equal(make('Алиса.','Алиса и Беатриса в комнате.').filter(x=>x.archiveFragment).length,0);
+ assert.equal(make('Воротнички красивые.','Джон и Роберт в комнате.').filter(x=>x.archiveFragment).length,0);
+ assert.equal(make('Воротнички красивые.','Алиса и Беатриса в комнате.',{entities:[...entities,{id:'another',en:'Beatrice',ru:'Беатриса'}]}).filter(x=>x.archiveFragment).length,0);
+ assert.equal(v.text,text);
+});
+test('fragment source boundaries, protected sections, uncertain or dependent sentences and conflicting whole episodes are not split or doubled',()=>{
+ const invalid=[
+  'They straightened the collar of her indigo blazer before visiting the Hart household [m9–m10].',
+  'Beatrice planned to buy another blazer with a large collar next week [m9–m10].',
+  'Beatrice straightened the collar of her indigo blazer [m9] while Alice smiled at the parcel [m10].',
+  'Beatrice straightened the collar of her blazer [m100].'
+ ];
+ for(const replacement of invalid){
+  const altered={...v,text:text.replace(original,replacement)};
+  const cards=archiveHandProjection({stableConfig:{living:true}},[{v:altered,start:0,end:10}],new Map(),estimate,{primary:'Воротнички красивые.',sceneText:'Алиса и Беатриса в комнате.',entities}).cards;
+  assert(!cards.some(x=>x.archiveFragment),replacement);
+ }
+ const cards=make('Алиса спрашивает о воротничках.','Алиса и Беатриса в комнате.');
+ const e=cards.find(x=>x.archiveFragment),p=cards.find(x=>x.id===e.parentCard),episode={...e,id:e.fragmentOf,archiveFragment:false,episodeCard:true,line:'Full episode: '+original,score:11};
+ for(const indexedMembership of [true,false]){
+  const opts={protectedLines:['mandatory'],optionalRecords:[{...e,score:12},episode,{...p,score:10}],render:(b,s)=>[...b,...s.map(r=>r.line)].join('\n'),measure:estimate,target:24000,indexedMembership,archiveOpportunity:true};
+  const result=balanceLivingMemory(opts);assert.deepEqual(result.diagnostics.selectedIds,[e.id]);assert(result.diagnostics.selectedTokens<=opts.target);
+ }
+});
+test('real compiler picks a fragment under the existing cap, never the protected neighboring claims',()=>{
+ const rows=Array.from({length:10},(_,i)=>({mes:'Alice and Beatrice were discussing a past event '+i+'.',_memoryRef:refs[i]}));
+ rows.push({mes:'<ru>Алиса посмотрела на Беатрису в гостиной.</ru><en><details closed><summary>recap</summary>They had a quiet afternoon.</details></en>',_memoryRef:{id:'recent',hash:'recent'}});
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,worldPulseEnabled:false,stableConfig:{enabled:false,living:true,recallBudget:4000,maxRecall:3},volumes:[{...v,approvedAt:'reviewed'}],entities};
+ const run=draft=>compile({rows,memory,preset:defaultPreset(),persona:{name:'Алиса'},settings:{context:64000,output:1500,recapOnly:true,recapDepth:4},draft});
+ const before=JSON.stringify({rows,memory}),p=run('Мне нравятся воротнички. А тебе, Беатриса?');
+ assert.equal(p.blocked,false,p.warnings.join(' '));assert(p.budget.memoryBudget.delivered<=24000);
+ // Under pressure with a small fixture the archive hand can still admit the
+ // full parent if ample space; source-bound text must remain reachable.
+ const wire=p.messages.filter((m,i)=>p.trace[i]?.source?.startsWith('memory:')).map(m=>m.content).join('\n');
+ assert(wire.includes(original));
+ assert.equal(JSON.stringify({rows,memory}),before);
+ // Changed source: old volume cannot take part in archive retrieval.
+ rows[8]={...rows[8],_memoryRef:{...rows[8]._memoryRef,hash:'changed'}};
+ const stale=run('Мне нравятся воротнички. А тебе, Беатриса?');
+ assert(!stale.messages.filter((m,i)=>stale.trace[i]?.source?.startsWith('memory:')).some(m=>m.content.includes(original)));
+});
+
+test('multiple relevant cited sentences can coexist in the measured hand, without their whole parent',()=>{
+ const second='Beatrice folded the long sleeves of her jacket carefully into the canvas suitcase before the visit [m6].';
+ const altered={...v,text:text.replace(original,second+' '+original)};
+ const cards=archiveHandProjection({stableConfig:{living:true}},[{v:altered,start:0,end:10}],new Map(),estimate,{primary:'Алиса спрашивает Беатрису про воротнички и рукава.',sceneText:'Алиса и Беатриса выбирают одежду.',entities}).cards;
+ const excerpts=cards.filter(c=>c.archiveFragment);assert.equal(excerpts.length,2);
+ const parent=cards.find(c=>c.id===excerpts[0].parentCard);
+ const result=balanceLivingMemory({protectedLines:['mandatory'],optionalRecords:[...excerpts.map(e=>({...e,score:12})),{...parent,score:10}],render:(b,s)=>[...b,...s.map(r=>r.line)].join('\n'),measure:estimate,target:24000,archiveOpportunity:true});
+ assert.deepEqual(new Set(result.diagnostics.selectedIds),new Set(excerpts.map(e=>e.id)));
+ assert(result.content.includes(second));assert(result.content.includes(original));
+ assert(result.diagnostics.selectedTokens<=24000);
+});
+
+test('a large archive with a distant relevant sentence exposes only bounded topic-matched fragment candidates',()=>{
+ const count=1000,source=Array.from({length:count+2},(_,i)=>({id:'r'+(i+1),hash:'h'+(i+1)}));
+ const last='Beatrice adjusted the collar of her indigo blazer before the visit [m1001–m1002].';
+ const body=['# Narrative Chronicle',...Array.from({length:count},(_,i)=>'- **E'+(i+1)+' (Old scene)**: Alice and Beatrice admired the arrangement of the wooden furniture and ceramic plates at the market as the daylight faded beyond the windows [m'+(i+1)+'].'),
+ '- **E1001 (Evening)**: '+last].join('\n\n');
+ const cards=archiveHandProjection({stableConfig:{living:true}},[{v:{id:'long',title:'Long history',text:body,source},start:0,end:count+2}],new Map(),estimate,{primary:'Мне нравится воротничок, Беатриса.',sceneText:'Алиса и Беатриса дома.',entities}).cards;
+ const fragments=cards.filter(x=>x.archiveFragment);assert(fragments.length<=6);assert(fragments.some(x=>x.f.text===last));assert(!fragments.some(x=>x.f.text.includes('ceramic plates')));
+});
