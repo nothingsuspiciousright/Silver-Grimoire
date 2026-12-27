@@ -1145,7 +1145,9 @@ isolatedTest('local receipt replay displays its actual result instead of an old 
  await page.route('**/api/evidence/extract',async route=>{
   const b=route.request().postDataJSON();
   if(!b.auditReplay){paid++;offered=true;await route.fulfill({status:409,json:{error:'Evidence extraction · Saved audit verdicts pending'}});return}
-  replays++;expect(b.connection).toBeUndefined();await route.fulfill({json:{revision:story.revision,auditStatus:'partial',auditReplayApplied:0,auditReplayPending:1,report:{results:[{status:'error',reason:'Exact source needs review'}]}}});
+  replays++;expect(b.connection).toBeUndefined();
+  if(replays===1){await route.fulfill({json:{revision:story.revision,auditStatus:'partial',auditReplayApplied:0,auditReplayPending:1,report:{results:[{status:'error',reason:'Exact source needs review'}]}}});return}
+  offered=false;await route.fulfill({json:{revision:story.revision,auditStatus:'completed',auditReplayApplied:1,auditReplayApproved:1,auditReplayQuarantined:0,auditReplayPending:0}});
  });
  await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
@@ -1156,4 +1158,9 @@ isolatedTest('local receipt replay displays its actual result instead of an old 
  await expect(dashboard.locator('.chronicle-status').first()).toContainText('осталось 1 · Exact source needs review');
  await expect(dashboard.locator('.chronicle-status').first()).not.toContainText('Saved audit verdicts pending');
  expect([paid,replays]).toEqual([1,1]);
+ await dashboard.getByRole('button',{name:'✦ Применить сохранённый вердикт · без API',exact:true}).click();
+ await expect(dashboard.locator('.chronicle-status').first()).toContainText('подтверждено 1 · отклонено или в карантине 0 · осталось 0');
+ await expect(dashboard.getByRole('button',{name:'✦ Применить сохранённый вердикт · без API',exact:true})).toHaveCount(0);
+ await expect(dashboard.getByRole('button',{name:'Удалить сохранённый вердикт',exact:true})).toHaveCount(0);
+ expect([paid,replays]).toEqual([1,2]);
 });

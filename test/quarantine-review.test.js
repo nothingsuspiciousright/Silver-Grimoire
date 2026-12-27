@@ -282,3 +282,30 @@ test('recovery saves a narrower historical report and an object observation with
  assert.equal(s.facts[0].auditRevision.originalText,'The guard definitely believed the explanation.');
  assert.equal(s.facts[1].auditRevision.originalText,'Ben owns and carries the branded key.');
 });
+
+test('recovery support normalizes repeated sources without inventing chronology or losing exact original quotes',async()=>{
+ const rows=[{mes:'A key was found. Ada put it on the shelf.'},{mes:'Ada opened the cabinet. The key was on the shelf.'},{mes:'Later Ada locked the cabinet.'}];
+ const localRead=async ref=>rows[refs.indexOf(ref)];
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[{kind:'genesis',message:2,quote:'Ada opened the cabinet.',text:'Ada opened the cabinet while the key was on the shelf.',category:'event',scope:'current',support:[{message:1,quote:'A key was found.'}]}]},refs,localRead);
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(s.candidates[0])]},refs,localRead);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,localRead);
+ const c=s.candidates[0],decision={...audit(c,'approve'),privacy:'public',supportProof:[{message:1,quote:'A key was found.'},{message:1,quote:'Ada put it on the shelf.'},{message:2,quote:'Ada opened the cabinet.'},{message:2,quote:'The key was on the shelf.'}]};
+ const invalid=structuredClone(s);
+ await evidenceAction(invalid,{type:'evidence-audit',items:[{...decision,supportProof:[...decision.supportProof,{message:3,quote:'Later Ada locked the cabinet.'}]}]},refs,localRead);
+ assert.equal(invalid.facts.length,0);assert.equal(invalid.candidates.length,0);assert.equal(invalid.evidenceQuarantine.length,1);assert.match(invalid.evidenceReport.results[0].reason,/later than the verified primary/);assert.equal(invalid.evidenceAuditLog[0].recoverySupportReview.proofs.length,5);
+ await evidenceAction(s,{type:'evidence-audit',items:[decision]},refs,localRead);
+ assert.equal(s.facts.length,1,JSON.stringify(s.evidenceReport));assert.equal(s.candidates.length,0);
+ const f=s.facts[0];assert.equal(f.message,2);assert.equal(f.quote,'Ada opened the cabinet.');assert.deepEqual(f.support.map(x=>[x.message,x.quote]),[[1,'A key was found.']]);
+ assert.deepEqual(f.auditRevision.recoverySupportProofs.map(x=>[x.message,x.quote]),[[1,'Ada put it on the shelf.'],[2,'The key was on the shelf.']]);assert.deepEqual(f.knows,[]);
+});
+
+test('recovery state transition accepts exact support only before its independently established final primary',async()=>{
+ const rows=[{mes:'Ada promised Ben the recipe.'},{mes:'Ada wrote the recipe on a card.'},{mes:'Ada handed Ben the written recipe.'}],localRead=async ref=>rows[refs.indexOf(ref)];
+ const s={...emptyMemory(),mode:'chronicle'};
+ await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:1,to:3,items:[{kind:'anima',message:1,quote:rows[0].mes,text:'Ada promised Ben the recipe.',category:'obligation',slot:'obligation:ada:recipe',scope:'current'}]},refs,localRead);
+ await evidenceAction(s,{type:'evidence-audit',items:[audit(s.candidates[0])]},refs,localRead);
+ await evidenceAction(s,{type:'evidence-requeue-recovery'},refs,localRead);
+ const c=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[{...audit(c,'approve'),privacy:'public',replacement:'Ada handed Ben the written recipe.',historyOnly:true,lifecycle:'fulfilled',stateProof:{message:3,quote:rows[2].mes},supportProof:[{message:1,quote:rows[0].mes},{message:2,quote:rows[1].mes},{message:3,quote:rows[2].mes}]}]},refs,localRead);
+ assert.equal(s.facts.length,1,JSON.stringify(s.evidenceReport));const f=s.facts[0];assert.equal(f.message,3);assert.equal(f.lifecycle,'fulfilled');assert.deepEqual(f.support.map(p=>p.message),[1,2]);assert.equal(f.quote,rows[2].mes);
+});

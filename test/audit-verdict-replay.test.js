@@ -136,3 +136,21 @@ test('verified backup preserves proof-resolved pending audit verdicts for local 
  assert.equal((await service.status(x.v.id)).auditReceipt,null);
  assert.equal((await x.service.status(x.v.id)).auditReceipt.count,2); // source unchanged
 });
+
+test('already-paid recovery receipt consumes duplicate exact support and quarantines a later unanchored proof without another API call',async t=>{
+ const x=await fixture(t);
+ const m=(await x.n.memory(x.v.id,x.v.revision)).memory;
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ let v=await x.n.mutate(x.v.id,{revision:x.v.revision,op:'memory',action:{type:'evidence-audit',items:m.candidates.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Earlier audit needs more original evidence'}))}});
+ v=await x.n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'evidence-requeue-recovery'}});
+ const candidates=(await x.n.memory(v.id,v.revision)).memory.candidates,a=candidates.find(c=>c.message===1),b=candidates.find(c=>c.message===2);
+ const items=[
+  {id:a.id,fingerprint:auditFingerprint(a),decision:'approve',privacy:'public',reason:'Later unsupported context',supportProof:[{message:2,quote:b.quote}]},
+  {id:b.id,fingerprint:auditFingerprint(b),decision:'approve',privacy:'restricted',reason:'Exact original private utterance',supportProof:[{message:2,quote:b.quote},{message:2,quote:b.quote}],confirmedKnows:['Ada','Ben'],permissionProof:['Ada','Ben'].map(name=>({name,message:2,quote:b.quote}))}
+ ];
+ await createAuditVerdictReceipts(x.root).save(v.id,{version:1,story:v.id,revision:v.revision,archive:await x.n.auditArchiveSignature(v.id,v.revision),items});
+ const service=createEvidenceService(x.n,null,()=>{throw Error('No provider allowed during local replay')},new Set(),x.root);
+ const result=await service({story:v.id,revision:v.revision,auditOnly:true,auditReplay:true},signal());
+ assert.equal(result.auditReplayApplied,2);assert.equal(result.auditReplayApproved,1);assert.equal(result.auditReplayQuarantined,1);assert.equal(result.auditReplayPending,0);assert.equal((await service.status(v.id)).auditReceipt,null);
+ const after=(await x.n.memory(v.id)).memory;assert.equal(after.facts.length,1);assert.deepEqual(after.facts[0].knows,['Ada','Ben']);assert.equal(after.evidenceQuarantine.length,1);assert.equal(after.candidates.length,0);assert.equal(x.calls(),0);
+});

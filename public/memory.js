@@ -354,7 +354,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      if(v.revision!==expected.revision)story=await adoptMemoryRevision(expected,v.revision);
      if(v.auditStatus==='completed'){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;}
      await load(false,true);
-     status.textContent=discard?'✧ Сохранённый вердикт удалён. Кандидаты остались.':v.auditStatus==='no-receipt'?'✧ Сохранённого вердикта больше нет.':'✧ Применено локально: '+(v.auditReplayApplied??0)+' · осталось '+(v.auditReplayPending??0)+(v.auditReplayPending?' · '+(v.report?.results?.find(r=>r.status==='error')?.reason??'решения сохранены для повторной проверки'):'');
+     status.textContent=discard?'✧ Сохранённый вердикт удалён. Кандидаты остались.':v.auditStatus==='no-receipt'?'✧ Сохранённого вердикта больше нет.':'✧ Обработано без API: '+(v.auditReplayApplied??0)+(v.auditReplayApproved!==undefined?' · подтверждено '+v.auditReplayApproved+' · отклонено или в карантине '+(v.auditReplayQuarantined??0):'')+' · осталось '+(v.auditReplayPending??0)+(v.auditReplayPending?' · '+(v.report?.results?.find(r=>r.status==='error')?.reason??'решения сохранены для повторной проверки'):'');
      storedStatus=status.textContent;syncOverview();
     },{singleAudit:true,localRecaps:true});
     if(auditReceipt.available){const b=receiptButton=button(dashboardActions,'✦ Применить сохранённый вердикт · без API',localReceiptAction(false));b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';}
