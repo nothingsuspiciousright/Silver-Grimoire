@@ -1164,3 +1164,38 @@ isolatedTest('local receipt replay displays its actual result instead of an old 
  await expect(dashboard.getByRole('button',{name:'Удалить сохранённый вердикт',exact:true})).toHaveCount(0);
  expect([paid,replays]).toEqual([1,2]);
 });
+
+isolatedTest('declined epoch consent is offered once per Chronicle opening; manual start and stopped resume stay visible',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ async function post(path,data){const r=await page.request.post(origin+'/api/'+path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()}
+ let story=await post('stories',{title:'Epoch consent fixture',text:'The bell rang.'});
+ story=await post('stories/'+story.id,{revision:story.revision,op:'append',role:'assistant',text:'The lantern lit.'});
+ story=await post('stories/'+story.id,{revision:story.revision,op:'append',role:'user',text:'Later.'});
+ const mutate=async action=>{story=await post('stories/'+story.id,{revision:story.revision,op:'memory',action});return story};
+ const memory=async()=> (await (await page.request.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json()).memory;
+ const status=async()=> (await (await page.request.get(origin+'/api/chronicle?story='+story.id,{headers})).json());
+ await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await post('chronicle/settings',{revision:0,settings:{profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:false,askBeforeGeneration:true,autoExtractEvidence:false,autoEpoch:true,epochEnabled:true,autoGenerateEpochs:true,autoApplyEpochs:false,volumesPerEpoch:2,reservePercent:0,auditorMode:'manual'}});
+ for(let i=1;i<=2;i++){await mutate({type:'volume-draft',from:i,to:i});await mutate({type:'volume-apply',id:(await memory()).draft.id})}
+ expect((await memory()).epochs).toHaveLength(1);
+ const provider=await backgroundProvider(true,{prefix:'A partial epoch. '});
+ try{
+  await page.evaluate(endpoint=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Loopback',endpoint,model:'mock',stream:false,keyless:true}],selected:'fixture',stories:{}})),provider.endpoint);
+  await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
+  const confirmations=[];let agree=false;
+  page.on('dialog',async d=>{confirmations.push(d.message());if(agree)await d.accept();else await d.dismiss()});
+  const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click()};
+  const close=async()=>{await page.locator('#panel-close').click();await expect(page.locator('.chronicle-native')).toHaveCount(0)};
+  await open();await expect.poll(()=>confirmations.length).toBe(1);expect(confirmations[0]).toMatch(/Сжать эпоху через API/);expect(provider.calls).toBe(0);
+  const start=page.locator('.chronicle-dashboard').getByRole('button',{name:'✦ Сжать готовую эпоху',exact:true});
+  await expect(start).toBeVisible();await expect(start).toBeEnabled();await close();await open();
+  await expect.poll(()=>confirmations.length).toBe(2);expect(provider.calls).toBe(0);
+  await expect(start).toBeEnabled();agree=true;await start.click();await expect.poll(()=>provider.calls).toBe(1);expect(confirmations.length).toBe(3);
+  await page.locator('.chronicle-dashboard').getByRole('button',{name:'Остановить запрос',exact:true}).click();await expect.poll(async()=> (await status()).busy).toBe(false);
+  expect((await status()).job.kind).toBe('epoch');expect((await status()).job.status).toBe('interrupted');
+  agree=false;await close();await open();await expect.poll(()=>confirmations.length).toBe(4);expect(confirmations[3]).toMatch(/Продолжить сжатие эпохи/);expect(provider.calls).toBe(1);
+  await expect(page.locator('.chronicle-dashboard').getByRole('button',{name:/✦ (?:Продолжить сжатие эпохи|Повторить генерацию эпохи)/})).toBeVisible();
+  expect((await memory()).volumes).toHaveLength(2);expect((await memory()).epochs[0].distillation??null).toBeNull();
+ }finally{await provider.close()}
+});

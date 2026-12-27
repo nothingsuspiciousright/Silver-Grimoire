@@ -55,6 +55,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  const root=el('div','memory-view'+(mode==='memory'?' chronicle-native':'')),status=el('p','library-status'),body=el('div','memory-body');root.append(status,body);parent.append(root);
  let story=currentStory(),busy=false,seq=0,streamController=null,chronicleRun=null,stopPending=false,disposed=false,flushChronicleSettings=null,closeChronicleSettings=null,chronicleFields=[],nextAutomatic=null,autoTimer=null,liveRun=false;
  const live=mode==='memory'?createMemoryLive():null;
+ // A declined epoch consent is local to this panel visit, not a session-wide veto.
+ const epochEntryOffers=new Set();
  let serverAuditHeld=false;
  const needsAuditConsent=()=>serverAuditHeld||!!story&&auditAwaitingConsent(localStorage,story.id);
  let simpleView=!background&&mode==='memory'&&!advancedDefault(),simpleChain=null,simpleStep=null,simpleButton=null,simpleInfo=null,simpleModeControls=null,simpleStopNode=null,simpleTimer=null,advancedNodes=[];
@@ -242,12 +244,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   const local=()=>!t||t.value===draft.text;
   async function jobAction(op,extra={}){if(!job)throw Error('Нет сохранённой генерации');const r=await fetch('/api/chronicle',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({op,story:story.id,revision:story.revision,jobId:job.id,...extra})});const v=await r.json();if(!r.ok)throw Error(v.error||'Ошибка Chronicle');return v}
   function show(v){job=v;result.value=v?.text??'';meta.textContent=v?'#'+v.from+'–'+v.to+' · '+(v.orphan?'⚠ Источники или черновик изменились. Текст сохранён отдельно · ': '')+(v.finish??v.status)+' · '+v.text.length+' символов'+(v.evidenceCount?' · Genesis/Anima '+v.evidenceCount:'')+(v.evidenceWarning?' · '+v.evidenceWarning:''): 'Готово к отдельному запросу';result.readOnly=!!streamController;}
-  const generate=op=>run(async()=>{
+  const generate=op=>run(async automated=>{
    if(!local())throw Error('Сначала сохрани правки локального черновика');
    if(!draft||job?.orphan)throw Error('Исходный черновик недоступен');
    const connection=chronicleConnection(profile.value,story.id);if(!connection)throw Error(profile.value===CURRENT_AUX_PROFILE?'Нет активного API-подключения истории. Выбери подключение.':'Выбери отдельный профиль');
    if(op==='resume'&&job&&result.value!==job.text){const r=await jobAction('edit',{text:result.value});job=r.job}
-   if(!simpleChain&&(automation?.ask()??true)&&!confirm('Сжать '+(kind==='epoch'?'эпоху':'том')+' через API модели '+connection.model+'? Запрос расходует квоту.'))return;
+   if(!simpleChain&&((automation?.ask()??true)||kind==='epoch'&&op==='resume'&&automated)&&!confirm((kind==='epoch'&&op==='resume'?'Продолжить сжатие эпохи':'Сжать '+(kind==='epoch'?'эпоху':'том'))+' через API модели '+connection.model+'? Запрос расходует квоту.'))return;
    savePrefs();const expected={...story};liveRun=true;live?.begin(kind,op==='resume'?job?.text??'':'',true);if(op==='resume'&&job?.text)live?.text(kind,job.text);setStream(new AbortController());const runId=crypto.randomUUID().replaceAll('-','');chronicleRun={story:expected.id,id:runId};result.readOnly=true;stop.hidden=false;status.textContent=kind==='epoch'?'✧ Генерация эпохи…':'✧ Генерация тома…';operationText(memoryProgressText(kind,'preparing'));
    try{
     const r=await fetch('/api/chronicle',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},signal:streamController.signal,body:JSON.stringify({op,kind,story:expected.id,revision:expected.revision,draftId:draft.id,jobId:job?.id,connection,context:Number(context.value),maxOutput:Number(maxOutput.value),prompt:prompt.value,memoryReasoning:memoryReasoning(),includeEvidence:kind==='chronicle'&&!!automation?.includeEvidence?.(),runId,finalize:!!automation,autoApply:!!automation?.apply(kind)&&!draft?.protectedEpoch})});
@@ -1015,6 +1017,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     if(quickVolume&&volumeControls?.start&&!pendingRecovery.length&&!pendingAudit.length&&s.chronicleStatus?.state!=='stale-draft'){
      proxy('✦ Сжать готовый том',volumeControls.start,{persistent:true});
     }
+    if(!auditReceipt&&epochOffer?.controls?.start)proxy('✦ Сжать готовую эпоху',epochOffer.controls.start,{persistent:true});
     if(enableAutoEpoch&&s.epochConfig?.enabled===true){const b=button(dashboardActions,'✦ Включить автоприменение эпох',enableAutoEpoch);b.dataset.memoryCheckpoint='true';b.title='Один раз для всех историй; не запускает платный запрос самостоятельно';}
     if(epochReview?.eligible){
      if(epochReview.protectedCount){const b=button(dashboardActions,'✦ Проверить защищённую эпоху',()=>{if(busy||remoteStatus?.busy)return;settings.open=true;for(let d=epochReview.draft;d&&d!==settings;d=d.parentElement?.closest('details'))d.open=true;epochReview.draft.scrollIntoView({block:'start',behavior:'smooth'})});b.dataset.memoryCheckpoint='true';b.title=epochReview.title+' · защищённые оригиналы требуют явного утверждения';}
@@ -1029,7 +1032,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     if(reviewButton){/* The top shortcut runs this audit without a second confirmation. */}
     else if(extractButton){/* Persistent extraction shortcut below. */}
     else if(quickVolume&&active&&!checkpoint)proxy('✦ Продолжить сжатие',quickVolume);
-    else if(!active&&epochOffer?.controls?.start)proxy('✦ Подготовить эпоху',epochOffer.controls.start);
+    else if(!active&&epochOffer?.controls?.start){/* Persistent epoch shortcut above. */}
     else if(s.chronicleStatus?.state==='paused')proxy('Возобновить подготовку',prepareButton);
     else if(s.draft?.generationJob)button(dashboardActions,'Открыть черновик',()=>{const d=body.querySelector('.memory-draft-panel');if(d){settings.open=true;d.open=true;d.scrollIntoView({block:'start',behavior:'smooth'})}});
     else if(!s.volumes.length&&s.chronicleStatus?.state!=='waiting'&&!s.draft)proxy('Подготовить первый том',prepareButton);
@@ -1097,6 +1100,10 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const j=jobState?.job;
    if(j&&volumeControls?.recover&&j.kind!=='epoch'&&s.chronicleStatus?.state!=='stale-draft')recoveryOffer={id:j.id,button:volumeControls.commit};
    if(recoveryOffer&&!offeredRecoveryJobs.has(story.id+':'+recoveryOffer.id)){nextAutomatic={key:story.id+':'+recoveryOffer.id,button:recoveryOffer.button,seen:offeredRecoveryJobs};scheduleAutomatic();return}
+   if(!background&&!auditReceipt&&s.memoryPaused!==true&&automation?.generate('epoch')&&j?.kind==='epoch'&&j.status==='interrupted'&&!j.orphan&&!j.edited&&activeEpochControls?.resume&&!activeEpochControls.resume.disabled){
+    const key=story.id+':resume-epoch:'+j.id;
+    if(!epochEntryOffers.has(key)){nextAutomatic={key,button:activeEpochControls.resume,seen:epochEntryOffers};scheduleAutomatic();return}
+   }
   }
   // Once per frozen draft, after the panel has rendered and the prior action has released its lock.
   if(!isBook&&s.mode==='chronicle'&&!s.memoryPaused&&!jobState?.job&&!jobState?.busy&&!jobState?.evidence?.busy&&!jobState?.error){
@@ -1104,7 +1111,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const evidenceOffer=nextAutomaticEvidence(evidenceOffers,localStorage,story.id,offeredEvidence,{blockedKeys:data.autonomy?.blockedExtractionKeys});
    if(evidenceOffer){nextAutomatic={key:story.id+':'+evidenceOffer.id,button:evidenceOffer.button,seen:offeredEvidence};scheduleAutomatic();return}
    const next=s.draft&&!s.draft.generationJob&&s.chronicleStatus?.state!=='stale-draft'&&automation?.generate('chronicle')?{id:s.draft.id,controls:volumeControls}:!s.draft&&automation?.generate('epoch')?epochOffer:null;
-   if(next?.controls?.start&&!next.controls.start.disabled){const key=story.id+':'+next.id;nextAutomatic={key,button:next.controls.start,seen:offeredMemoryJobs};scheduleAutomatic()}
+   if(next?.controls?.start&&!next.controls.start.disabled){const key=story.id+':'+next.id,seen=next===epochOffer&&!background&&automation?.ask()?epochEntryOffers:offeredMemoryJobs;nextAutomatic={key,button:next.controls.start,seen};scheduleAutomatic()}
   }
  }
  run(()=>load(mode==='memory'))();
