@@ -157,3 +157,45 @@ test('compiler carries the adjacent NPC fallback into the bounded archive hand f
  const unrelated=run(rows,'Алиса, давай выпьем чай.','normal');
  assert.equal(unrelated.memory.evidence.hand.npcFragmentCandidates,0);
 });
+
+test('validated cited original prose can replace an unfocused summary at no greater measured cost',()=>{
+ const actual='Beatrice adjusted her indigo blazer collar beside the mirror.';
+ const rows=refs.map((r,i)=>({mes:'<ru>Unrelated source narration.</ru>',_memoryRef:r}));
+ rows[8]={...rows[8],mes:'<ru>'+actual+' Alice went outside.</ru>'};
+ const context={primary:'Беатриса, мне нравятся воротнички.',sceneText:'Алиса и Беатриса дома.',entities};
+ const pull=(rs,extra={})=>archiveHandProjection({stableConfig:{living:true}},[{v,start:0,end:10}],new Map(),estimate,{...context,rows:rs,...extra}).cards.find(x=>x.archiveFragment);
+ const base=pull([]),source=pull(rows);
+ assert(source.originalExcerpt);assert.equal(source.originalMessage,9);
+ assert(source.line.includes(actual));assert(!source.line.includes('Alice went outside.'));
+ assert.equal(source.f.text,base.f.text);assert.deepEqual(source.f.knows,[]);
+ assert(estimate(source.line)<=estimate(base.line));
+ assert.equal(source.id,base.id);assert.equal(source.parentCard,base.parentCard);
+ assert.equal(source.line.includes('not current state or disclosure'),true);
+ const braille=rows.slice();braille[8]={...rows[8],mes:'<ru>'+actual.replaceAll(' ','\u2800')+'</ru>'};
+ assert(pull(braille).line.includes(actual.replaceAll(' ','\u2800')));
+ const reject=(bad,extra={})=>{const copy=rows.slice();copy[8]=bad;const x=pull(copy,extra);assert.equal(x.originalExcerpt,undefined);assert.equal(x.line,base.line)};
+ reject({...rows[8],_memoryRef:{id:'m9',hash:'changed'}});
+ reject({...rows[8],swipes:['different'],swipe_id:0});
+ reject({...rows[8],is_user:true});
+ reject({...rows[8],is_hidden:true});
+ reject({...rows[8],mes:'<ru>[MEANWHILE - elsewhere]\n'+actual+'</ru>'});
+ reject({...rows[8],mes:'<ru>[TIMESKIP - tomorrow]\n'+actual+'</ru>'});
+ reject({...rows[8],mes:'<ru>Unrelated.</ru><en>'+actual+'</en>'});
+ reject({...rows[8],mes:'<ru>Beatrice secretly adjusted her indigo blazer collar beside the mirror.</ru>'});
+ reject({...rows[8],mes:'<ru>Beatrice imagined adjusting her indigo blazer collar beside the mirror.</ru>'});
+ reject({...rows[8],mes:'<ru>Catherine adjusted her indigo blazer collar beside the mirror.</ru>'});
+ reject(rows[8],{current:Array(10).fill(true).map((x,i)=>i!==8)});
+ const outside=rows.slice();outside[8]={...rows[8],mes:'<ru>Unrelated.</ru>'};outside[3]={...rows[3],mes:'<ru>'+actual+'</ru>'};
+ assert.equal(pull(outside).line,base.line);
+ assert.equal(v.text,text);
+});
+test('original source refinement works for a non-clothing detail and does not widen the source range',()=>{
+ const sentence='Alice tucked her brass compass into the canvas satchel on the station bench.';
+ const summary='At the station Alice discussed timetables with Beatrice while straightening her brass compass before boarding [m9–m10].';
+ const altered={...v,text:text.replace(original,summary)};
+ const rows=refs.map((r,i)=>({mes:'<ru>Unrelated.</ru>',_memoryRef:r}));
+ rows[9]={...rows[9],mes:'<ru>'+sentence+'</ru>'};
+ const p=archiveHandProjection({stableConfig:{living:true}},[{v:altered,start:0,end:10}],new Map(),estimate,{primary:'brass compass',sceneText:'Alice and Beatrice travel by train.',entities,rows}).cards.find(x=>x.archiveFragment);
+ assert(p.originalExcerpt);assert.equal(p.originalMessage,10);assert(p.line.includes(sentence));
+ assert.deepEqual(p.f.knows,[]);
+});

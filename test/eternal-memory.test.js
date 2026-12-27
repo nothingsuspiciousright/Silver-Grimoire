@@ -172,6 +172,7 @@ test('Eternal Doctrine is fixed generation guidance, outside the memory hand and
   assert(wire.includes('NARRATIVE PROGRESSION: When returning to an established activity, use its completed stages and unresolved challenges as the starting point.'));
   assert(wire.includes('not merely the props or wording of an earlier scene.'));
   assert(wire.includes('Review, routine, setbacks and deliberate repetition remain natural when justified by the situation;'));
+  assert(wire.includes('Past possession does not prove current possession or exclude another instance.'));
   assert(wire.includes('Do not invent prior milestones, force advancement, assume success or choose the player character’s actions.'));
   assert(wire.includes('CHRONOS / CHRONOS HISTORICAL = individual awareness, not world truth'));
   assert(wire.includes('Historical context is not present state; narrator access is not character access; relevance is not proof.'));
