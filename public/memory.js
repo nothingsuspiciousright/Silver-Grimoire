@@ -431,6 +431,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const stable=field(eternal,'Включить Stable Memory и Deep Archive',global?.stableEnabled??(s.stableConfig?.enabled===true),'checkbox'),recallBudget=field(eternal,'Бюджет извлечения из Deep Archive',global?.recallBudget??s.stableConfig?.recallBudget??4000,'number'),maxRecall=field(eternal,'Максимум извлекаемых томов',global?.maxRecall??s.stableConfig?.maxRecall??3,'number');recallBudget.min=0;recallBudget.max=32000;maxRecall.min=0;maxRecall.max=12;
    const living=field(switches,'Умный контекст',global?.livingEnabled??(s.stableConfig?.living===true),'checkbox');
    note(switches,'Подбирает воспоминания для текущей сцены. В спокойных сценах бюджет памяти может снижаться, а при необходимости автоматически растёт до заданного лимита в Memory Foundation, если хватает контекста модели.');
+   const unified=field(eternal,'✧ Единый отбор памяти · эксперимент',s.sharedAllocatorEnabled===true,'checkbox');
+   note(eternal,'Только для этой истории, при включённом Умном контексте. Все слои памяти конкурируют за общий остаток бюджета, а обязательные факты и границы знаний защищены. Не заполняет бюджет нерелевантными записями. Можно выключить и вернуться к прежнему отбору без переаудита. Без дополнительных API-запросов.');
    const awakening=field(switches,'✧ Astral Awakening',global?.awakeningEnabled??(s.stableConfig?.awakening===true),'checkbox');
    showAwakeningStatus(switches);
    awakening.addEventListener('change',()=>{if(!background){clearTimeout(awakeningTimer);awakeningStatus=null;drawAwakeningStatus();awakeningTimer=setTimeout(()=>{void sharedSettingsQueue.catch(()=>{}).then(refreshAwakeningStatus)},900)}});
@@ -546,7 +548,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const collectSettings=()=>({psycheEnabled:psycheEnabled.checked,psycheMotifsEnabled:psycheMotifs.checked,psycheResonanceEnabled:psycheResonance.checked,auditorMode:auditor.value,autoExtractEvidence:autoEvidence.checked,genesisEnabled:gEnabled.checked,animaEnabled:aEnabled.checked,worldPulseEnabled:worldPulse.checked,autoGenerate:autoGen.checked,askBeforeGeneration:askGen.checked,autoApplyVolumes:applyGen.checked,includePreset:includePreset.checked,brailleVolumes:brailleVolumes.checked,originalVolumes:originalVolumes.checked,autoGenerateEpochs:autoEpochGen.checked,autoApplyEpochs:applyEpochGen.checked,stableEnabled:stable.checked,livingEnabled:living.checked,awakeningEnabled:awakening.checked,epochEnabled:epochEnabled.checked,epochTarget:Number(epochTarget.value),recallBudget:Number(recallBudget.value),maxRecall:Number(maxRecall.value),recent:Number(recent.value),budget:Number(budget.value),autoPrepare:auto.checked,recapsPerVolume:Number(recaps.value),autoEpoch:autoEpoch.checked,volumesPerEpoch:Number(perEpoch.value),reservePercent:Number(reserve.value),...shared.collect()});
    button(foundation,'Применить профиль 100k / 20k памяти',()=>{if(!confirm('Включить автоматическую подготовку, API-сжатие и применение новых томов без дополнительных подтверждений для всех историй? Запросы расходуют квоту выбранного API. Архивы не изменятся. Лимит RP-модели настраивается отдельно.'))return;budget.value='20000';auto.checked=true;stable.checked=true;living.checked=true;autoGen.checked=true;askGen.checked=false;applyGen.checked=true;applyEpochGen.checked=true;budget.dispatchEvent(new Event('change'));});
    const editFields=[recaps,recent,shared.profile,shared.maxOutput,shared.context,shared.prompt,...Object.values(shared.effortFields),budget,reserve,auto,autoEpoch,perEpoch,recallBudget,maxRecall,epochEnabled,epochTarget,stable,living,awakening,includePreset,originalVolumes,brailleVolumes,autoGen,askGen,applyGen,autoEpochGen,applyEpochGen,gEnabled,aEnabled,worldPulse,autoEvidence,auditor,psycheEnabled,psycheMotifs,psycheResonance];
-   chronicleFields=[enabled,temporalTravel,...editFields];
+   chronicleFields=[enabled,temporalTravel,unified,...editFields];
    let revision=settingsScope.revision,saved=global?JSON.stringify(collectSettings()):null,timer=null;
    const initial=JSON.stringify(collectSettings());
    // Serialize writes, keep the current DOM intact and guard against stale panels.
@@ -584,6 +586,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     if(dirty){notice.textContent='Лимит сохранён. Сохрани правки и открой память заново для пересчёта.';return}
     await run(()=>load(false,true),{localRecaps:true})();
    });
+   unified.onchange=async()=>{
+    const desired=unified.checked,previous=s.sharedAllocatorEnabled===true;if(busy||!same()){unified.checked=previous;return}
+    let committed=false;
+    await run(async()=>{story=await saveMemory(story,{type:'shared-allocator',enabled:desired});committed=true;if(same()){await load();status.textContent=desired?'✧ Единый отбор включён для этой истории':'✧ Прежний отбор восстановлен для этой истории'}})();
+    if(!committed)unified.checked=previous;
+   };
    temporalTravel.onchange=async()=>{
     const desired=temporalTravel.checked,previous=s.temporalTravelEnabled===true;if(busy||!same()){temporalTravel.checked=previous;return}
     let committed=false;

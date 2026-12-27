@@ -197,3 +197,17 @@ test('global checkpoint can restore an initially absent Chronicle configuration 
  assert.deepEqual(await n.snapshot(story.id),before);
  await assert.rejects(n.chronicleSettings.save({revision:1,settings}),e=>e.status===409);
 });
+
+test('experimental shared memory allocator is a local reversible story setting, unaffected by shared configuration',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-shared-allocator-switch-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root));let a=await n.create({title:'Try unified',text:'First scene'});const b=await n.create({title:'Leave unchanged',text:'Other scene'});
+ await n.chronicleSettings.save({revision:0,settings});
+ assert.equal((await n.memory(a.id)).memory.sharedAllocatorEnabled,false);
+ a=await n.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'shared-allocator',enabled:true}});
+ assert.equal((await n.memory(a.id)).memory.sharedAllocatorEnabled,true);assert.equal((await n.memory(b.id)).memory.sharedAllocatorEnabled,false);
+ const reopened=createNarrative(root,createLibrary(root));
+ await reopened.chronicleSettings.save({revision:1,settings:{...settings,budget:20000}});
+ assert.equal((await reopened.memory(a.id)).memory.sharedAllocatorEnabled,true);
+ a=await reopened.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'shared-allocator',enabled:false}});
+ assert.equal((await reopened.memory(a.id)).memory.sharedAllocatorEnabled,false);assert.equal((await reopened.snapshot(a.id)).messages,1);assert.equal((await reopened.snapshot(b.id)).revision,b.revision);
+});

@@ -598,3 +598,25 @@ test('Spectrum automation is discoverable only in Atlas, with isolated tools and
  await page.evaluate(()=>document.dispatchEvent(new Event('starlight:quick-reply-settings')));
  await expect(page.locator('#panel-title')).toHaveText('Spectrum · Макросы и автоматизация');
 });
+
+test('experimental unified memory switch is opt-in, survives reopening and does not alter shared settings',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Unified allocator switch fixture');
+ await page.locator('#narrative-text').fill('A quiet scene.');await page.locator('#narrative-confirm').click();
+ const openMemory=async()=>{
+  await page.locator('.header-actions [data-panel="settings"]').click();
+  await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ };
+ await openMemory();
+ const memory=page.locator('#panel-content .memory-view'),drawer=memory.locator('details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();
+ const reveal=async()=>{await drawer.locator(':scope > summary').click();await drawer.getByText('✧ Eternal Memory',{exact:true}).click()};
+ await reveal();const toggle=memory.getByRole('checkbox',{name:'✧ Единый отбор памяти · эксперимент',exact:true});
+ await expect(toggle).toBeVisible();await expect(toggle).not.toBeChecked();
+ await toggle.check();await expect(memory.getByText('✧ Единый отбор включён для этой истории',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
+ await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ await reveal();await expect(toggle).toBeChecked();
+ await toggle.uncheck();await expect(memory.getByText('✧ Прежний отбор восстановлен для этой истории',{exact:true})).toBeVisible();
+});

@@ -78,3 +78,21 @@ test('5000-message lifecycle-rich history retains anchors and retrieves a return
   assert.equal(JSON.stringify({rows:rs,memory}),before);
  }
 });
+
+for(const n of [1500,3000,5000])test('experimental unified hand retains hard facts and relevant old clues without filling unrelated scenes at '+n+' messages',()=>{
+ const {rows,memory}=makeNatural(n-2);
+ const people=cast.map((x,i)=>({id:'actor'+i,en:x,ru:x}));
+ memory.entities=people;
+ for(const kind of ['return','unrelated','dense']){
+  const scene=clues[kind],rs=[...rows,makeRow(rows.length,'The group proceeds.',true),makeRow(rows.length+1,'<mobile_header location="A distinct active scene" time="19:00" date="2007-03-01" />'+wrap(scene,[]))],before=JSON.stringify({rows:rs,memory});
+  const c=compile({sharedMemoryAllocator:true,rows:rs,memory,preset:defaultPreset(),persona:{name:'Ada North'},settings:{context:120000,output:3000,recapOnly:true,recapDepth:4},draft:'.'});
+  assert.equal(c.memory.evidence.sharedAllocation?.status,'selected',kind+' '+JSON.stringify(c.memory.evidence.sharedAllocation));
+  assert.equal(c.blocked,false,kind+': '+c.warnings.join(' '));assert(c.budget.memoryBudget.delivered<=24000,kind);
+  assert.equal(c.memory.worldPulse.errors,0);
+  const wp=c.messages.find(m=>typeof m.content==='string'&&m.content.includes('[SOLA ANIMA | CURRENT WORLD STATE]'))?.content??'';
+  for(const id of ['ada_allergy','return_silver_key','ada_camera'])assert(wp.includes('"'+id+'"'),kind+': '+id);
+  const wireMemory=c.messages.filter((m,i)=>c.trace[i]?.source?.startsWith('memory:')).map(m=>String(m.content)).join('\n');
+  assert.equal(wireMemory.includes('cobalt wax seal identifies'),kind!=='unrelated',kind);
+  assert.equal(JSON.stringify({rows:rs,memory}),before);
+ }
+});

@@ -295,3 +295,70 @@ test('compiler retains arrangement only once on send and saved-user swipe, and r
  const stale=rows.slice();stale[4]={...stale[4],_memoryRef:{id:'m5',hash:'changed'}};
  assert.equal(run(stale,draft,'normal').memory.evidence.hand?.planFragmentSelected??0,0);
 });
+
+test('shared allocator reaches the exact historical plan on send and swipe, never an invented completion, and abstains on a shifted scene',()=>{
+ const plan='At the station, Alice and Beatrice chose the brass compass for the autumn exhibition and agreed to reserve it for collection on Friday [m5–m6].';
+ const t=['# Narrative Chronicle','- '+('An unrelated description of the landscape and its architecture. '.repeat(1800))+'[m1–m4].','- '+plan,'- Alice and Beatrice drank tea after their meeting [m7].','# Unresolved Threads','- **Autumn railway exhibition**: Alice and Beatrice are preparing the display [m5–m6, m9].'].join('\n\n');
+ const archived=refs.map((r,i)=>({mes:'Unrelated source narration '+i,_memoryRef:r}));
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:12000,worldPulseEnabled:false,stableConfig:{living:true},volumes:[{...v,text:t,approvedAt:'reviewed'}],entities};
+ const npc={mes:'<mobile_header location="Station" date="1905-10-12" time="10:00" /><ru>Alice and Beatrice discuss the autumn railway exhibition.</ru><en><details closed><summary>recap</summary>Alice and Beatrice discuss the autumn railway exhibition.</details></en>',_memoryRef:{id:'npc',hash:'npc'}};
+ const rows=[...archived,npc],draft='That looks elegant, Alice.';
+ const run=(rs,d,type)=>compile({rows:rs,memory:{...memory,sharedAllocatorEnabled:true},preset:defaultPreset(),persona:{name:'Alice'},settings:{context:100000,output:15000,recapOnly:true,recapDepth:4},draft:d,generationType:type,replacementPending:type==='swipe'});
+ const before=JSON.stringify({rows,memory});
+ const wire=c=>c.messages.filter((m,i)=>c.trace[i]?.source?.startsWith('memory:')).map(m=>m.content).join('\n');
+ for(const [rs,d,type] of [[rows,draft,'normal'],[[...rows,{mes:draft,is_user:true,_memoryRef:{id:'usr',hash:'usr'}}],'','swipe']]){
+  const p=run(rs,d,type);
+  assert.equal(p.memory.evidence.sharedAllocation?.status,'selected',JSON.stringify(p.memory.evidence.sharedAllocation));
+  assert.equal(p.blocked,false,p.warnings.join(' '));assert(p.budget.memoryBudget.delivered<=12000);
+  assert.equal(p.memory.evidence.hand.planFragmentSelected,1);
+  assert.equal(wire(p).split('[ARCHIVED PLAN · ').length-1,1);
+  assert(wire(p).includes(plan));assert.match(wire(p),/not current state or disclosure/);
+ }
+ const shift=run(rows,'[LOCATION CHANGE - Beach]\nAlice and Beatrice look out at the sea.','normal');
+ assert.equal(shift.memory.evidence.sharedAllocation?.status,'selected');
+ assert.equal(shift.memory.evidence.hand?.planFragmentSelected??0,0);
+ assert(!wire(shift).includes(plan));
+ const stale=rows.slice();stale[4]={...stale[4],_memoryRef:{id:'m5',hash:'changed'}};
+ assert.equal(run(stale,draft,'normal').memory.evidence.hand?.planFragmentSelected??0,0);
+ assert.equal(JSON.stringify({rows,memory}),before);
+});
+
+test('shared allocator keeps a later selected-branch cancellation with an older plan; a proposal and sibling cancellation do not create a result',()=>{
+ const plan='At the station, Alice and Beatrice chose the brass compass for the autumn exhibition and agreed to reserve it for collection on Friday [m5–m6].';
+ const add={op:'ADD',id:'brass_compass_exhibition',kind:'task',text:'Alice and Beatrice agreed to reserve the brass compass for the autumn exhibition.',scope:'HIDDEN',known:['Alice','Beatrice']};
+ const cancel={op:'CANCEL',id:add.id,text:'Alice and Beatrice explicitly cancelled the brass compass reservation for the exhibition.'};
+ const replacement={op:'ADD',id:'silver_compass_exhibition',kind:'task',text:'Alice and Beatrice agreed to reserve the silver compass instead for the autumn exhibition.',scope:'HIDDEN',known:['Alice','Beatrice']};
+ const envelope=(text,ops=[])=>'<ru>'+text+'</ru>\n'+(ops.length?'<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n':'')+'<en><details closed><summary>recap</summary>'+text+'</details></en>';
+ const make=(kind)=>{
+  const rows=refs.map((r,i)=>({mes:envelope('Unrelated source narration '+i),_memoryRef:r}));
+  rows[4].mes=envelope(add.text,[add]);rows[5].mes=envelope('Alice and Beatrice discussed the chosen brass compass.');
+  const current=kind==='cancel'||kind==='replace'?envelope(cancel.text+(kind==='replace'?' '+replacement.text:''),kind==='replace'?[cancel,replacement]:[cancel]):envelope('Alice wondered whether the reservation might be cancelled, but neither made a decision.');
+  rows[7].mes=current;
+  if(kind==='sibling'){rows[7].swipes=[current,envelope(cancel.text,[cancel])];rows[7].swipe_id=0;}
+  const text=['# Narrative Chronicle','- '+plan,'- '+('An unrelated description of scenery. '.repeat(2000))+'[m1–m4].','# Unresolved Threads','- **Autumn exhibition**: Alice and Beatrice discussed the exhibition [m5–m6, m9].'].join('\n\n');
+  const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:12000,worldPulseEnabled:true,stableConfig:{living:true},volumes:[{...v,text,approvedAt:'reviewed'}],entities};
+  rows.push({mes:envelope('Alice and Beatrice discuss the autumn exhibition and the brass compass.'),_memoryRef:{id:'npc',hash:'npc'}});
+  return {rows,memory};
+ };
+ for(const kind of ['cancel','replace','proposal','sibling']){
+  const {rows,memory}=make(kind),before=JSON.stringify({rows,memory});
+  for(const swipe of [false,true]){
+   const draft='Alice, what about the brass compass for the exhibition?',rs=swipe?[...rows,{mes:draft,is_user:true,_memoryRef:{id:'usr',hash:'usr'}}]:rows;
+   const c=compile({sharedMemoryAllocator:true,rows:rs,memory,preset:defaultPreset(),persona:{name:'Alice'},settings:{context:100000,output:15000,recapOnly:true,recapDepth:4},draft:swipe?'':draft,generationType:swipe?'swipe':'normal',replacementPending:swipe});
+   const wire=c.messages.filter((m,i)=>c.trace[i]?.source?.startsWith('memory:')).map(m=>m.content).join('\n');
+   assert.equal(c.memory.evidence.sharedAllocation?.status,'selected',kind+JSON.stringify(c.memory.evidence.sharedAllocation));assert(!c.blocked,kind+c.warnings.join(' '));assert(c.budget.memoryBudget.delivered<=12000);
+   assert(wire.includes(plan),kind);assert(wire.includes('original knowledge restrictions remain'));
+   assert.equal(wire.includes(cancel.text),kind==='cancel'||kind==='replace',kind);
+   assert.equal(wire.includes(replacement.text),kind==='replace',kind);
+  }
+  assert.equal(JSON.stringify({rows,memory}),before);
+ }
+});
+
+test('a negated agreement cannot enter the historical plan lane; an explicit negative decision retains its own meaning',()=>{
+ const topic='- **Выставка железной дороги**: Алиса и Беатриса обсуждают экспозицию выставки [m5–m6, m9].';
+ const project=sentence=>archiveHandProjection({stableConfig:{living:true}},[{v:{...v,text:['# Narrative Chronicle','- '+sentence,'# Unresolved Threads',topic].join('\n\n')},start:0,end:10}],new Map(),estimate,{primary:'Алиса, что насчёт латунного компаса на выставке?',query:'Алиса Беатриса латунный компас выставка',sceneText:'Алиса и Беатриса обсуждают латунный компас на выставке.',entities}).cards.filter(c=>c.archivePlan);
+ assert.equal(project('Алиса и Беатриса не договорились забрать латунный компас для выставки в пятницу [m5–m6].').length,0);
+ const negative=project('Алиса и Беатриса решили не бронировать латунный компас для выставки в пятницу [m5–m6].');
+ assert.equal(negative.length,1);assert.match(negative[0].line,/earlier decision not to proceed, not a completed cancellation/);assert.match(negative[0].f.text,/решили не бронировать/);
+});

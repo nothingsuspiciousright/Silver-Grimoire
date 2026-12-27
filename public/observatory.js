@@ -67,6 +67,7 @@ function paintCounter(){
   const memoryRow=extra.find(row=>row.firstChild?.textContent==='Память');
   if(memoryRow&&archiveRows.length){const details=archiveRows.map(({label,value,title})=>{const row=el('span','orbit-context-line orbit-archive-detail');row.append(el('span','',label),el('span','orbit-context-value',value));row.title=(local?'Текущий локальный расчёт: ':'Последний запрос: ')+title;return row});extra.splice(extra.indexOf(memoryRow)+1,0,...details)}
 
+  if(b?.sharedAllocation){const a=b.sharedAllocation,row=el('span','orbit-context-line');row.append(el('span','','Единый отбор'),el('span','orbit-context-value',a.status==='selected'?fmt(a.selected)+' из '+fmt(a.eligible)+' релевантных':a.status==='fallback'?'Прежний (запасной)':'Не применён'));row.title=a.status==='selected'?'Общий отбор экспериментального режима. Обязательное ядро: '+fmt(a.mandatory)+' t; выбранные слои: '+fmt(a.tokens)+' t.':'Для этого запроса применён прежний безопасный отбор; оригиналы не изменены.';extra.push(row)}
   const facts=b?.factSelection;
   if(!local?.blocked&&Number.isSafeInteger(facts?.selected)&&Number.isSafeInteger(facts?.total)&&facts.selected>=0&&facts.selected<=facts.total){
    const row=el('span','orbit-context-line');row.append(el('span','','Факты в контексте'),el('span','orbit-context-value',fmt(facts.selected)+' / '+fmt(facts.total)));row.title='Уникальные утверждённые Genesis / Anima в блоке проверенной памяти, включая закрытия и неопределённость. Не считает карточки Хроники и отложенные факты.';extra.push(row);
