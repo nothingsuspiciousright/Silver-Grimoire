@@ -93,3 +93,23 @@ test('a large archive with a distant relevant sentence exposes only bounded topi
  const cards=archiveHandProjection({stableConfig:{living:true}},[{v:{id:'long',title:'Long history',text:body,source},start:0,end:count+2}],new Map(),estimate,{primary:'Мне нравится воротничок, Беатриса.',sceneText:'Алиса и Беатриса дома.',entities}).cards;
  const fragments=cards.filter(x=>x.archiveFragment);assert(fragments.length<=6);assert(fragments.some(x=>x.f.text===last));assert(!fragments.some(x=>x.f.text.includes('ceramic plates')));
 });
+
+test('independently recalled small archive excerpt receives a bounded opportunity before dense optional records saturate the hand',()=>{
+ const fragment=make('Алиса спрашивает про воротнички.','Алиса и Беатриса дома.').find(x=>x.archiveFragment);
+ const protectedLine='P'.repeat(100),dense={id:'dense',index:12,line:'D'.repeat(1300),f:{kind:'genesis'},score:30,denseForeground:true,denseRank:1};
+ const opts={protectedLines:[protectedLine],optionalRecords:[dense,{...fragment,score:12,archiveForeground:true}],render:(b,s)=>[...b,...s.map(r=>r.line)].join('\n'),measure:s=>s.length,target:24000,fixed:22500,archiveOpportunity:true};
+ for(const indexedMembership of [true,false]){
+  const result=balanceLivingMemory({...opts,indexedMembership});
+  assert.equal(result.diagnostics.archiveFirst?.id,fragment.id);
+  assert(result.diagnostics.selectedIds.includes(fragment.id));
+  assert(!result.diagnostics.selectedIds.includes(dense.id));
+  assert(result.diagnostics.selectedTokens+opts.fixed<=opts.target);
+  const unmatched=balanceLivingMemory({...opts,indexedMembership,optionalRecords:[dense]});
+  assert.deepEqual(unmatched.diagnostics.selectedIds,[dense.id]);
+  const due={id:'due',index:11,line:'T'.repeat(1200),score:100,temporalPriority:true,denseForeground:false};
+  const tight=balanceLivingMemory({...opts,indexedMembership,optionalRecords:[due,{...fragment,score:12,archiveForeground:true}]});
+  assert(tight.diagnostics.selectedIds.includes(due.id));
+  assert(!tight.diagnostics.selectedIds.includes(fragment.id));
+  assert(tight.diagnostics.selectedTokens+opts.fixed<=opts.target);
+ }
+});

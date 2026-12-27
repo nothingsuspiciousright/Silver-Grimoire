@@ -209,3 +209,16 @@ test('calendar recognizes diverse explicit native header spellings without guess
  for(const date of ['07/02/2005','03/04/05','2005/02-07','7 февраля 2005, вторник','2005年2月7日(火)','Monday 31/02/2005','Tuesday, February 7, 2005','Monday, February 7, 2005, Wednesday','February 7, 2005 or later','7 февраля'])assert.equal(storyDay(date),null,date);
  for(const due of ['Monday, February 7th, 2005, 5:30–6:00 PM','07.02.2005 в 17:30','2005-02-07 at 17:30'])assert.equal(obligationDay({category:'obligation',due,text:'Explicit agreed duty.'}),day,due);
 });
+
+test('saved user turn remains the primary topic for regenerate and reply, like ordinary send',()=>{
+ const rows=[row('npc','<mobile_header location="Kitchen" date="2005-02-15"/><ru>Beatrice talked about tea and the book.</ru>')];
+ const draft='Мне нравятся старинные платья, воротнички и длинные рукава.';
+ const send=buildAstralFocus(rows,draft),swipe=buildAstralFocus([...rows,row('user',draft,{is_user:true})],'');
+ assert.equal(swipe.denseCues.primary,send.denseCues.primary);
+ assert.match(swipe.query,/воротнички/);
+ assert.equal(buildAstralFocus([...rows,row('user',draft,{is_user:true})],'Напиши о книге.').denseCues.primary,'Напиши о книге.');
+ assert.equal(buildAstralFocus([...rows,row('user','.',{is_user:true})],'').denseCues.primary,buildAstralFocus(rows,'.').denseCues.primary);
+ const shift=buildAstralFocus([...rows,row('shift','[FLASHBACK - earlier]\nВоротнички.',{is_user:true})],'');
+ assert.deepEqual(shift.denseCues.background,[]);
+ assert.equal(shift.calendar.day,null);
+});
