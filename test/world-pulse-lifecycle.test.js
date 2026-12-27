@@ -180,3 +180,69 @@ test('legacy outcome field preserves explicit journal closure without inventing 
  const cancelled=row('Ada cancelled the promised delivery.','Cancelled.',[{op:'CANCEL',id:'map_task',text:'Delivery cancelled.',outcome:'Delivery cancelled.'}]);
  assert.equal(replayAnima([first,cancelled,later]).archived[0].result,'Delivery cancelled.');
 });
+
+test('an invalid day-limited item cannot erase an independent closure or commit sibling retries',()=>{
+ const plan=add('harbor_trip','thread','Go to the harbor.',{scope:'HIDDEN'});
+ const start=row('Trip planned.','Trip planned.',[day('2005-02-01'),plan]);
+ const item=add('outfit','item','A new coat.',{lifetime:'day'});
+ const book=add('books','item','A book.');
+ const done={op:'DONE',id:plan.id,outcome:'They got home with the books.'};
+ const finish=(ops)=>row('They got home.','They got home.',ops);
+ const block=finish([day('2005-02-02'),{op:'CLOCK',time:'12:00'},book,item,done]);
+ const state=replayAnima([start,block]);
+ assert.deepEqual(state.history.filter(e=>e.source===1).map(e=>e.op),['DONE']);
+ assert.equal(state.recoveredBlocks,1);
+ assert.equal(state.errors[0].partial,true);
+ assert.equal(state.day,'2005-02-01');
+ const retry=row('Bought a book.','Book.',[day('2005-02-02'),book,add('gate','state','Gate damaged.')]);
+ const later=replayAnima([start,block,retry,finish([day('2005-02-03')])]);
+ assert.equal(later.errors.length,1);
+ assert.deepEqual(later.active.map(r=>r.id),['books','gate']);
+ const closed=later.archived.find(r=>r.id===plan.id);
+ assert.equal(closed.closedDay,'2005-02-02');
+ assert.equal(closed.result,done.outcome);
+ assert.equal(closed.status,'done');
+ assert.deepEqual(closed.known,['Ada']);
+ assert.equal(closed.scope,'HIDDEN');
+ for(const ops of [[item,{...done,text:'Different.'}],[item,{...book,known:[]},done],
+  [item,{op:'UPDATE',id:plan.id,text:'Changed.'},done],[item,{op:'BRANCH',id:'other'},done],
+  [item,{...done,evidence:[]}],[item,book,book,done],[item,{...done,outcome:''}]]){
+  const bad=replayAnima([start,finish(ops)]);
+  assert.equal(bad.recoveredBlocks,0);
+  assert.equal(bad.active.find(r=>r.id===plan.id)?.status,'active');
+ }
+ assert.equal(replayAnima([start,{...block,swipes:[block.mes,start.mes],swipe_id:1}]).active[0].status,'active');
+ assert.equal(replayAnima([start,block,finish([{op:'REOPEN',id:plan.id}])]).active[0].status,'active');
+});
+
+test('under pressure a dated historical permission can recall its own private result without granting access',()=>{
+ const quote='The guardian approved a visit on Tuesday.';
+ const permission=id=>add(id,'state',quote,{scope:'HIDDEN',known:['Ada','Bea']});
+ const done=id=>({op:'DONE',id,text:'Returned before curfew and sent the pager signal.'});
+ const first='guardian_approves_tuesday_harbor_visit',second='another_tuesday_harbor_visit';
+ const filler=Array.from({length:10},(_,n)=>row('Notes.','Notes.',Array.from({length:12},(_,i)=>
+  add('entry_'+n+'_'+i,'knowledge','Unrelated notes. '.repeat(18)))));
+ const project=(change={},ambiguous=false)=>{
+  const ids=ambiguous?[first,second]:[first];
+  const rows=bind([row(quote,quote,[day('2005-02-07'),...ids.map(permission)]),
+   row('Home.','Home.',[day('2005-02-08'),...ids.map(done)]),
+   row('Later.','Later.',[day('2005-02-09')]),...filler]);
+  const f={kind:'anima',category:'obligation',scope:'current',slot:'obligation:bea:tuesday-harbor-visit-curfew-and-pager',
+   lifecycle:'unknown',historyOnly:true,hidden:true,knows:['Ada','Cam'],source:rows[0]._memoryRef,quote,text:quote,
+   due:'Tuesday, February 8, 2005, 5:30–6:00 PM',uncertainty:'Later state not established.',...change};
+  const options={measure:s=>Math.ceil(Buffer.byteLength(s)/3)+6,projectionBudget:24000,coveredSources:new Set(rows.map(r=>r._memoryRef.id)),query:'zucchini'};
+  return projectWorldPulse(rows,{mode:'chronicle',facts:[f],stableConfig:{living:true},recent:2,volumes:[]},options);
+ };
+ const p=project(),hand=p.diagnostics.coldHand;
+ assert.equal(hand.datedOutcomeRecalled,1);
+ assert.ok(hand.tokens<=hand.target);
+ const result=p.base.split('\n').find(l=>l.includes('sent the pager signal'));
+ assert.match(result,/HIDDEN.*Ada.*Bea/);
+ assert.doesNotMatch(result,/Cam/);
+ assert.equal(p.diagnostics.reviewedClosures,0);
+ for(const change of [{due:'2005-02-09'},{due:'Tuesday'},{knows:['Cam']},{source:{id:'ref0',hash:'bad'}},
+  {slot:'obligation:bea:tuesday-other-visit'},{historyOnly:false}]){
+  assert.equal(project(change).diagnostics.coldHand.datedOutcomeRecalled,0,JSON.stringify(change));
+ }
+ assert.equal(project({},true).diagnostics.coldHand.datedOutcomeRecalled,0);
+});
