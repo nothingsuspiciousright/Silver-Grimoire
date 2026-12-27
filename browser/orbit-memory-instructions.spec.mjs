@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {isolatedTest} from './isolated-server.mjs';
 
 for(const model of ['mock','gemini-4-neon'])test('Astral Orbit shows compiler memory guidance separately · '+model,async({page})=>{
  await page.addInitScript(model=>localStorage.setItem('starlight-connections-v1',JSON.stringify({
@@ -33,7 +34,7 @@ for(const model of ['mock','gemini-4-neon'])test('Astral Orbit shows compiler me
  console.log('Orbit '+model+' '+(result.tokenization?.status??'fallback')+' '+tokens+' instruction tokens');
 });
 
-test('Astral Orbit distinguishes persisted archives from zero selected cards',async({page})=>{
+isolatedTest('Astral Orbit distinguishes persisted archives from zero selected cards',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'orbit-model',name:'Orbit model',endpoint:'https://example.invalid/v1',model:'mock',keyless:true}],selected:'orbit-model',stories:{}})));
  let modelRequests=0;await page.route('**/api/generate',route=>{modelRequests++;return route.abort()});
  await page.goto('/');

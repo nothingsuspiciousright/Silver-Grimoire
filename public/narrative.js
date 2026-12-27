@@ -3,7 +3,7 @@ import {parseCommand,findReply} from './command-core.js';
 import {replyRequest,bindQuickReplies,quickRepliesEnabled} from './quick-replies.js';
 import {runInteractiveScript} from './stscript-dialog.js';
 import {cognitiveEnabled} from './cognitive-tools.js';
-import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex,showStatus,clearStatus,readerPosition} from './reader.js';
+import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,setHiddenStreamActive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex,showStatus,clearStatus,readerPosition} from './reader.js';
 import EventSourceStream,{power_user,Stopwatch} from './silly-streaming.js';
 import {smoothStreamingEnabled,createSmoothPresenter,presentProviderStream} from './smooth-presenter.js';
 import {createGenerationLifecycle,eventSource,event_types,nexus_events,revisionEvents} from './nexus.js';
@@ -71,7 +71,7 @@ async function requestStop(g){
 }
 async function stopGeneration(){
  const g=generation;if(!g||g.stopping)return;
- g.stopping=true;stop.disabled=true;stop.classList.add('orbit-stopping');
+ g.stopping=true;setHiddenStreamActive(false);stop.disabled=true;stop.classList.add('orbit-stopping');
  commandStatus('✧ Остановка генерации…',{owner:g,ttl:null});
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
  // Match the old immediate local cancellation, freeing the browser's SSE
@@ -558,7 +558,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   const event=async line=>{
    const e=JSON.parse(line);
    if(e.type==='error'){if(e.stopped===true)g.explicitStop=true;const err=Error(e.message);err.recoverable=e.recoverable===true;err.serverReported=true;throw err}
-   if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved);return}
+   if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;if(valid())setHiddenStreamActive(false);presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved);return}
    if(!valid())return;
    if(e.type==='vault'&&typeof e.id==='string')vaultId=e.id;
    if(e.type==='vault-warning')commandStatus('Recovery Vault: не удалось записать контрольную точку. Скопируй текст перед закрытием.',{ttl:15000});
@@ -568,12 +568,14 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
     const text=e.choices?.[0]?.delta?.content??e.text;
     if(typeof text!=='string'||!text)return;
     partial+=text;lastDelta=performance.now();deltaCount++;
+    if(!displayStreaming&&config.stream!==false&&!g.stopping)setHiddenStreamActive(true);
     await lifecycle.token(partial);
     if(firstDelta===null){firstDelta=lastDelta;if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else paint()}}
     else if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else await sw.tick(paint)}
    }
   };
   try{for(;;){const {done,value}=await reader.read();if(done)break;if(value.data==='[DONE]')break;await event(value.data)}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+  if(valid())setHiddenStreamActive(false);
   if(!saved){const err=Error('Поток завершился без подтверждения сохранения.');err.recoverable=true;throw err}
   if(!targetRow)finishMagic(a,mode,value,partial,magic);
   // Live-presented text is already visible. Buffered presentation stays behind the
@@ -586,6 +588,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
    const restored=await recoverSaved();if(restored&&active?.id===a.id&&!controller.signal.aborted){playChime();runAfterAnswer=!targetRow;}else if(!restored)warnSaved();if(saved.globalVariableWarning)commandStatus('Ответ сохранён, но глобальные переменные не записаны: конфликт ревизии или ошибка хранилища.',{ttl:15000});
   }
  }catch(e){presenter?.dispose();if(valid()){
+   setHiddenStreamActive(false);
    let failureMessage=e.message,recoverable=e.recoverable===true;
    if(!saved&&g.submitted&&(!controller.signal.aborted||g.stopReconcile)&&!e.serverReported){
     let receipt=null;if(g.stopReconcile)receipt=await g.stopTask;

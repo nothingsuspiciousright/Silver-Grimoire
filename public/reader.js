@@ -362,6 +362,9 @@ function makeRow(row){
   const content=textEl('div','live-content',''),state=textEl('div','live-error','');state.hidden=true;
   const message=textEl('span','',''),dismiss=textEl('button','live-error-dismiss','');dismiss.type='button';dismiss.title='Закрыть ошибку';dismiss.setAttribute('aria-label','Закрыть ошибку');const cross=document.createElementNS('http://www.w3.org/2000/svg','svg'),stroke=document.createElementNS('http://www.w3.org/2000/svg','path');cross.setAttribute('viewBox','0 0 24 24');cross.setAttribute('aria-hidden','true');stroke.setAttribute('d','M7 7l10 10M17 7 7 17');stroke.setAttribute('fill','none');stroke.setAttribute('stroke','currentColor');stroke.setAttribute('stroke-width','1.5');stroke.setAttribute('stroke-linecap','round');cross.append(stroke);dismiss.append(cross);dismiss.onclick=()=>discardLive();state.setAttribute('role','status');state.append(message,dismiss);el.append(content,state);
   const poetry=row.role==='assistant'&&live?.poetry?mountPoeticWait(live.poetry):null;if(poetry)content.after(poetry);
+  const streamDots=poetry?textEl('span','poetic-stream-dots',''):null;
+  if(streamDots){streamDots.hidden=true;streamDots.setAttribute('role','status');streamDots.setAttribute('aria-label','Текст уже поступает');streamDots.title='Текст уже поступает';for(let i=0;i<3;i++){const dot=textEl('span','','');dot.setAttribute('aria-hidden','true');streamDots.append(dot)}name.append(streamDots)}
+  el.updateHiddenStream=next=>{if(streamDots)streamDots.hidden=!(next?.hiddenStreamActive&&showPoeticWait(next))};
   const recovery=textEl('div','post-actions live-recovery-actions',''),rawCopy=rawCopyButton(()=>liveRow(row.id)?.text);
   const editPartial=textEl('button','post-icon',''),resume=textEl('button','post-icon','');editPartial.type=resume.type='button';
   editPartial.title='Править и сохранить полученный фрагмент';resume.title='Сохранить и продолжить сообщение';
@@ -372,7 +375,7 @@ function makeRow(row){
   el.updateLive=next=>{
    const viewMode=mode.value,projected=viewMode==='raw'||next.role==='user'||working?.assistant?next.text:streamProjection(next.text);
    if(projected!==renderedText||viewMode!==renderedMode){const nextContent=textEl('div','live-content','');renderManuscript(nextContent,{...next,assistant:working?.assistant,text:projected},viewMode,live?.folds??new Set(),display.features());reconcileStream(content,nextContent);renderedText=projected;renderedMode=viewMode}
-   if(poetry)poetry.hidden=!showPoeticWait(next);
+   if(poetry)poetry.hidden=!showPoeticWait(next);el.updateHiddenStream(next);
    const failure=next.failure??'',busy=String(next.role==='assistant'&&!failure),label=next.text?'≈'+Math.ceil(next.text.length/3.5)+'t':'≈ t';
    recovery.hidden=!failure||!next.text;editPartial.hidden=resume.hidden=!next.recoverable;
    if(state.hidden!==!failure)state.hidden=!failure;if(message.textContent!==failure)message.textContent=failure;el.classList.toggle('live-failed',!!failure);if(el.getAttribute('aria-busy')!==busy)el.setAttribute('aria-busy',busy);if(tokens.textContent!==label)tokens.textContent=label;
@@ -413,7 +416,7 @@ function liveRow(id){
  if(s.kind==='send'&&id===sourceCount)return {id,role:'user',name:working?.names?.user||'You',text:s.draft,date:s.date,model:'',valid:[],chosen:0,temporary:true};
  const target=s.target??(s.kind==='opening'?0:s.kind==='send'?sourceCount+1:s.kind==='reply'?sourceCount:sourceCount-1);if(id!==target)return null;
  const text=(s.kind==='continue'?(base?.text??''):'')+s.text;
- return {id,role:'assistant',name:s.target!==undefined&&base?.name?base.name:working?.names?.assistant||(base?.role==='assistant'?base.name:'Narrator'),text,date:s.date,model:s.model,valid:[],chosen:(base?.chosen??0)+1,temporary:true,poeticWaiting:!!s.poetry&&!s.text&&!s.failure,failure:s.failure,recoverable:s.recoverable===true};
+ return {id,role:'assistant',name:s.target!==undefined&&base?.name?base.name:working?.names?.assistant||(base?.role==='assistant'?base.name:'Narrator'),text,date:s.date,model:s.model,valid:[],chosen:(base?.chosen??0)+1,temporary:true,poeticWaiting:!!s.poetry&&!s.text&&!s.failure,hiddenStreamActive:s.hiddenStreamActive===true,failure:s.failure,recoverable:s.recoverable===true};
 }
 export function beginLive(kind,draft,model,stream=true,targetRow=null){
  if(!working||!worker||(!sourceCount&&!['opening','send'].includes(kind)))return false;
@@ -424,6 +427,13 @@ export function beginLive(kind,draft,model,stream=true,targetRow=null){
  live={kind,draft,model,poetry:stream===false?createVerseSequence():null,text:'',failure:'',date:new Date().toISOString(),base:targetRow??cache.get(sourceCount-1),...(targetRow?{target:targetRow.id}:{}),anchor,originalHeights:oldHeights.slice(),folds:new Set()};
  count=sourceCount+(kind==='opening'||kind==='reply'?1:kind==='send'?2:0);heights=new Float64Array(count);heights.set(oldHeights);if(kind==='send'){heights[sourceCount]=140+(sourceCount===0?EPIGRAPH:0);heights[sourceCount+1]=160}else if(kind==='opening'){heights[0]=160+EPIGRAPH}else if(kind==='reply'){heights[sourceCount]=160}else{const at=live.target??count-1;heights[at]=targetRow?oldHeights[at]:160;remove(at)}
  prefix=new HeightIndex(heights);restore=null;signature='';$('number').max=count;place(targetRow?anchorTop(prefix,anchor):tailTop());positionNodes();schedule();return true;
+}
+// The buffered stream has received content; never render or store that content here.
+export function setHiddenStreamActive(active){
+ if(!live?.poetry||!!live.hiddenStreamActive===!!active)return;
+ live.hiddenStreamActive=!!active;
+ const id=live.target??(live.kind==='opening'?0:live.kind==='send'?sourceCount+1:live.kind==='reply'?sourceCount:sourceCount-1);
+ nodes.get(id)?.updateHiddenStream?.(liveRow(id));
 }
 export function updateLive(text,model,failure='',recoverable=false){
  if(!live)return;const nextModel=model||live.model;if(live.text===text&&live.model===nextModel&&live.failure===failure&&live.recoverable===recoverable)return;live.text=text;live.model=nextModel;live.failure=failure;live.recoverable=recoverable;updateComposerScene();

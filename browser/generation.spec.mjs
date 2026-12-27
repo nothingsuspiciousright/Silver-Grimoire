@@ -344,21 +344,51 @@ test('Lyric of the Stars hides received stream deltas until the authoritative sa
  const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');
  await row.getByRole('button',{name:'Сгенерировать новый вариант',exact:true}).click();
  await expect(row.locator('.poetic-wait')).toBeVisible();
+ const dots=row.locator('.post-name .poetic-stream-dots');await expect(dots).toBeHidden();
  await expect.poll(()=>page.evaluate(()=>window.lyricWire.calls)).toBe(1);
  const b=await page.evaluate(()=>window.lyricWire.body);expect(b.connection.stream).toBe(true);
+ await page.evaluate(()=>window.lyricWire.push({type:'request',model:'mock'}));await expect(dots).toBeHidden();
  await page.evaluate(()=>window.lyricWire.push({type:'delta',choices:[{delta:{content:'A completed '}}]}));
  await expect.poll(()=>page.evaluate(()=>window.lyricWire.received.at(-1))).toBe('A completed ');
  await expect(row.locator('.poetic-wait')).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('A completed');
+ await expect(dots).toBeVisible();await expect(dots.locator('span')).toHaveCount(3);
+ await page.emulateMedia({reducedMotion:'reduce'});await expect(dots.locator('span').first()).toHaveCSS('animation-name','none');
  await page.evaluate(()=>window.lyricWire.push({type:'delta',choices:[{delta:{content:'answer.'}}]}));
  await expect.poll(()=>page.evaluate(()=>window.lyricWire.received.at(-1))).toBe('A completed answer.');
- await expect(row.locator('.poetic-wait')).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('answer.');
+ await expect(row.locator('.poetic-wait')).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('answer.');await expect(dots).toBeVisible();
  const origin=new URL(page.url()).origin,current=await(await page.request.get(origin+'/api/stories/'+b.story)).json();
  const response=await page.request.post(origin+'/api/stories/'+b.story,{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{revision:b.revision,op:'alternate',message:current.rowIds[0],text:'A completed answer.'}});
  expect(response.ok()).toBeTruthy();const saved=await response.json();
  await page.evaluate(saved=>{window.lyricWire.push({type:'saved',story:saved.id,revision:saved.revision});window.lyricWire.end()},saved);
- await expect(row.locator('.body')).toHaveText('A completed answer.');await expect(row.locator('.poetic-wait')).toHaveCount(0);
+ await expect(row.locator('.body')).toHaveText('A completed answer.');await expect(row.locator('.poetic-wait')).toHaveCount(0);await expect(dots).toHaveCount(0);
  expect(await page.evaluate(()=>window.lyricWire.calls)).toBe(1);
 });
+
+for(const [variant,stream,poetic] of [['visible',true,false],['hidden',true,true],['buffered',false,true]]){
+ test('Poetic stream dots do not outlive a failed '+variant+' response',async({page})=>{
+  await page.addInitScript(({stream,poetic})=>{
+   localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',stream,keyless:true}],selected:'fixture',stories:{}}));
+   localStorage.setItem('starlight-poetic-streaming-v1',poetic?'on':'off');
+   const network=window.fetch;window.dotWire={};
+   window.fetch=(input,options)=>{
+    if(input!=='/api/generate')return network(input,options);
+    const encoder=new TextEncoder();
+    return Promise.resolve(new Response(new ReadableStream({start(controller){window.dotWire.push=e=>controller.enqueue(encoder.encode('data: '+JSON.stringify(e)+'\n\n'));window.dotWire.end=()=>controller.close()}}),{headers:{'Content-Type':'text/event-stream'}}));
+   };
+  },{stream,poetic});
+  await page.goto('/');await openLegacyArchive(page);
+  await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+  await page.locator('#narrative-name').fill('Stream dots '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
+  const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body')).toHaveText('Opening');
+  await row.getByRole('button',{name:'Сгенерировать новый вариант',exact:true}).click();
+  const dots=row.locator('.post-name .poetic-stream-dots');await expect.poll(()=>page.evaluate(()=>typeof window.dotWire.push)).toBe('function');await expect(dots).toBeHidden();
+  await page.evaluate(()=>window.dotWire.push({type:'delta',text:'Partial answer'}));
+  if(stream&&poetic){await expect(dots).toBeVisible();await expect(row.locator('.live-content')).not.toContainText('Partial answer')}
+  else {await expect(dots).toBeHidden();if(stream)await expect(row.locator('.live-content')).toContainText('Partial answer')}
+  await page.evaluate(()=>{window.dotWire.push({type:'error',message:'Test error',recoverable:true});window.dotWire.end()});
+  await expect(row.locator('.live-error')).toContainText('Test error');await expect(dots).toBeHidden();
+ });
+}
 
 // Real local provider, not a mocked /api/generate route. Control exactly when
 // the upstream response finishes, while Chromium closes/reopens the document.
@@ -454,6 +484,24 @@ isolatedTest('astrolabe explicitly stops the real detached generation after reop
   await expect(resumed.locator('#status')).not.toContainText(/Остановка генерации|Остановка подтверждена|Генерация продолжается/);
   await expect(resumed.locator('.message[data-id="0"] .body')).toHaveText('Original opening');
   await expect(resumed.locator('#recovery-vault-notice')).toBeVisible();
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
+isolatedTest('Poetic stream dots disappear immediately when Stop is pressed',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.evaluate(()=>localStorage.setItem('starlight-poetic-streaming-v1','on'));
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  const dots=page.locator('.live-message.assistant .post-name .poetic-stream-dots');
+  await expect(dots).toBeVisible();await expect(page.locator('.live-message.assistant .poetic-wait')).toBeVisible();
+  let release;const gate=new Promise(r=>release=r);
+  await page.route('**/api/generation-job/stop',async route=>{await gate;await route.continue()});
+  await page.locator('#generation-stop').click();
+  try{await expect(dots).toBeHidden();expect(provider.closed).toBe(false)}finally{release()}
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
+  await expect(page.locator('.live-failed .live-error')).toContainText('Остановлено');await expect(dots).toBeHidden();
   expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });

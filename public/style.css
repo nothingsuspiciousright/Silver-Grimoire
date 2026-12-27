@@ -1704,6 +1704,14 @@ body[data-theme=light] :is(.message,.demo-message) .manuscript-paper:not(.manusc
 #portrait-dialog .portrait-frame .portrait-top button{color:white;text-shadow:0 1px 5px #000}
 
 /* Starlight · Lyric of the Stars. A disposable, purely visual waiting state. */
+.poetic-stream-dots[hidden]{display:none!important}
+.poetic-stream-dots{display:inline-flex;vertical-align:middle;align-items:center;gap:3px;margin-inline-start:7px;color:var(--muted);white-space:nowrap;pointer-events:none}
+.poetic-stream-dots>span{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.45;animation:poetic-stream-pulse 1.5s ease-in-out infinite}
+.poetic-stream-dots>span:nth-child(2){animation-delay:.18s}
+.poetic-stream-dots>span:nth-child(3){animation-delay:.36s}
+@keyframes poetic-stream-pulse{0%,100%{opacity:.28}50%{opacity:.85}}
+body[data-motion="off"] .poetic-stream-dots>span{animation:none;opacity:.65}
+@media(prefers-reduced-motion:reduce){.poetic-stream-dots>span{animation:none;opacity:.65}}
 .poetic-wait[hidden]{display:none!important}
 .poetic-wait{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;justify-items:stretch;min-width:0;min-height:clamp(104px,19vw,160px);padding:16px 8px;box-sizing:border-box;text-align:center;pointer-events:none}
 .poetic-wait-reserve,.poetic-wait-verse{grid-area:1/1;min-width:0;width:100%;max-width:100%}
