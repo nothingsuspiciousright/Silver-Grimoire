@@ -3,7 +3,7 @@ import {parseCommand,findReply} from './command-core.js';
 import {replyRequest,bindQuickReplies,quickRepliesEnabled} from './quick-replies.js';
 import {runInteractiveScript} from './stscript-dialog.js';
 import {cognitiveEnabled} from './cognitive-tools.js';
-import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,setHiddenStreamActive,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex,showStatus,clearStatus,readerPosition} from './reader.js';
+import {openHistory,closeHistory,showEmptySendHint,clearEmptySendHint,beginLive,updateLive,setHiddenStreamActive,setLiveStopping,discardLive,liveAnchor,patchHistory,refreshIdentityPortrait,macroDisplayedIndex,showStatus,clearStatus,readerPosition} from './reader.js';
 import EventSourceStream,{power_user,Stopwatch} from './silly-streaming.js';
 import {smoothStreamingEnabled,createSmoothPresenter,presentProviderStream} from './smooth-presenter.js';
 import {createGenerationLifecycle,eventSource,event_types,nexus_events,revisionEvents} from './nexus.js';
@@ -71,13 +71,13 @@ async function requestStop(g){
 }
 async function stopGeneration(){
  const g=generation;if(!g||g.stopping)return;
- g.stopping=true;setHiddenStreamActive(false);stop.disabled=true;stop.classList.add('orbit-stopping');
+ g.stopping=true;setHiddenStreamActive(false);setLiveStopping(true);stop.disabled=true;stop.classList.add('orbit-stopping');
  commandStatus('✧ Остановка генерации…',{owner:g,ttl:null});
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
  // Match the old immediate local cancellation, freeing the browser's SSE
  // connection before sending the idempotent control request for this job.
  // The server still owns the provider: closing a tab is NOT a Stop.
- const releaseReader=()=>{if(!g.background&&generation===g){g.stopReconcile=true;g.controller.abort()}};
+ const releaseReader=()=>{if(!g.background&&generation===g){g.stopReconcile=true;g.releaseLocalStream?.();g.controller.abort()}};
  g.stopTask=(async()=>{
   releaseReader();
   let job;
@@ -96,7 +96,7 @@ async function stopGeneration(){
    else if(job.state==='saved')commandStatus('✧ Ответ уже сохранён · обновление истории',{owner:g,ttl:null});
    return job;
   }
-  g.stopping=false;stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();
+  g.stopping=false;setLiveStopping(false);stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();
   commandStatus('Не удалось подтвердить остановку. Проверь историю после обновления, не повторяй запрос.',{ttl:15000});
   return job??null;
  })();
@@ -518,7 +518,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  const controller=new AbortController(),ticket=serial;
  const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false};clearStatus();generation=g;busy=true;sync();
  const lifecycle=createGenerationLifecycle({story:a.id,revision:a.revision,mode,model:config.model,stream:config.stream,swipe});
- let saved=null,partial='',model=config.model,vaultId=null,runAfterAnswer=false;failedVault=null;
+ let saved=null,partial='',model=config.model,vaultId=null,runAfterAnswer=false,commitNotice=null;failedVault=null;
  const reducedMotion=()=>document.body.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
  const smooth=displayStreaming&&!reducedMotion()&&smoothStreamingEnabled();
  // Original SillyTavern StreamingProcessor cadence (30 FPS by default).
@@ -555,10 +555,14 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   }
   const eventStream=new EventSourceStream();
   const reader=wire.pipeThrough(eventStream).getReader();
+  // Cancellation must release a pending local read, even if the browser or
+  // transport is slow to acknowledge AbortController or cancel upstream.
+  let cancelled=false;
+  g.releaseLocalStream=()=>{if(cancelled)return;cancelled=true;void reader.cancel().catch(()=>{})};
   const event=async line=>{
    const e=JSON.parse(line);
    if(e.type==='error'){if(e.stopped===true)g.explicitStop=true;const err=Error(e.message);err.recoverable=e.recoverable===true;err.serverReported=true;throw err}
-   if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;if(valid())setHiddenStreamActive(false);presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved);return}
+   if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;if(valid())setHiddenStreamActive(false);presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});commitNotice=lifecycle.commit(saved).catch(()=>{});return}
    if(!valid())return;
    if(e.type==='vault'&&typeof e.id==='string')vaultId=e.id;
    if(e.type==='vault-warning')commandStatus('Recovery Vault: не удалось записать контрольную точку. Скопируй текст перед закрытием.',{ttl:15000});
@@ -574,7 +578,10 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
     else if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else await sw.tick(paint)}
    }
   };
-  try{for(;;){const {done,value}=await reader.read();if(done)break;if(value.data==='[DONE]')break;await event(value.data)}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+  try{for(;;){const {done,value}=await reader.read();if(done)break;if(value.data==='[DONE]')break;await event(value.data);if(saved)break}}
+  finally{g.releaseLocalStream();g.releaseLocalStream=null;reader.releaseLock()}
+  // A validated saved receipt is terminal. Do not wait for a stale HTTP
+  // connection, cancellation promise or extension notification to settle.
   if(valid())setHiddenStreamActive(false);
   if(!saved){const err=Error('Поток завершился без подтверждения сохранения.');err.recoverable=true;throw err}
   if(!targetRow)finishMagic(a,mode,value,partial,magic);
@@ -594,7 +601,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
     let receipt=null;if(g.stopReconcile)receipt=await g.stopTask;
     if(!receipt)try{receipt=await jobStatus(a.id,jobId)}catch{}
     if(jobRunning(receipt))receipt=await waitForJob(g,receipt);
-    if(receipt?.state==='saved'&&Number.isSafeInteger(receipt.savedRevision)){saved={story:a.id,revision:receipt.savedRevision};void revisionEvents.committed(a,{id:a.id,revision:saved.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});await lifecycle.commit(saved)}
+    if(receipt?.state==='saved'&&Number.isSafeInteger(receipt.savedRevision)){saved={story:a.id,revision:receipt.savedRevision};void revisionEvents.committed(a,{id:a.id,revision:saved.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});commitNotice=lifecycle.commit(saved).catch(()=>{})}
     else if(receipt?.state==='stopped'||receipt?.state==='stopped-before-start')g.explicitStop=true;
     else if(g.stopReconcile&&!receipt){g.stopUncertain=true;failureMessage='Состояние генерации не подтверждено. Обнови историю, не повторяй запрос.';}
     else if(receipt?.state==='error'){failureMessage=receipt.message||failureMessage;recoverable=receipt.recoverable===true}
@@ -606,7 +613,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
    if(!await recoverSaved())warnSaved();
   }else {if(vaultId)failedVault={id:vaultId,story:a.id,revision:a.revision,mode,draft:mode==='send'?value:''};updateLive(partial,model,(!g.stopUncertain&&(g.explicitStop||controller.signal.aborted&&!g.stopReconcile))?'Остановлено · полученный текст не сохранён':failureMessage,!targetRow&&!!partial.trim()&&(controller.signal.aborted||g.explicitStop||recoverable||e instanceof TypeError))}}}
  finally{presenter?.dispose();if(generation===g){clearStatus(g);generation=null;busy=false;sync();void refreshVaultNotice();setTimeout(()=>void refreshVaultNotice(),1200)}
-  await lifecycle.finish({stopped:!g.stopUncertain&&(!!g.explicitStop||controller.signal.aborted&&!g.detached&&!g.stopReconcile),adopted:runAfterAnswer,savedRevision:saved?.revision??null,messageCount:active?.id===a.id?active.messages:null});
+  await commitNotice;await lifecycle.finish({stopped:!g.stopUncertain&&(!!g.explicitStop||controller.signal.aborted&&!g.detached&&!g.stopReconcile),adopted:runAfterAnswer,savedRevision:saved?.revision??null,messageCount:active?.id===a.id?active.messages:null});
  }
 }
 // Quick Replies now subscribes to the successful, adopted generation lifecycle.
@@ -693,7 +700,15 @@ export function mountRecoveryVault(parent,close){
 function commandStatus(text,options){showStatus(text,options)}
 async function runStoryScript(source,{clear=false,automation=null}={}){
  if(!active||busy||active.assistant)return false;
- const a=active,ticket=serial,original=draft.value;busy=true;sync();
+ const a=active,ticket=serial,original=draft.value;
+ // Quick Replies being enabled does not imply an after-answer script exists.
+ // Check the read-only configuration without blocking the reader or composer.
+ if(automation){
+  try{const {replies}=await replyRequest(undefined,{signal:AbortSignal.timeout(5000)});if(!replies?.some(r=>r.kind==='script'&&r.trigger==='after-answer'&&(r.story===null||r.story===a.id)))return true;}
+  catch{return false}
+  if(ticket!==serial||active!==a||busy||!quickRepliesEnabled())return false;
+ }
+ busy=true;sync();
  try{
   const body={story:a.id,revision:a.revision,source,...(automation?{automation}:{}),isMobile:macroRuntime().isMobile};
   let result;

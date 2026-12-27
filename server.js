@@ -721,7 +721,17 @@ const server=createServer(async(req,res)=>{
         try{const measured=await promptTokenizer.measure(model,texts.map(content=>({role:'system',content})));json(res,200,measured.status==='local-text'?{status:'local-text',engine:measured.engine,approximate:measured.approximate,counts:measured.blocks.map(x=>x.tokens)}:{status:'fallback'})}finally{promptCounting=false}
         return;
        }
-       json(res,200,id==='preview'?await spectrum.preview(body):id==='shared'?{settings:await spectrum.saveShared(body)}:id==='bulk'?await spectrum.bulk(body):id==='duplicate'?await spectrum.duplicate(body):await spectrum.save(body,valid?id:null));return;
+       if(id==='preview'){
+        // A discarded inspector/Orbit request must not keep the local
+        // compiler occupied while the player starts the next generation.
+        const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort(new Error('Preview observer detached'))};
+        res.once('close',closed);
+        try{if(res.destroyed)closed();const value=await spectrum.preview(body,{signal:controller.signal});if(!res.destroyed)json(res,200,value)}
+        catch(e){if(!controller.signal.aborted)throw e}
+        finally{res.removeListener('close',closed)}
+        return;
+       }
+       json(res,200,id==='shared'?{settings:await spectrum.saveShared(body)}:id==='bulk'?await spectrum.bulk(body):id==='duplicate'?await spectrum.duplicate(body):await spectrum.save(body,valid?id:null));return;
       }
       json(res,404,{error:'Not found'});
      }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Spectrum failed',e.code||e.name);json(res,500,{error:'Local compiler error'})}}return;

@@ -61,3 +61,25 @@ isolatedTest('Astral Orbit distinguishes persisted archives from zero selected c
  await expect(row('Карточки · вошло / доступно')).toHaveText('0 / 10');
  expect(modelRequests).toBe(0);
 });
+
+
+isolatedTest('closing Orbit cancels its obsolete local compiler request',async({page})=>{
+ await page.addInitScript(()=>{
+  localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'mock',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',keyless:true}],selected:'mock',stories:{}}));
+  const network=window.fetch;window.previewProbe={calls:0,cancelled:0};
+  window.fetch=(input,options)=>{
+   if(input!=='/api/spectrum/preview')return network(input,options);
+   window.previewProbe.calls++;
+   return new Promise((_,reject)=>options.signal.addEventListener('abort',()=>{window.previewProbe.cancelled++;reject(new DOMException('Cancelled','AbortError'))},{once:true}));
+  };
+ });
+ await page.goto('/');
+ await page.evaluate(async()=>{
+  const r=await fetch('/api/stories',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({title:'Cancelled Orbit preview',text:'A scene.'})});
+  const story=await r.json();await (await import('/narrative.js')).openStory(story.id);
+ });
+ await expect(page.locator('.message .body')).toHaveText('A scene.');
+ await page.locator('#orbit-toggle').click();await expect.poll(()=>page.evaluate(()=>window.previewProbe.calls)).toBe(1);
+ await page.locator('#orbit-toggle').click();await expect.poll(()=>page.evaluate(()=>window.previewProbe.cancelled)).toBe(1);
+ await expect(page.getByRole('button',{name:'Сгенерировать новый вариант'})).toBeEnabled();
+});

@@ -334,7 +334,7 @@ test('Lyric of the Stars hides received stream deltas until the authoritative sa
    if(input!=='/api/generate')return network(input,options);
    const wire=window.lyricWire;wire.calls++;wire.body=JSON.parse(options.body);
    const encoder=new TextEncoder();
-   return Promise.resolve(new Response(new ReadableStream({start(controller){wire.push=e=>controller.enqueue(encoder.encode('data: '+JSON.stringify(e)+'\n\n'));wire.end=()=>controller.close()}}),{headers:{'Content-Type':'text/event-stream'}}));
+   return Promise.resolve(new Response(new ReadableStream({start(controller){wire.push=e=>controller.enqueue(encoder.encode('data: '+JSON.stringify(e)+'\n\n'));wire.end=()=>controller.close()},cancel(){wire.cancelled=true}}),{headers:{'Content-Type':'text/event-stream'}}));
   };
  });
  await page.goto('/');await openLegacyArchive(page);
@@ -359,9 +359,13 @@ test('Lyric of the Stars hides received stream deltas until the authoritative sa
  const origin=new URL(page.url()).origin,current=await(await page.request.get(origin+'/api/stories/'+b.story)).json();
  const response=await page.request.post(origin+'/api/stories/'+b.story,{headers:{Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'},data:{revision:b.revision,op:'alternate',message:current.rowIds[0],text:'A completed answer.'}});
  expect(response.ok()).toBeTruthy();const saved=await response.json();
- await page.evaluate(saved=>{window.lyricWire.push({type:'saved',story:saved.id,revision:saved.revision});window.lyricWire.end()},saved);
+ await page.evaluate(async()=>{const {eventSource,nexus_events}=await import('/nexus.js');eventSource.on(nexus_events.GENERATION_COMMITTED,()=>new Promise(r=>window.lyricWire.releaseNotice=r))});
+ // The saved event is authoritative even if the transport does not close
+ // and a passive commit observer has not finished.
+ await page.evaluate(saved=>window.lyricWire.push({type:'saved',story:saved.id,revision:saved.revision}),saved);
  await expect(row.locator('.body')).toHaveText('A completed answer.');await expect(row.locator('.poetic-wait')).toHaveCount(0);await expect(dots).toHaveCount(0);
- expect(await page.evaluate(()=>window.lyricWire.calls)).toBe(1);
+ try{await expect(row.getByRole('button',{name:'Предыдущий вариант'})).toBeEnabled();await expect(row.getByRole('button',{name:'Сгенерировать новый вариант'})).toBeEnabled();await expect.poll(()=>page.evaluate(()=>window.lyricWire.cancelled)).toBe(true);expect(await page.evaluate(()=>window.lyricWire.calls)).toBe(1)}
+ finally{await page.evaluate(()=>window.lyricWire.releaseNotice?.())}
 });
 
 for(const [variant,stream,poetic] of [['visible',true,false],['hidden',true,true],['buffered',false,true]]){
@@ -499,9 +503,50 @@ isolatedTest('Poetic stream dots disappear immediately when Stop is pressed',asy
   let release;const gate=new Promise(r=>release=r);
   await page.route('**/api/generation-job/stop',async route=>{await gate;await route.continue()});
   await page.locator('#generation-stop').click();
-  try{await expect(dots).toBeHidden();expect(provider.closed).toBe(false)}finally{release()}
+  try{await expect(dots).toBeHidden();await expect(page.locator('.live-message.assistant .poetic-wait')).toBeHidden();expect(provider.closed).toBe(false)}finally{release()}
   await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
   await expect(page.locator('.live-failed .live-error')).toContainText('Остановлено');await expect(dots).toBeHidden();
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
+isolatedTest('an enabled Quick Replies library cannot lock saved swipes while checking for a script',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  await page.addInitScript(()=>localStorage.setItem('starlight-quick-replies-enabled','on'));
+  await setupBackgroundStory(page,provider,true);
+  let release,reads=0,scripts=0;const gate=new Promise(r=>release=r);
+  await page.route('**/api/quick-replies',async route=>{if(route.request().method()==='GET'){reads++;await gate;await route.fulfill({json:{revision:0,replies:[]}})}else await route.continue()});
+  await page.route('**/api/stscript/run',route=>{scripts++;return route.abort()});
+  const row=page.locator('.message[data-id="0"]');
+  await row.getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);provider.finish();
+  try{
+   await expect(row.locator('.body')).toHaveText('Background first finished');
+   await expect.poll(()=>reads).toBe(1);
+   await expect(row.getByRole('button',{name:'Предыдущий вариант'})).toBeEnabled();
+   await row.getByRole('button',{name:'Предыдущий вариант'}).click();
+   await expect(row.locator('.body')).toHaveText('Original opening');
+  }finally{release()}
+  expect(scripts).toBe(0);
+ }finally{await provider.close()}
+});
+
+isolatedTest('Stop immediately hides the poetry of a newly sent message while server confirmation is pending',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.evaluate(()=>localStorage.setItem('starlight-poetic-streaming-v1','on'));
+  await page.getByLabel('Черновик сообщения').fill('A new message');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect(page.locator('.live-message.assistant .poetic-stream-dots')).toBeVisible();
+  let release;const gate=new Promise(r=>release=r);
+  await page.route('**/api/generation-job/stop',async route=>{await gate;await route.continue()});
+  await page.locator('#generation-stop').click();
+  try{await expect(page.locator('.live-message.assistant .poetic-wait')).toBeHidden();await expect(page.locator('#generation-stop')).toHaveClass(/orbit-stopping/);expect(provider.closed).toBe(false)}finally{release()}
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
+  await expect(page.locator('.live-failed .live-error')).toContainText('Остановлено');
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('A new message');
   expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });

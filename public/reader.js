@@ -416,7 +416,7 @@ function liveRow(id){
  if(s.kind==='send'&&id===sourceCount)return {id,role:'user',name:working?.names?.user||'You',text:s.draft,date:s.date,model:'',valid:[],chosen:0,temporary:true};
  const target=s.target??(s.kind==='opening'?0:s.kind==='send'?sourceCount+1:s.kind==='reply'?sourceCount:sourceCount-1);if(id!==target)return null;
  const text=(s.kind==='continue'?(base?.text??''):'')+s.text;
- return {id,role:'assistant',name:s.target!==undefined&&base?.name?base.name:working?.names?.assistant||(base?.role==='assistant'?base.name:'Narrator'),text,date:s.date,model:s.model,valid:[],chosen:(base?.chosen??0)+1,temporary:true,poeticWaiting:!!s.poetry&&!s.text&&!s.failure,hiddenStreamActive:s.hiddenStreamActive===true,failure:s.failure,recoverable:s.recoverable===true};
+ return {id,role:'assistant',name:s.target!==undefined&&base?.name?base.name:working?.names?.assistant||(base?.role==='assistant'?base.name:'Narrator'),text,date:s.date,model:s.model,valid:[],chosen:(base?.chosen??0)+1,temporary:true,poeticWaiting:!!s.poetry&&!s.text&&!s.failure&&!s.stopping,hiddenStreamActive:s.hiddenStreamActive===true,failure:s.failure,recoverable:s.recoverable===true};
 }
 export function beginLive(kind,draft,model,stream=true,targetRow=null){
  if(!working||!worker||(!sourceCount&&!['opening','send'].includes(kind)))return false;
@@ -434,6 +434,12 @@ export function setHiddenStreamActive(active){
  live.hiddenStreamActive=!!active;
  const id=live.target??(live.kind==='opening'?0:live.kind==='send'?sourceCount+1:live.kind==='reply'?sourceCount:sourceCount-1);
  nodes.get(id)?.updateHiddenStream?.(liveRow(id));
+}
+export function setLiveStopping(stopping){
+ if(!live||!!live.stopping===!!stopping)return;
+ live.stopping=!!stopping;
+ const id=live.target??(live.kind==='opening'?0:live.kind==='send'?sourceCount+1:live.kind==='reply'?sourceCount:sourceCount-1);
+ nodes.get(id)?.updateLive?.(liveRow(id));
 }
 export function updateLive(text,model,failure='',recoverable=false){
  if(!live)return;const nextModel=model||live.model;if(live.text===text&&live.model===nextModel&&live.failure===failure&&live.recoverable===recoverable)return;live.text=text;live.model=nextModel;live.failure=failure;live.recoverable=recoverable;updateComposerScene();

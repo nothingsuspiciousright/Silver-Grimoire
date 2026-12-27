@@ -81,11 +81,17 @@ function paintCounter(){
  if(!current||!b){rail.textContent='— / —';meter.style.width='0%';desc.textContent=current?'Нет снимка · нажми ◉':'История не открыта';return}
  rail.textContent='≈'+fmt(b.estimated)+' / '+fmt(b.context);meter.style.width=Math.max(0,Math.min(100,ratio))+'%';desc.textContent=label+' · резерв '+fmt(b.output)+(last?' · '+last.cache:'');
 }
+let orbitController=null,observing=null;
+export function cancelOrbitContext(){
+ if(!orbitController)return;
+ orbitController.abort();orbitController=null;orbitRequest++;orbitState='';
+}
 export async function observeStory(story,force=false){
  const same=current?.id===story?.id&&current?.revision===story?.revision;
- if(same&&!force)return;current=story;local=null;last=null;lastConfirmed=null;orbitState='';orbitRequest++;const n=++epoch;paintCounter();
+ if(same&&(!force||observing?.story===story?.id&&observing?.revision===story?.revision))return;cancelOrbitContext();current=story;local=null;last=null;lastConfirmed=null;orbitState='';orbitRequest++;const n=++epoch;paintCounter();
  if(!story)return;
- try{const data=await get('',story.id);if(n!==epoch)return;last=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode))??null;lastConfirmed=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)&&Number.isSafeInteger(r.usage?.cached_tokens)&&r.usage.cached_tokens>=0)??null;paintCounter()}catch{}
+ const request={story:story.id,revision:story.revision};observing=request;
+ try{const data=await get('',story.id);if(n!==epoch)return;last=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode))??null;lastConfirmed=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)&&Number.isSafeInteger(r.usage?.cached_tokens)&&r.usage.cached_tokens>=0)??null;paintCounter()}catch{}finally{if(observing===request)observing=null}
 }
 export function observePreview(v){
  if(!current||v.versions?.story!==current.id||v.versions?.revision!==current.revision)return;
@@ -95,15 +101,17 @@ export function observePreview(v){
  // Compiler preview is local and never sends a provider request.
 export async function refreshOrbitContext(){
  if(!current)return;
+ cancelOrbitContext();
  const story=current,n=epoch,ticket=++orbitRequest,model=selectedConnection(story.id)?.model??null;
  if($('narrative-draft')?.disabled){orbitState='Расчёт после завершения операции';paintCounter();return}
  orbitState='Локальный расчёт…';paintCounter();
+ const controller=new AbortController();orbitController=controller;
  try{
-  const response=await fetch('/api/spectrum/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:model,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});
+  const response=await fetch('/api/spectrum/preview',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:story.id,revision:story.revision,draft:$('narrative-draft')?.value??'',localTokenizer:true,tokenizerModel:model,promptPostProcessing:selectedConnection(story.id)?.promptPostProcessing??'none'})});
   const v=await response.json();if(n!==epoch||ticket!==orbitRequest||model!==(selectedConnection(story.id)?.model??null))return;
   if(!response.ok||v.versions?.story!==story.id||v.versions?.revision!==story.revision)throw Error(v.error||'Снимок недоступен');
   observePreview(v);
- }catch{if(n===epoch&&ticket===orbitRequest){local=null;orbitState=last?'Последний запрос · расчёт недоступен':'Расчёт недоступен';paintCounter()}}
+ }catch{if(n===epoch&&ticket===orbitRequest){local=null;orbitState=last?'Последний запрос · расчёт недоступен':'Расчёт недоступен';paintCounter()}}finally{if(orbitController===controller)orbitController=null}
 }
 // Export only the already rendered local report, never the compiler payload,
 // draft, prompt, raw tokenizer blocks, or connection configuration.

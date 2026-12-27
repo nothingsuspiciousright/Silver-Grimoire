@@ -18,7 +18,7 @@ function mountQuickReplyToggle(parent){
  label.append(input);row.append(label,status);parent.append(row);
 }
 
-export async function replyRequest(body){const r=await fetch('/api/quick-replies',body===undefined?{headers,cache:'no-store'}:{method:'POST',headers,body:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}
+export async function replyRequest(body,{signal}={}){const r=await fetch('/api/quick-replies',body===undefined?{headers,cache:'no-store',signal}:{method:'POST',headers,body:JSON.stringify(body),signal}),v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}
 export function commandReference(parent){const list=el('div','quick-command-reference');for(const [command,description] of commandHelp){const row=el('div','variable-help');row.append(el('code','',command),el('small','muted',description));list.append(row)}parent.append(list)}
 export function mountScriptWorkshop(parent){
  const root=el('details','panel-card');root.append(el('summary','','✧ Celestial Workshop · STscript'));
