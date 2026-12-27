@@ -219,7 +219,7 @@ test('Prompt Itemization copies the complete selected branch even from an early 
 
 test('Memory Constellation copies exact historical blocks and the complete snapshot',async({page})=>{
  await page.goto('/');
- const entries=[{source:'memory:verified',text:'First line.\nSecond line.\n'.repeat(500),confirmed:true,tokens:500},{source:'memory:archive-hand',text:'Archive text.\nLast line.',confirmed:false}];
+ const entries=[{source:'memory:verified',text:'First line.\nSecond line.\n'.repeat(500),confirmed:true,tokens:500},{source:'memory:archive-hand',text:'Archive text.\nLast line.',confirmed:false},{source:'memory:scene-recall',text:'Exact scene excerpt.\nHistorical narrator context.',confirmed:true,tokens:20}];
  const delivery={mode:'chronicle',generationMode:'send',wireObserved:true,entries};
  await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery}}));
  await page.evaluate(async()=>{
@@ -235,6 +235,10 @@ test('Memory Constellation copies exact historical blocks and the complete snaps
  await expect(archive).not.toHaveAttribute('open','');
  await dialog.getByRole('button',{name:'Копировать Genesis / Anima · подтверждённая память',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>window.__memoryCopied)).toBe(entries[0].text);
+ const scene=dialog.locator('details.memory-delivery-block').nth(2);
+ await expect(scene).toHaveAttribute('open','');
+ await scene.getByRole('button',{name:'Копировать Chronicle · точечное воспоминание сцены',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.__memoryCopied)).toBe(entries[2].text);
  await dialog.getByRole('button',{name:'Копировать весь снимок памяти',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(window.__memoryCopied).variant)).toBe(1);
  expect(await page.evaluate(()=>JSON.parse(window.__memoryCopied).delivery)).toEqual(delivery);

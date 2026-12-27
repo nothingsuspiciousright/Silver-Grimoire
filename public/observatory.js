@@ -614,7 +614,7 @@ export function openMessageItemization(row,story=null){
  const selectedZip=el('div','history-export-actions');selectedZip.append(zipOlder);
  compare.append(copyCurrent,copyComparison,zipActions,selectionNote,selection,copyOlder,selectedZip,saveComparison,reportHelp('swipes'),el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. ZIP содержит тот же JSON в сжатом виде. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
  body.insertBefore(compare,note);
- const label=s=>s==='memory:verified'?'Genesis / Anima · подтверждённая память':s==='memory:world-pulse'?'World Pulse':s==='memory:psyche'?'Psyche · психологическая память':s.startsWith('memory:summary')?'Summary':s.startsWith('memory:recall:')?'Deep Archive · найденное воспоминание':'Chronicle · архивный блок';
+ const label=s=>s==='memory:scene-recall'?'Chronicle · точечное воспоминание сцены':s==='memory:verified'?'Genesis / Anima · подтверждённая память':s==='memory:world-pulse'?'World Pulse':s==='memory:psyche'?'Psyche · психологическая память':s.startsWith('memory:summary')?'Summary':s.startsWith('memory:recall:')?'Deep Archive · найденное воспоминание':'Chronicle · архивный блок';
   function paint(delivery){
    if(!dialog.open||!dialog.isConnected)return;
    if(!delivery){note.textContent='Исторический снимок не сохранён или недоступен. Текущая Хроника не подставляется вместо него.';return}
@@ -632,7 +632,7 @@ export function openMessageItemization(row,story=null){
    for(const entry of entries){
     const block=el('details','panel-card memory-delivery-block'),summary=el('summary',''),heading=el('span','memory-copy-heading',label(entry.source));
     heading.append(memoryCopyIcon('Копировать '+label(entry.source),()=>entry.text,feedback));summary.append(heading);block.append(summary);
-    block.open=entry.source.startsWith('memory:recall:')||entry.source==='memory:verified';
+    block.open=entry.source.startsWith('memory:recall:')||entry.source==='memory:verified'||entry.source==='memory:scene-recall';
     line(block,'Статус',entry.confirmed?'Найдено в отправленном запросе':'Выбрано компилятором · точное присутствие не подтверждено');
     if(Number.isFinite(entry.tokens))line(block,'Токены (оценка)',fmt(entry.tokens));
     block.append(el('p','panel-note',entry.source),el('pre','memory-delivery-text',entry.text));content.append(block);

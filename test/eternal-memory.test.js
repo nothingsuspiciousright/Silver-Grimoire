@@ -37,7 +37,7 @@ test('editing unrelated candidate fields cannot silently rebind stale supporting
 import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {eternalCore,adaptiveRecall,ledgerSnapshot,persistLedgerIndex} from '../lib/eternal-memory.js';
+import {placeSceneRecall,eternalCore,adaptiveRecall,ledgerSnapshot,persistLedgerIndex} from '../lib/eternal-memory.js';
 
 test('Eternal Core classifies protected verified records and unresolved states',()=>{
  const active=[{id:'s',hidden:true,kind:'genesis',category:'event'},{id:'w',kind:'genesis',scope:'current',category:'world'},{id:'a',kind:'anima',scope:'current'},{id:'u',kind:'genesis',uncertainty:'unknown'},{id:'e',kind:'genesis',category:'event'}];
@@ -187,4 +187,29 @@ test('Eternal Doctrine is fixed generation guidance, outside the memory hand and
   assert(!p.messages.some(b=>b.content.includes(LIVING_NARRATIVE_DOCTRINE)||b.content.includes(LIVING_LAYER_IDENTITY)));
  }
  assert.equal(JSON.stringify(state),before);
+});
+
+test('scene recall moves only already selected exact historical excerpts after other memory, without duplication or budget expansion',()=>{
+ const line='[ARCHIVED EXCERPT · volume · m9 · exact selected original prose · historical narrator context, not current state or disclosure]\nAlice placed her brass compass in her satchel.\n[/ARCHIVED EXCERPT]';
+ const verified={role:'system',source:'memory:verified',content:'[VERIFIED MEMORY]\nHIDDEN: narrator only.\n'+line+'\nPRIVATE VERIFIED FACT\n[/VERIFIED MEMORY]'},pulse={role:'system',source:'memory:world-pulse',content:'World state unchanged.'},psyche={role:'system',source:'memory:psyche',content:'Attributed feelings.'};
+ const blocks=[verified,pulse,psyche],r={id:'source',index:9,archiveFragment:true,archiveForeground:true,originalExcerpt:true,line,score:12};
+ const measure=s=>s.length+6,original=blocks.reduce((n,b)=>n+measure(b.content),0);
+ const result=placeSceneRecall(blocks,[r],{measure,budget:original+10});
+ assert.equal(result.blocks.at(-1).source,'memory:scene-recall');assert.equal(result.blocks.at(-1).content,line);
+ assert.equal(result.blocks[0].content,verified.content.replace('\n'+line+'\n','\n'));
+ assert.deepEqual(result.blocks.slice(1,3),[pulse,psyche]);
+ assert.equal(result.blocks.map(b=>b.content).join('\n').split(line).length-1,1);
+ assert.equal(result.total,result.blocks.reduce((n,b)=>n+measure(b.content),0));assert(result.total<=original+10);
+ assert.equal(result.diagnostics.selected,1);
+ for(const test of [
+  {records:[r],budget:original},
+  {records:[r],budget:original+10,reserve:10},
+  {records:[{...r,archiveForeground:false}],budget:original+10},
+  {records:[{...r,line:line+'\n[LATER JOURNAL OUTCOME]'}],budget:original+10},
+  {records:[r],blocks:[verified,{...pulse,content:line}],budget:original+500}
+ ]){
+  const b=test.blocks??blocks,c=placeSceneRecall(b,test.records,{measure,budget:test.budget,reserve:test.reserve??0});
+  assert.deepEqual(c.blocks,b);assert.equal(c.diagnostics.selected,0);
+ }
+ assert.equal(verified.content.includes(line),true);
 });

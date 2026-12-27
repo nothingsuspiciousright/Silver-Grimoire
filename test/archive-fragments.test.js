@@ -150,6 +150,10 @@ test('compiler carries the adjacent NPC fallback into the bounded archive hand f
   assert(p.budget.memoryBudget.delivered<=12000);
   assert(p.memory.evidence.hand.npcFragmentCandidates>0);
   assert(p.memory.evidence.hand.npcFragmentSelected>0);
+  assert(p.memory.evidence.sceneRecall.selected>0);
+  const sceneAt=p.trace.findIndex(x=>x.source==='memory:scene-recall');
+  assert(sceneAt>p.trace.findIndex(x=>x.source==='memory:verified'));
+  assert(p.messages[sceneAt].content.includes(original));
   const wire=p.messages.filter((m,i)=>p.trace[i]?.source?.startsWith('memory:')).map(m=>m.content).join('\n');
   assert(wire.includes(original));
   assert.equal(wire.split(original).length-1,1);

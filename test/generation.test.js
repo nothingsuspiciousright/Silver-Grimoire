@@ -1401,3 +1401,13 @@ test('unilateral relationship labels remain sourced events, not mutual status, i
  assert.match(ECHO_EXTRACT_RULES,/speaker-specific significance/);
  assert.match(ECHO_AUDIT_RULES,/verify significance only for the evidenced speaker\/viewpoint/);
 });
+
+test('historical memory delivery records a separate final scene excerpt exactly once',()=>{
+ const line='[ARCHIVED EXCERPT · volume · m9 · historical narrator context, not current state or disclosure]\nAlice held her brass compass.\n[/ARCHIVED EXCERPT]';
+ const messages=[{role:'system',content:'Verified historical facts.'},{role:'system',content:'World state.'},{role:'system',content:line},{role:'system',content:'Roleplay format.'}];
+ const trace=['memory:verified','memory:world-pulse','memory:scene-recall','preset:main'].map(source=>({source,role:'system',estimatedTokens:30}));
+ const d=createMemoryDelivery({memory:{mode:'chronicle'},messages,trace},'regenerate');
+ confirmMemoryDelivery(d,JSON.stringify({messages:[{role:'system',content:messages.map(x=>x.content).join('\n\n')}]}));
+ assert(d.wireObserved);assert.equal(d.entries.at(-1).source,'memory:scene-recall');assert.equal(d.entries.at(-1).text,line);assert(d.entries.at(-1).confirmed);
+ assert.equal(d.entries.filter(x=>x.text.includes(line)).length,1);
+});
