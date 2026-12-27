@@ -178,7 +178,10 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  const action=a=>run(async()=>{story=await saveMemory(story,a);if(!same())return;await load();status.textContent='✧ Сохранено'});
  async function evidenceRequest(payload){
   liveRun=true;operationText(memoryProgressText(payload.auditOnly?'audit':'candidates','preparing'));live?.begin(payload.auditOnly?'audit':'candidates');
-  const r=await fetch('/api/evidence/extract',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},signal:streamController.signal,body:JSON.stringify({...payload,progress:true})});
+  const owned=payload.auditOnly===true?{story:payload.story,id:crypto.randomUUID().replaceAll('-','')}:null;
+  if(owned)chronicleRun=owned;
+  try{
+  const r=await fetch('/api/evidence/extract',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},signal:streamController.signal,body:JSON.stringify({...payload,progress:true,...(owned?{runId:owned.id}:{})})});
   if(!r.ok||!r.headers.get('content-type')?.includes('application/x-ndjson')){const v=await r.json();if(!r.ok)throw Error(v.error||'Не удалось получить доказательства');operationText('ответ получен · обновление сохранённой памяти');if(v.auditStatus==='deferred')outcome={state:'error',text:'Извлечение сохранено, аудит отложен: '+(v.auditError??'ошибка')};return v}
   const result=await readEvidenceResult(r.body.getReader(),e=>{
    if(e.type==='progress'&&same()){const key=e.stage==='audit'?'audit':'candidates',stage=e.stage==='audit'?'✧ Astral Auditor':'✧ Genesis / Anima';live?.stage(key,e.state,e.characters??0);status.textContent=stage+' · '+({preparing:'подготовка источников',waiting:'ожидание ответа модели',receiving:e.characters>0?'получено '+e.characters+' символов':'ожидание первого символа',saving:'проверка и сохранение'}[e.state]??e.state);operationText(memoryProgressText(key,e.state,e.characters??0))}
@@ -188,6 +191,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    if(e.type==='range'&&same()&&e.to<e.requestedTo)status.textContent='✧ Извлечение #'+e.from+'–'+e.to+' · остальное следующим пакетом';
   });
   operationText('ответ получен · обновление сохранённой памяти');if(result.auditStatus==='deferred')outcome={state:'error',text:'Извлечение сохранено, аудит отложен: '+(result.auditError??'ошибка')};return result;
+  }finally{if(owned&&chronicleRun===owned)chronicleRun=null}
  }
  function auxiliary(host,draft,t,kind){
   const aux=details(host,'✧ Вспомогательная модель');
@@ -334,7 +338,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    note(switches,'Эксперимент: добавляет активные текстовые блоки пресета в запросы Хроники, эпох, кандидатов и аудитора. Служебный формат ответа сохраняет приоритет.');
    const overview=el('p','chronicle-status');overviewNode=overview;overview.setAttribute('role','status');dashboard.append(overview);
    serverAuditHeld=jobState?.evidence?.auditAwaitingConsent===true;
-   remoteStatus=jobState?.evidence?.busy?{busy:true,text:memoryProgressText(jobState.evidence.stage,jobState.evidence.state,jobState.evidence.characters??0)}:jobState?.busy?{busy:true,runId:jobState.runId,stopping:jobState.stopping,text:jobState.stopping?'остановка · сохраняю контрольную точку':jobState.job?.text?memoryProgressText(jobState.job.kind,'receiving',jobState.job.text.length):'сжатие памяти на сервере'}:null;
+   if(jobState?.evidence&&!jobState.error&&!jobState.busy&&!jobState.evidence.busy&&!serverAuditHeld&&!auditReceipt&&!pendingAudit.length&&!pendingRecovery.length)releaseAuditConsent(localStorage,story.id);
+   remoteStatus=jobState?.evidence?.busy?{busy:true,runId:jobState.runId,stopping:jobState.stopping,text:jobState.stopping?'остановка · сохраняю контрольную точку':memoryProgressText(jobState.evidence.stage,jobState.evidence.state,jobState.evidence.characters??0)}:jobState?.busy?{busy:true,runId:jobState.runId,stopping:jobState.stopping,text:jobState.stopping?'остановка · сохраняю контрольную точку':jobState.job?.text?memoryProgressText(jobState.job.kind,'receiving',jobState.job.text.length):'сжатие памяти на сервере'}:null;
    dashboardActions=el('div','chronicle-actions');dashboard.append(dashboardActions);advancedNodes.push(dashboardActions);
    const psycheDispositionCount=(s.evidenceReport?.results??[]).filter(x=>x.status==='psyche-only').length;
    if(psycheDispositionCount)note(dashboard,'✧ Сохранено в Psyche · '+psycheDispositionCount+' · перенос в Anima не нужен, оригиналы сохранены. Повторный аудит не требуется.');

@@ -1083,3 +1083,50 @@ test('Memory Constellation downloads the current, last five and chosen swipes as
  const snapshot=await page.evaluate(async id=>(await fetch('/api/stories/'+id)).json(),fixture.id);
  expect(snapshot.revision).toBe(fixture.revision);
 });
+
+for(const scenario of ['panel','tab','stop','partial','changed'])isolatedTest('Audit background '+scenario+' retains the actual provider request',async({page,context})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ const api=context.request;
+ async function post(path,data){const r=await api.post(origin+'/api/'+path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()}
+ const text='The silver bell rang.';
+ let story=await post('stories',{title:'Background audit '+scenario,text});
+ story=await post('stories/'+story.id,{revision:story.revision,op:'append',text:'The red door opened.'});
+ const mutate=async action=>{story=await post('stories/'+story.id,{revision:story.revision,op:'memory',action});return story};
+ await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await post('chronicle/settings',{revision:0,settings:{profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:false,askBeforeGeneration:false,autoExtractEvidence:false,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,auditorMode:'intelligent'}});
+ await mutate({type:'evidence-batch',origin:'model',kind:'both',from:1,to:2,items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:text,text},...(scenario==='partial'?[{kind:'genesis',category:'event',scope:'current',message:2,quote:'The red door opened.',text:'The red door opened.'}]:[])]});
+ const state=async()=> (await (await api.get(origin+'/api/stories/'+story.id+'/memory',{headers})).json()).memory;
+ const status=async()=> (await (await api.get(origin+'/api/chronicle?story='+story.id,{headers})).json());
+ const candidate=(await state()).candidates[0];expect(candidate).toBeTruthy();
+ const verdict=JSON.stringify({decisions:[{id:candidate.id,decision:'approve',reason:'Exact original event.',privacy:'public'}]});
+ const provider=await backgroundProvider(true,{prefix:verdict.slice(0,10),suffix:verdict.slice(10)});
+ try{
+  await page.evaluate(endpoint=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Loopback',endpoint,model:'mock',stream:false,keyless:true}],selected:'fixture',stories:{}})),provider.endpoint);
+  await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
+  const open=async p=>{await p.locator('#orbit-toggle').click();await p.locator('#orbit-menu [data-panel=memory]').click()};
+  await open(page);
+  await page.getByText('Расширенные настройки',{exact:true}).click();
+  await page.locator('.chronicle-audit-shortcut').click();
+  await expect.poll(()=>provider.calls).toBe(1);expect(provider.payload.stream).toBe(true);
+  await expect.poll(async()=> (await status()).evidence.busy).toBe(true);
+  const runId=(await status()).runId;expect(runId).toMatch(/^[a-f0-9]{32}$/);
+  await page.locator('#panel-close').click();await expect(page.locator('.chronicle-native')).toHaveCount(0);
+  if(scenario==='tab'){await page.close();page=await context.newPage();await page.goto(origin);await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id)}
+  if(scenario==='changed'){const cur=await (await api.get(origin+'/api/stories/'+story.id)).json();await post('stories/'+story.id,{revision:cur.revision,op:'edit',message:cur.rowIds[0],text:'Changed source'});await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id)}
+  await expect.poll(async()=> (await status()).runId).toBe(runId);expect(provider.closed).toBe(false);
+  // A second request must not start or disturb the first.
+  const duplicate=await api.post(origin+'/api/evidence/extract',{headers,data:{story:story.id,revision:story.revision,runId:randomUUID().replaceAll('-',''),auditOnly:true}});expect(duplicate.status()).toBe(409);
+  await open(page);await expect(page.locator('.chronicle-dashboard > .chronicle-status')).toContainText(/аудит/i);
+  if(scenario==='stop'){
+   await page.locator('.chronicle-dashboard').getByRole('button',{name:'Остановить запрос',exact:true}).click();
+   await expect.poll(()=>provider.closed).toBe(true);await expect.poll(async()=> (await status()).busy).toBe(false);expect((await state()).facts).toHaveLength(0);expect((await state()).candidates).toHaveLength(1);
+  }else{
+   provider.finish();await expect.poll(async()=> (await status()).busy).toBe(false);
+   const memory=await state();
+   if(scenario==='changed'){expect(memory.facts).toHaveLength(0);expect((await status()).evidence.auditReceipt).toBeTruthy()}
+   else{expect(memory.facts).toHaveLength(1);expect(memory.candidates).toHaveLength(scenario==='partial'?1:0);expect((await status()).evidence.auditAwaitingConsent).toBe(scenario==='partial');await expect(page.locator('.chronicle-dashboard')).toContainText('фактов: 1');}
+  }
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});

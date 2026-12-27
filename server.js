@@ -503,7 +503,7 @@ const server=createServer(async(req,res)=>{
      const controller=new AbortController();let timer,ownedRun=null;
      try{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
-      if(req.method==='GET'){const story=url.searchParams.get('story'),value=await service.status(story);const run=isChronicle?chronicleRuns.get(story):null;json(res,200,isChronicle?{...value,busy:value.busy||!!run,runId:run?.id??null,stopping:run?.controller.signal.aborted??false,evidence:await extractEvidence.status(story)}:value);return}
+      if(req.method==='GET'){const story=url.searchParams.get('story'),value=await service.status(story);const run=isChronicle?chronicleRuns.get(story):null;const evidence=isChronicle?await extractEvidence.status(story):null;json(res,200,isChronicle?{...value,busy:value.busy||!!run,runId:run?.id??null,stopping:run?.controller.signal.aborted??false,evidence:run?.kind==='audit'?{...evidence,busy:true,stage:evidence.stage??'audit',state:evidence.state??'preparing'}:evidence}:value);return}
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
@@ -544,22 +544,33 @@ const server=createServer(async(req,res)=>{
      finally{clearTimeout(timer);if(ownedRun&&chronicleRuns.get(ownedRun.story)===ownedRun)chronicleRuns.delete(ownedRun.story)}return;
     }
     if(url.pathname==='/api/memory/generate'||url.pathname==='/api/evidence/extract'){
-     const controller=new AbortController();let timer;
+     const controller=new AbortController();let timer,ownedRun=null;
      try{
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>256*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid request');
       const evidence=url.pathname==='/api/evidence/extract';
-      res.on('close',()=>controller.abort());timer=setTimeout(()=>controller.abort(new Error('Timeout')),evidence?1200000:180000);
-      const service=evidence?extractEvidence:generateMemory,localReceipt=evidence&&(body.auditReplay===true||body.auditReplayDiscard===true),connection=localReceipt?undefined:await credentials.resolve(body.connection);
+      const service=evidence?extractEvidence:generateMemory,localReceipt=evidence&&(body.auditReplay===true||body.auditReplayDiscard===true);
+      // Paid audits are owned by their run, not by the browser subscriber.
+      // A receipt replay and older clients retain disconnect cancellation.
+      if(evidence&&chronicleRuns.has(body.story))throw new LibraryError('Операция памяти уже выполняется',409);
+      if(evidence&&body.auditOnly===true&&!localReceipt&&body.runId!==undefined){
+       if(!validChronicleRun(body.story)||!validChronicleRun(body.runId))throw new LibraryError('Invalid audit run',400);
+       if(memoryOperationLocks.has(body.story))throw new LibraryError('Операция памяти уже выполняется',409);
+       if(chronicleCancelled.has(body.story+':'+body.runId))throw new LibraryError('Запрос остановлен',409);
+       ownedRun={id:body.runId,story:body.story,kind:'audit',controller};chronicleRuns.set(body.story,ownedRun);
+       res.setTimeout(0);res.on('error',()=>{});
+      }else res.on('close',()=>controller.abort());
+      timer=setTimeout(()=>controller.abort(new Error('Timeout')),evidence?1200000:180000);
+      const connection=localReceipt?undefined:await credentials.resolve(body.connection);controller.signal.throwIfAborted();
       const streaming=evidence&&body.progress===true;
-      if(streaming){res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.flushHeaders()}
-      const emit=e=>{if(streaming&&!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(e)+'\n')};
+      if(streaming&&!res.destroyed){res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.flushHeaders()}
+      const emit=e=>{if(streaming&&!res.destroyed&&!res.writableEnded){try{res.write(JSON.stringify(e)+'\n')}catch{/* observer detached */}}};
       const result=await service({...body,connection},controller.signal,emit);
       if(!res.destroyed){if(streaming){emit({type:'result',result});res.end()}else json(res,200,result)}
      }catch(e){const message=e instanceof LibraryError?e.message:controller.signal.aborted?'Auxiliary generation stopped or timed out':'Auxiliary generation failed';if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:message});else if(!res.destroyed&&!res.writableEnded){res.write(JSON.stringify({type:'error',message})+'\n');res.end()}}
-     finally{clearTimeout(timer)}return;
+     finally{clearTimeout(timer);if(ownedRun&&chronicleRuns.get(ownedRun.story)===ownedRun)chronicleRuns.delete(ownedRun.story)}return;
     }
     if(url.pathname==='/api/recovery'){
      try{
