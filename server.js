@@ -50,6 +50,7 @@ import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {createLibrary,LibraryError,MAX_BYTES} from './lib/library-store.js';
 import {routes,assertPublicAssets} from './lib/public-assets.js';
+import {createRuntimeWatch} from './lib/runtime-watch.js';
 import {createRequestActivity,activeOperationMessage} from './lib/request-activity.js';
 // Fail before listening, including during an isolated Updater candidate check.
 await assertPublicAssets();
@@ -70,7 +71,7 @@ const sceneFinder=createSceneFinder(narrative,root,{canRun:()=>sceneIndexReady&&
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
 // Local model services follow the persisted shared switch, not story revisions.
 const awakeningReadiness=createAwakeningStatus();
-let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve();
+let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve(),runtimeWatch=null;
 function syncAwakening(settings){
  const desired=settings?.awakeningEnabled??(process.env.STARLIGHT_AWAKENING==='1');
  const task=awakeningQueue.catch(()=>{}).then(async()=>{
@@ -85,7 +86,7 @@ process.once('exit',()=>awakeningModels?.stop());
 for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{
  sceneIndexReady=false;awakeningModels?.stop();
  const deadline=setTimeout(()=>process.exit(code),1500);deadline.unref();
- Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
+ Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close(),runtimeWatch?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
 });
 try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
 const spectrum=createRoleplaySpectrum(root,narrative,identity);
@@ -122,10 +123,11 @@ const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
 const starbridge=createStarbridge(selection.base,{version});
-const requestActivity=createRequestActivity();
+const requestActivity=createRequestActivity({onFinish:x=>runtimeWatch?.request(x)});
+runtimeWatch=createRuntimeWatch({root,active:()=>requestActivity.summary()});
 await cleanTavernTransfers(selection.base).catch(()=>{});
 tavernTransfer=createTavernTransfer(selection.base,{allowLoopback:process.env.STARLIGHT_TEST_FIXTURES==='1',canReceive:()=>!updating&&!checking&&!restarting,beginActivity:()=>{activeRequests++;const activity=requestActivity.begin('POST','/api/migration/tavern/transfer');return {finish(){activeRequests--;activity.finish()}}}});
-function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
+function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close(),runtimeWatch?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
     // Foreground HTTP work always wins over optional derived index maintenance.
@@ -467,6 +469,16 @@ const server=createServer(async(req,res)=>{
     if(url.pathname==='/api/awakening/status'){
      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
      json(res,200,await awakeningReadiness.read());return;
+    }
+    if(url.pathname==='/api/runtime-watch'){
+     try{
+      if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      if(req.method==='GET'){json(res,200,await runtimeWatch.snapshot());return}
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
+      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
+      let value;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+      json(res,200,{recorded:runtimeWatch.browser(value)});
+     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:400,{error:'Runtime Watch unavailable'})}return;
     }
     if(url.pathname==='/api/models/health'){
      try{

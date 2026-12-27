@@ -11,7 +11,7 @@ const fmt=v=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('ru-RU'):'
 const fields={prompt_tokens:'Вход',completion_tokens:'Выход (по API)',total_tokens:'Всего',cached_tokens:'Кеш',cache_creation_tokens:'Создание кеша',reasoning_tokens:'Рассуждения',tool_input_tokens:'Входные данные инструмента'};
 async function get(path,story){const r=await fetch('/api/observatory'+path+'?story='+encodeURIComponent(story??''),{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Observatory · HTTP '+r.status);return r.json()}
 function line(host,key,value){const row=el('div','obs-line');row.append(el('span','',key),el('span','',value));host.append(row);return row}
-function download(data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='starlight-observatory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function download(data,filename='starlight-observatory.json'){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 // Explain what each existing export can diagnose, without opening it or making a request.
 const reportGuides={
  request:['Один запрос: лимиты, токены, окончание ответа, поток, сохранение и метки формата.','Почему ответ оборвался, не сохранился или остался без рекапа; где журнал подтверждает проблему, а где данных недостаточно.'],
@@ -291,6 +291,11 @@ async function mountComparison(host,story){
 }
 export function mountObservatory(parent,story){
  const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'),el('p','panel-note','Экспорт локальный: отчёт сам никуда не отправляется. Перед передачей даже числового отчёта проверь названия, адреса и другие метаданные.'));root.append(bar,status,body,exports);parent.append(root);
+ const runtimeStatus=el('p','panel-note');runtimeStatus.setAttribute('role','status');
+ exports.append(button('Скачать диагностику зависаний',async()=>{
+  try{const r=await fetch('/api/runtime-watch',{headers:{'X-Starlight-Import':'1'},signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP '+r.status);download(await r.json(),'starlight-runtime-watch.json');runtimeStatus.textContent='Локальная диагностика сохранена.'}catch{runtimeStatus.textContent='Сервер не ответил. Повтори после восстановления.'}
+ }),el('p','panel-note','Последние задержки интерфейса, сервера и синхронизации моделей. Только числовые метаданные и тип операции; без истории и ключей.'),runtimeStatus);
+
  const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Включить Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Включить Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики.'),traceStatus);root.insertBefore(trace,body);
  toggle.onchange=()=>{try{setConsoleTrace(toggle.checked);traceStatus.textContent=toggle.checked?'✧ Console Trace включён для подключений':'Console Trace выключен'}catch(error){toggle.checked=consoleTraceEnabled();traceStatus.textContent=error.message}};
  let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false;

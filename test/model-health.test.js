@@ -19,3 +19,17 @@ test('Jewproxy status reads exact model IDs and route, no credentials, force ref
  const b={endpoint:'https://jewproxy.tech/proxy/google-ai/v1',key:'private'};
  assert.equal((await modelHealth(b,mock)).status,'ok');await modelHealth(b,mock);assert.equal(calls,1);await modelHealth({...b,force:true},mock);assert.equal(calls,2);
 });
+
+test('malformed large status markup cannot block the server while searching for a closing main tag',()=>{
+ const bad='<main id="providers">'.repeat(70000);
+ const started=performance.now();
+ assert.throws(()=>parseJewproxyHealth(bad),/Provider list absent or incomplete/);
+ assert(performance.now()-started<500,'bounded linear scan');
+ const truncated='<main id="providers"><div class="p"><button data-copy="https://jewproxy.tech/proxy/google-ai"><span class="tag" data-model-id="neon"></span>';
+ assert.throws(()=>parseJewproxyHealth(truncated),/incomplete/);
+});
+
+test('model health does not wait indefinitely for a failed response body to cancel',async()=>{
+ const r=await Promise.race([modelHealth({endpoint:'https://jewproxy.tech',key:'fixture',force:true},async()=>new Response(new ReadableStream({cancel(){return new Promise(()=>{})}}),{status:503})),new Promise((_,reject)=>setTimeout(()=>reject(Error('health remained locked')),250))]);
+ assert.equal(r.status,'http-error');assert.equal(r.httpStatus,503);
+});

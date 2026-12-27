@@ -53,3 +53,9 @@ test('Google AI exposes both protocol routes for the same model without switchin
  }
  assert(calls.includes(base+'/proxy/google-ai/v1beta/models'));
 });
+
+test('a gateway with a stuck response-body cancellation cannot hold model discovery open',async()=>{
+ const cancelNever=()=>new Response(new ReadableStream({cancel(){return new Promise(()=>{})}}),{status:503});
+ const r=await Promise.race([discoverModels({...body,mode:'direct'},new AbortController().signal,async()=>cancelNever()),new Promise((_,reject)=>setTimeout(()=>reject(Error('catalog remained locked by response cancellation')),250))]);
+ assert.deepEqual(r.models,[]);assert(r.errors.length);
+});
