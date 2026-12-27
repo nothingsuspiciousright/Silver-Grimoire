@@ -292,3 +292,37 @@ test('later plans, questions and new requests never displace the observed outcom
  assert.equal(nextCompanion?.id,'bea_second_baked_pie');assert.deepEqual(nextCompanion.known,['Will','Ada']);
  assert.equal(replayAnima(rows).active.find(r=>r.id==='bea_baked_apple_pie')?.text,later);
 });
+
+test('lowering the optional journal ceiling never changes the mandatory states or original audiences',()=>{
+ const {rows,memory,covered}=fixture(220),before=JSON.stringify({rows,memory});
+ const opts={measure:estimate,projectionBudget:24000,coveredSources:covered,query:'Ada asks about the sapphire lighthouse code and the distant station warehouse inventory ledger.',primary:'Ada asks about the sapphire lighthouse code.'};
+ const normal=projectWorldPulse(rows,memory,opts),tight=projectWorldPulse(rows,memory,{...opts,projectionHandTarget:10500});
+ assert(normal.diagnostics.coldHand&&tight.diagnostics.coldHand);
+ assert.equal(tight.diagnostics.coldHand.target,10500);
+ assert(estimate(tight.base)<estimate(normal.base));
+ for(const id of ['deliver_letter','fresh_amber','sapphire_lighthouse'])assert.deepEqual(decode(tight.base).active.find(r=>r.id===id),decode(normal.base).active.find(r=>r.id===id));
+ assert.deepEqual(tight.audienceAnchors,normal.audienceAnchors);
+ assert.equal(JSON.stringify({rows,memory}),before);
+});
+
+test('one shared-cap retry rescues an exhausted contextual hand without dropping mandatory facts',()=>{
+ const {rows,memory,add}=fixture(160);
+ for(let i=0;i<55;i++){
+  const text='Keeper '+i+' currently retains a unique sealed artifact. '+('It is an established restricted inventory constraint for that item and original source. '.repeat(7))+i;
+  const r=add(text),at=rows.length;
+  memory.facts.push({id:'protected-'+i,kind:'anima',category:'object',scope:'current',slot:'object:keeper:'+i,text,quote:text,source:r._memoryRef,message:at,hidden:true,knows:['Keeper '+i]});
+ }
+ for(let i=0;i<4;i++)add('A quiet day passed.');
+ const query='Ada asks about the sapphire lighthouse code and distant station warehouse inventory ledger.';
+ const opts={sceneText:query,contextualCues:[{text:query}],playerName:'Ada',deckPressure:true,adaptiveMandatoryBudget:true};
+ const before=JSON.stringify({rows,memory});
+ const unbalanced=projectMemory(memory,rows,'',query,null,estimate,null,{...opts,worldPulseHandTarget:13200});
+ assert.equal(unbalanced.evidence.composer.selected,0);
+ const improved=projectMemory(memory,rows,'',query,null,estimate,null,opts);
+ assert(!improved.blocked);assert(improved.tokens<=24000);
+ assert(improved.evidence.composer.selected>0);
+ assert(improved.worldPulse.coldHand.target<unbalanced.worldPulse.coldHand.target);
+ const verified=improved.blocks.find(b=>b.source==='memory:verified').content;
+ for(const f of memory.facts)assert(verified.includes(f.text));
+ assert.equal(JSON.stringify({rows,memory}),before);
+});

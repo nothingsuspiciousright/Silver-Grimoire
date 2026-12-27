@@ -203,3 +203,42 @@ test('original source refinement works for a non-clothing detail and does not wi
  assert(p.originalExcerpt);assert.equal(p.originalMessage,10);assert(p.line.includes(sentence));
  assert.deepEqual(p.f.knows,[]);
 });
+
+test('distilled Chronicle accepts plain cited historical bullets and compound headings without exposing neighboring sections',()=>{
+ const plain=['# Entities','Beatrice and Alice.','# Narrative Chronicle','- **Volume 1 [m1–m10]:**',
+  '- '+original,
+  '- Beatrice privately hid the secret collar insignia behind the cupboard [m7].',
+  '- Beatrice sorted stone samples at the station; Alice wrote a letter; Catherine bought a new hat [m3–m4].',
+  '- Beatrice left her green velvet handbag on the table before returning home [m2].',
+  '# Relationships, Preferences & World Rules','- Beatrice enjoys secret silk collar insignias [m7].',
+  '# Hidden Knowledge','- HIDDEN [m7]: private collar insignia [m7].','# Unresolved Threads','An outstanding matter.'].join('\n\n');
+ const read=primary=>archiveHandProjection({stableConfig:{living:true}},[{v:{...v,text:plain},start:0,end:10}],new Map(),estimate,{primary,sceneText:'Алиса и Беатриса дома.',entities}).cards;
+ const cards=read('Алиса спрашивает Беатрису про воротнички.');const fragments=cards.filter(x=>x.archiveFragment);
+ assert.equal(fragments.length,1);assert.equal(fragments[0].f.text,original);assert.deepEqual(fragments[0].sourceRanges,[[9,10]]);
+ assert.equal(fragments[0].f.hidden,true);assert.deepEqual(fragments[0].f.knows,[]);
+ assert(cards.some(x=>x.f.text.startsWith('# Relationships, Preferences & World Rules')));
+ assert(!read('Беатриса смотрела с каменным лицом.').some(x=>x.archiveFragment));
+ assert(!read('Беатриса.').some(x=>x.archiveFragment));
+ assert(!read('Беатриса, выпьем чай.').some(x=>x.archiveFragment));
+ assert(!read('Беатриса, выпьем зелёный чай.').some(x=>x.archiveFragment));
+});
+
+test('a compressed epoch keeps original member excerpts searchable when the distilled text omits the detail',async()=>{
+ const {archiveProjection,epochSnapshot}=await import('../lib/stable-memory.js');
+ const first={id:'first',title:'Early volume',from:1,to:5,source:refs.slice(0,5),text:'# Narrative Chronicle\n\n- '+('Alice walked down an ordinary road. '.repeat(180))+'[m1–m5].'};
+ const second={id:'second',title:'Later volume',from:6,to:10,source:refs.slice(5),text:'# Narrative Chronicle\n\n- **E1 (Thursday)**: '+original+'\n\n- '+('Alice watched the rain. '.repeat(180))+'[m6–m8].'};
+ const epoch={id:'epoch',title:'Epoch',volumes:[first.id,second.id],partitionVersion:2};
+ const state={...emptyMemory(),epochConfig:{enabled:true},stableConfig:{living:true},volumes:[first,second],epochs:[epoch]};
+ const snap=epochSnapshot(state,epoch.id);epoch.distillation={signature:snap.signature,approvedAt:'reviewed',protectionVersion:2,text:'# Narrative Chronicle\n\n- Alice and Beatrice visited the Hart household [m9–m10].'};
+ const accepted=[{v:first,start:0,end:5},{v:second,start:5,end:10}];
+ const request=primary=>archiveProjection(state,accepted,primary,entities,null,[],estimate,null,{deckPressure:true,primary,sceneText:'Алиса и Беатриса разговаривают дома.'});
+ const p=request('Алиса спрашивает Беатрису про воротнички.');
+ assert.equal(p.diag.epochs,1);
+ const fragment=p.cards.find(x=>x.id.startsWith('archive-card:member:second:fragment:'));
+ assert(fragment);assert.equal(fragment.f.text,original);assert.deepEqual(fragment.f.knows,[]);
+ assert(!p.cards.some(x=>x.id==='archive-card:volume:second:0'));
+ const parent=p.cards.find(x=>x.id===fragment.parentCard);assert(parent);
+ const hand=balanceLivingMemory({protectedLines:['core'],optionalRecords:[{...fragment,score:12,archiveForeground:true},{...parent,score:10}],render:(b,s)=>[...b,...s.map(r=>r.line)].join('\n'),measure:estimate,target:24000,archiveOpportunity:true});
+ assert(hand.diagnostics.selectedIds.includes(fragment.id));assert(!hand.diagnostics.selectedIds.includes(parent.id));
+ assert(!request('Алиса просит Беатрису налить чаю.').cards.some(x=>x.archiveFragment));
+});
