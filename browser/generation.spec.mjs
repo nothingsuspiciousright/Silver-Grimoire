@@ -1048,3 +1048,34 @@ for(const scenario of ['panel','tab','stop','review','changed'])isolatedTest('Ch
   expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });
+
+test('Memory Constellation downloads the current, last five and chosen swipes as real ZIP files',async({page})=>{
+ await page.goto('/');
+ const fixture=await page.evaluate(async()=>{
+  const post=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text());return r.json()};
+  let story=await post('/api/stories',{title:'ZIP swipe '+Date.now(),text:'Original',role:'assistant'});
+  let s=await(await fetch('/api/stories/'+story.id)).json(),message=s.rowIds[0];
+  for(let i=1;i<=6;i++)story=await post('/api/stories/'+story.id,{revision:story.revision,op:'alternate',message,text:'Answer '+i+' ✦'});
+  story=await post('/api/stories/'+story.id,{revision:story.revision,op:'select',message,variant:1});
+  const {openMemoryDelivery}=await import('/observatory.js');
+  openMemoryDelivery({id:story.id,revision:story.revision},{id:0,valid:[0,1,2,3,4,5,6],chosen:1,model:'fixture'},message);
+  return {id:story.id,revision:story.revision};
+ });
+ const dialog=page.locator('#memory-delivery');
+ async function downloaded(label,expected){
+  const pending=page.waitForEvent('download');await dialog.getByRole('button',{name:label,exact:true}).click();
+  const download=await pending;expect(await download.failure()).toBeNull();expect(download.suggestedFilename()).toMatch(/\.zip$/);
+  const zip=await openZip(await download.path());let data;try{expect(zip.entries).toHaveLength(1);data=JSON.parse(await zip.buffer(zip.entries[0],16*1024*1024))}finally{await zip.close()}
+  expect(data.format).toBe('Starlight Swipe Memory Comparison v1');expect(data.revision).toBe(fixture.revision);expect(data.chosen).toBe(1);expect(data.variants.map(x=>x.variant)).toEqual(expected);
+  for(const v of data.variants){expect(v.delivery).toBeNull();expect(v.memoryStatus).toBe('unavailable');expect(v.text).toBe(v.variant===0?'Original':'Answer '+v.variant+' ✦')}
+ }
+ await downloaded('Скачать этот свайп и память · ZIP',[1]);
+ await downloaded('Скачать последние пять свайпов и память · ZIP',[2,3,4,5,6]);
+ await dialog.getByLabel('Номера свайпов для сравнения').fill('2, 2');
+ await dialog.getByRole('button',{name:'Скачать выбранные свайпы и память · ZIP',exact:true}).click();await expect(dialog).toContainText('без повторов');
+ await dialog.getByLabel('Номера свайпов для сравнения').fill('7, 1');
+ await downloaded('Скачать выбранные свайпы и память · ZIP',[0,6]);
+ await expect(dialog).toContainText('вариант 2');
+ const snapshot=await page.evaluate(async id=>(await fetch('/api/stories/'+id)).json(),fixture.id);
+ expect(snapshot.revision).toBe(fixture.revision);
+});

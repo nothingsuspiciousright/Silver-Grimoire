@@ -1,4 +1,4 @@
-import {prepareStoryDiagnostic,zipStoryDiagnostic} from './lib/story-diagnostic-export.js';
+import {prepareStoryDiagnostic,zipStoryDiagnostic,swipeComparisonChunks} from './lib/story-diagnostic-export.js';
 import {importArchive} from './lib/archive-import.js';
 import {startAwakeningModels,createAwakeningStatus} from './lib/awakening-models.js';
 import {createQuickReplyStore} from './lib/quick-reply-store.js';
@@ -139,10 +139,12 @@ const server=createServer(async(req,res)=>{
     // must not read or mutate a different library after a supervised restart.
     const browserFetch=req.headers['sec-fetch-dest']==='empty'||['cors','same-origin'].includes(req.headers['sec-fetch-mode']);
     const historyDownload=req.method==='GET'&&/^\/api\/stories\/[a-f0-9]{32}\/history-export$/.test(url.pathname);
-    const suppliedInstance=req.headers['x-starlight-instance']??(historyDownload?url.searchParams.get('instance'):null);
+    const swipeDownload=req.method==='GET'&&url.pathname==='/api/memory-swipe-comparison'&&url.searchParams.get('format')==='zip';
+    const directDownload=historyDownload||swipeDownload;
+    const suppliedInstance=req.headers['x-starlight-instance']??(directDownload?url.searchParams.get('instance'):null);
     const restartProbe=req.method==='GET'&&['/api/update/status','/api/migration/libraries','/api/starbridge/download'].includes(url.pathname);
     if(url.pathname.startsWith('/api/')&&!restartProbe&&
-       (req.headers['x-starlight-instance']!==undefined||browserFetch||historyDownload)&&suppliedInstance!==instance){
+       (req.headers['x-starlight-instance']!==undefined||browserFetch||directDownload)&&suppliedInstance!==instance){
       json(res,409,{code:'STALE_LIBRARY_SESSION',error:'Библиотека или сервер изменились. Сохрани черновик отдельно и обнови страницу.'});return;
     }
     if(url.pathname.startsWith('/api/migration/tavern/')){
@@ -340,7 +342,8 @@ const server=createServer(async(req,res)=>{
     }
     if(url.pathname==='/api/memory-swipe-comparison'){
      try{
-      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'&&!(swipeDownload&&req.headers['sec-fetch-site']==='same-origin'))throw new LibraryError('Local same-origin request required',403);
+      const format=url.searchParams.get('format');if(format!==null&&format!=='zip')throw new LibraryError('Invalid comparison export format',400);
       const story=url.searchParams.get('story'),message=url.searchParams.get('message'),rev=url.searchParams.get('revision');
       if(!/^[a-f0-9]{32}$/.test(story??'')||!/^[a-f0-9]{32}$/.test(message??'')||!/^\d+$/.test(rev??'')||!Number.isSafeInteger(Number(rev)))throw new LibraryError('Invalid historical message');
       res.setHeader('Cache-Control','no-store');
@@ -353,8 +356,12 @@ const server=createServer(async(req,res)=>{
        const record=variant.auditId?await observatory.record(variant.auditId).catch(()=>null):null;
        variant.diagnostic=record?Object.fromEntries(['id','model','protocol','mode','status','startedAt','finishedAt','durationMs','httpStatus','finish','promptPostProcessing','preset','transport','payloadBytes','usage','shape','integrity','cacheUsageAudit','proxyCache'].map(k=>[k,record[k]??null])):null;
       }
-      json(res,200,comparison);
-     }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Historical comparison unavailable'})}return;
+      if(swipeDownload){
+       const stem='starlight-swipe-comparison-'+message+'-r'+Number(rev)+'-'+comparison.variants.length+'-variants';
+       res.writeHead(200,{'Content-Type':'application/zip','Cache-Control':'no-store','Content-Disposition':'attachment; filename="'+stem+'.zip"','X-Content-Type-Options':'nosniff'});
+       await pipeline(Readable.from(zipStoryDiagnostic(swipeComparisonChunks(comparison),stem+'.json')),res);
+      }else json(res,200,comparison);
+     }catch(e){if(!res.headersSent&&!res.destroyed)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Historical comparison unavailable'});else if(!res.destroyed)res.destroy()}return;
     }
     if(url.pathname==='/api/memory-delivery'){
      try{

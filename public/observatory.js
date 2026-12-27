@@ -586,16 +586,33 @@ export function openMessageItemization(row,story=null){
   }catch(e){if(!controller.signal.aborted&&dialog.isConnected)compareStatus.textContent='Не удалось прочитать сравнение · '+e.message}
   finally{copyComparison.disabled=copyOlder.disabled=copyCurrent.disabled=selection.disabled=false}
  }
+ const currentVariant=()=>[valid.includes(row.chosen)?row.chosen:valid[0]];
+ function downloadZip(variants=null){
+  const q=new URLSearchParams({story:story.id,revision:String(story.revision),message,format:'zip',instance:document.querySelector('meta[name="starlight-instance"]')?.content??''});
+  if(variants!==null)q.set('variants',variants.join(','));
+  const a=el('a');a.href='/api/memory-swipe-comparison?'+q;
+  a.download='starlight-swipe-comparison-'+message+'-r'+story.revision+'.zip';
+  // The server streams the compressed historical JSON straight to Downloads.
+  // There is no clipboard, client-side zip library, or large browser Blob.
+  document.body.append(a);a.click();a.remove();
+  compareStatus.textContent='Запрошена загрузка ZIP · '+(variants?.length??Math.min(5,valid.length))+' вариантов';
+ }
  const copyComparison=button('Копировать последние пять свайпов + их память',()=>void copySelected());
- const copyCurrent=button('Копировать всё для диагностики этого свайпа',()=>void copySelected([valid.includes(row.chosen)?row.chosen:valid[0]]));
- const copyOlder=button('Копировать выбранные свайпы',()=>{
+ const copyCurrent=button('Копировать всё для диагностики этого свайпа',()=>void copySelected(currentVariant()));
+ const zipCurrent=button('Скачать этот свайп и память · ZIP',()=>downloadZip(currentVariant()));
+ const zipLast=button('Скачать последние пять свайпов и память · ZIP',()=>downloadZip());
+ function selectedVariants(){
   const value=selection.value.trim();
   if(!/^\d+(?:[\s,]+\d+){0,4}$/.test(value)){compareStatus.textContent='Укажи от одного до пяти номеров через запятую.';return}
   const numbers=value.split(/[\s,]+/).map(Number);
   if(new Set(numbers).size!==numbers.length||numbers.some(n=>!Number.isSafeInteger(n)||n<1||n>valid.length)){compareStatus.textContent='Проверь номера свайпов: от 1 до '+valid.length+', без повторов.';return}
-  void copySelected(numbers.map(n=>valid[n-1]));
- });
- compare.append(copyCurrent,copyComparison,selectionNote,selection,copyOlder,saveComparison,reportHelp('swipes'),el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
+  return numbers.map(n=>valid[n-1]);
+ }
+ const copyOlder=button('Копировать выбранные свайпы',()=>{const selected=selectedVariants();if(selected)void copySelected(selected)});
+ const zipOlder=button('Скачать выбранные свайпы и память · ZIP',()=>{const selected=selectedVariants();if(selected)downloadZip(selected)});
+ const zipActions=el('div','history-export-actions');zipActions.append(zipCurrent,zipLast);
+ const selectedZip=el('div','history-export-actions');selectedZip.append(zipOlder);
+ compare.append(copyCurrent,copyComparison,zipActions,selectionNote,selection,copyOlder,selectedZip,saveComparison,reportHelp('swipes'),el('p','panel-note','Текст, историческая память и сохранённая диагностика каждого выбранного варианта. ZIP содержит тот же JSON в сжатом виде. Если снимка нет, он отмечается как недоступный. Ничего не генерируется заново.'),compareStatus,compareArea);
  body.insertBefore(compare,note);
  const label=s=>s==='memory:verified'?'Genesis / Anima · подтверждённая память':s==='memory:world-pulse'?'World Pulse':s==='memory:psyche'?'Psyche · психологическая память':s.startsWith('memory:summary')?'Summary':s.startsWith('memory:recall:')?'Deep Archive · найденное воспоминание':'Chronicle · архивный блок';
   function paint(delivery){
