@@ -76,3 +76,13 @@ test('historical usage belongs to the selected swipe, not the latest response',(
  assert.deepEqual(readerRow(raw,0,2).usage,{});
  assert.equal(readerRow(raw,0,2).auditId,null);
 });
+
+test('clipboard profile uses only exact variant provenance; legacy or ungenerated rows never inherit it',()=>{
+ const preset={name:'Preset',revision:64},a={generation_preset:preset,generation_connection_profile:'Мой\nпрофиль'},b={generation_preset:preset,generation_connection_profile:'Other'},old={generation_preset:preset};
+ const raw=JSON.stringify({mes:'B',swipes:['A','B','C'],swipe_id:1,extra:b,swipe_info:[{extra:a},{extra:b},{extra:old}]});
+ assert.equal(diagnosticCopy(readerRow(raw,0,0)),'A\n\n[Starlight · Preset: Preset · rev 64 · Connection profile: Мой профиль]');
+ assert.equal(diagnosticCopy(readerRow(raw,0)),'B\n\n[Starlight · Preset: Preset · rev 64 · Connection profile: Other]');
+ assert.equal(diagnosticCopy(readerRow(raw,0,2)),'C\n\n[Starlight · Preset: Preset · rev 64]');
+ assert.equal(diagnosticCopy(readerRow(JSON.stringify({mes:'Old',extra:old}),0)),'Old\n\n[Starlight · Preset: Preset · rev 64]');
+ assert.equal(diagnosticCopy(readerRow(JSON.stringify({mes:'User',is_user:true,extra:a}),0)),'User');
+});

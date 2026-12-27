@@ -1411,3 +1411,26 @@ test('historical memory delivery records a separate final scene excerpt exactly 
  assert(d.wireObserved);assert.equal(d.entries.at(-1).source,'memory:scene-recall');assert.equal(d.entries.at(-1).text,line);assert(d.entries.at(-1).confirmed);
  assert.equal(d.entries.filter(x=>x.text.includes(line)).length,1);
 });
+
+test('connection profile name is captured per generated variant and never enters the prompt or exposes connection fields',async t=>{
+ const {id,n,s,story}=await setup(t);let wire;
+ const {readerRow,diagnosticCopy}=await import('../public/reader-core.js');
+ const generate=createGeneration(n,s,id,async(url,o)=>{wire=JSON.parse(o.body);return success()});
+ const first={...config,profileId:'profile-1',name:'Silver first'};
+ const second={...config,profileId:'profile-1',name:'Silver renamed'};
+ let v=await generate({story:story.id,revision:story.revision,connection:first,draft:'Hello'},signal(),()=>{});
+ let row=(await history(n,v)).at(-1);assert.equal(row.extra.generation_connection_profile,'Silver first');
+ v=await generate({story:v.id,revision:v.revision,connection:second,mode:'regenerate'},signal(),()=>{});
+ row=(await history(n,v)).at(-1);assert.equal(row.extra.generation_connection_profile,'Silver renamed');assert.equal(row.swipe_info[0].extra.generation_connection_profile,'Silver first');
+ assert(!JSON.stringify(wire).includes('Silver first'));assert(!JSON.stringify(wire).includes('Silver renamed'));
+ for(const forbidden of ['test-key','example.invalid','profile-1'])assert(!JSON.stringify(row).includes(forbidden));
+ const message=(await n.snapshot(v.id)).rowIds.at(-1);
+ v=await n.mutate(v.id,{revision:v.revision,op:'select',message,variant:0});row=(await history(n,v)).at(-1);
+ assert.equal(row.extra.generation_connection_profile,'Silver first');assert.match(diagnosticCopy(readerRow(JSON.stringify(row),0)),/Connection profile: Silver first\]$/);
+ v=await n.mutate(v.id,{revision:v.revision,op:'select',message,variant:1});row=(await history(n,v)).at(-1);
+ assert.equal(row.extra.generation_connection_profile,'Silver renamed');
+ v=await generate({story:v.id,revision:v.revision,connection:config,mode:'regenerate'},signal(),()=>{});
+ row=(await history(n,v)).at(-1);assert(!Object.hasOwn(row.extra,'generation_connection_profile'));assert.doesNotMatch(diagnosticCopy(readerRow(JSON.stringify(row),0)),/Connection profile:/);
+ v=await n.mutate(v.id,{revision:v.revision,op:'select',message,variant:0});row=(await history(n,v)).at(-1);assert.equal(row.extra.generation_connection_profile,'Silver first');
+ v=await n.mutate(v.id,{revision:v.revision,op:'select',message,variant:2});row=(await history(n,v)).at(-1);assert(!Object.hasOwn(row.extra,'generation_connection_profile'));
+});

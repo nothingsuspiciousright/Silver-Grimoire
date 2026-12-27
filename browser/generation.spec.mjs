@@ -1292,3 +1292,27 @@ isolatedTest('declined epoch consent is offered once per Chronicle opening; manu
   expect((await memory()).volumes).toHaveLength(2);expect((await memory()).epochs[0].distillation??null).toBeNull();
  }finally{await provider.close()}
 });
+
+isolatedTest('clipboard captures the connection profile used by each actual generated swipe',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {title}=await setupBackgroundStory(page,provider,true);
+  let row=page.locator('.message[data-id="0"]');
+  await row.getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(1);provider.finish();
+  await expect(row.locator('.swipes span')).toHaveText('2 / 2');
+  // Rename the profile after the first response, then reopen the same story.
+  await page.evaluate(()=>{const key='starlight-connections-v1',s=JSON.parse(localStorage.getItem(key));s.profiles[0].name='Second profile';localStorage.setItem(key,JSON.stringify(s))});
+  await reopenBackgroundStory(page,title);row=page.locator('.message[data-id="0"]');
+  await row.getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  await expect.poll(()=>provider.calls).toBe(2);provider.finish();
+  await expect(row.locator('.swipes span')).toHaveText('3 / 3');
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__profileCopy=text}}}));
+  const copy=async()=>{await row.getByRole('button',{name:'Копировать сообщение целиком',exact:true}).click();return await page.evaluate(()=>window.__profileCopy)};
+  expect(await copy()).toContain('Connection profile: Second profile]');
+  await row.getByRole('button',{name:'Предыдущий вариант'}).click();await expect(row.locator('.swipes span')).toHaveText('2 / 3');
+  const first=await copy();expect(first).toContain('Connection profile: Loopback]');expect(first).not.toContain(provider.endpoint);
+  await row.getByRole('button',{name:'Предыдущий вариант'}).click();await expect(row.locator('.swipes span')).toHaveText('1 / 3');
+  expect(await copy()).toBe('Original opening');expect(provider.calls).toBe(2);
+ }finally{await provider.close()}
+});
