@@ -113,3 +113,47 @@ test('independently recalled small archive excerpt receives a bounded opportunit
   assert(tight.diagnostics.selectedTokens+opts.fixed<=opts.target);
  }
 });
+
+test('NPC fallback recalls a connected cited excerpt only when direct player search is empty',()=>{
+ const npcCue='Беатриса говорила, что воротнички и рукава старинной одежды ей нравятся.';
+ const scene='Алиса и Беатриса беседуют в комнате.';
+ const pull=primary=>make(primary,scene,{npcCue}).filter(x=>x.archiveFragment);
+ for(const reply of ['Расскажи подробнее.','"Расскажи подробнее, пожалуйста", — попросила Алиса.','Tell me more.']){
+  const excerpts=pull(reply);
+  assert.equal(excerpts.length,1,reply);
+  assert.equal(excerpts[0].f.text,original);
+  assert.equal(excerpts[0].fragmentCue,'npc');
+  assert.deepEqual(excerpts[0].f.knows,[]);
+  assert(!excerpts[0].line.includes(protectedLine));
+ }
+ for(const reply of ['Алиса.','Давай заварим чай.','Поговорим о работе.'])assert.equal(pull(reply).length,0,reply);
+ const direct=pull('Мне нравятся воротнички, Беатриса.');
+ assert.equal(direct.length,1);
+ assert.equal(direct[0].fragmentCue,undefined);
+ const related=make('Что сказала портниха?',scene,{npcCue:'Портниха показала Беатрисе воротнички. Алиса налила чай.'}).filter(x=>x.archiveFragment);
+ assert.equal(related.length,1);
+ assert.equal(related[0].f.text,original);
+ assert.equal(related[0].fragmentCue,'npc');
+});
+
+test('compiler carries the adjacent NPC fallback into the bounded archive hand for send and swipe',()=>{
+ const rows=Array.from({length:10},(_,i)=>({mes:'Alice and Beatrice were discussing a past event '+i+'.',_memoryRef:refs[i]}));
+ rows.push({mes:'<mobile_header location="Home" date="2005-02-15"/><ru>Беатриса сказала Алисе, что воротнички на старых жакетах очень красивы.</ru><en><details closed><summary>recap</summary>They admired old clothing.</details></en>',_memoryRef:{id:'npc',hash:'npc'}});
+ // Force the full parent to exceed the configured hand without inventing a
+ // new source. Ordinary irrelevant text deliberately has no candidate citation.
+ const large=text.replace(original,('An unrelated description of a landscape and its architecture. '.repeat(1800))+'[m5–m6]. '+original);
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:12000,worldPulseEnabled:false,stableConfig:{enabled:false,living:true,recallBudget:4000,maxRecall:3},volumes:[{...v,text:large,approvedAt:'reviewed'}],entities};
+ const run=(rows,draft,mode)=>compile({rows,memory,preset:defaultPreset(),persona:{name:'Алиса'},settings:{context:64000,output:1500,recapOnly:true,recapDepth:4},draft,generationType:mode,replacementPending:mode==='swipe'});
+ const user={mes:'Расскажи подробнее.',is_user:true,_memoryRef:{id:'reply',hash:'reply'}};
+ for(const p of [run(rows,user.mes,'normal'),run([...rows,user],'','swipe')]){
+  assert.equal(p.blocked,false,p.warnings.join(' '));
+  assert(p.budget.memoryBudget.delivered<=12000);
+  assert(p.memory.evidence.hand.npcFragmentCandidates>0);
+  assert(p.memory.evidence.hand.npcFragmentSelected>0);
+  const wire=p.messages.filter((m,i)=>p.trace[i]?.source?.startsWith('memory:')).map(m=>m.content).join('\n');
+  assert(wire.includes(original));
+  assert.equal(wire.split(original).length-1,1);
+ }
+ const unrelated=run(rows,'Алиса, давай выпьем чай.','normal');
+ assert.equal(unrelated.memory.evidence.hand.npcFragmentCandidates,0);
+});

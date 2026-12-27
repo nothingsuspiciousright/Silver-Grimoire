@@ -222,3 +222,15 @@ test('saved user turn remains the primary topic for regenerate and reply, like o
  assert.deepEqual(shift.denseCues.background,[]);
  assert.equal(shift.calendar.day,null);
 });
+
+test('archive NPC fallback only uses adjacent observed scene, never older cues or explicit scene changes',()=>{
+ const rows=[row('npc','<mobile_header location="Kitchen" date="2005-02-15"/><ru>Beatrice discussed the indigo blazer and ornate collar.</ru>')];
+ const reply='Расскажи подробнее.';
+ assert.match(buildAstralFocus(rows,reply).archiveNpcCue,/indigo blazer/);
+ assert.match(buildAstralFocus([...rows,row('user',reply,{is_user:true})],'').archiveNpcCue,/indigo blazer/);
+ assert.equal(buildAstralFocus(rows,'.').archiveNpcCue,'');
+ assert.equal(buildAstralFocus(rows,'[LOCATION CHANGE - Library]\nРасскажи подробнее.').archiveNpcCue,'');
+ assert.equal(buildAstralFocus([...rows,row('moved','[LOCATION CHANGE - Library]\nРасскажи подробнее.',{is_user:true})],'').archiveNpcCue,'');
+ assert.equal(buildAstralFocus(rows,'[FLASHBACK - Yesterday]\nРасскажи подробнее.').archiveNpcCue,'');
+ assert.equal(buildAstralFocus([...rows,row('older-user','First.',{is_user:true}),row('newer-user',reply,{is_user:true})],'').archiveNpcCue,'');
+});
