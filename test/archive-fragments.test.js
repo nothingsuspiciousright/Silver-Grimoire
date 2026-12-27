@@ -242,3 +242,56 @@ test('a compressed epoch keeps original member excerpts searchable when the dist
  assert(hand.diagnostics.selectedIds.includes(fragment.id));assert(!hand.diagnostics.selectedIds.includes(parent.id));
  assert(!request('Алиса просит Беатрису налить чаю.').cards.some(x=>x.archiveFragment));
 });
+
+test('an explicitly linked earlier arrangement is recallable without pretending it happened',()=>{
+ const plan='At the station, Alice and Beatrice chose the brass compass for the autumn exhibition and agreed to reserve it for collection on Friday [m5–m6].';
+ const topic='- **Autumn railway exhibition**: Alice and Beatrice are preparing the display for the railway exhibition [m5–m6, m9].';
+ const src=['# Narrative Chronicle','- '+plan,'- Alice and Beatrice drank tea after their meeting [m7].','# Unresolved Threads',topic].join('\n\n');
+ const project=(text=src,query='autumn railway exhibition',sceneText='Alice and Beatrice are discussing the railway exhibition.',primary='That looks elegant, Alice.')=>archiveHandProjection({stableConfig:{living:true}},[{v:{...v,text},start:0,end:10}],new Map(),estimate,{primary,query,sceneText,entities}).cards.filter(c=>c.archivePlan);
+ const found=project();assert.equal(found.length,1);const c=found[0];
+ assert.equal(c.f.text,plan);assert.deepEqual(c.sourceRanges,[[5,6]]);assert.deepEqual(c.f.knows,[]);assert(c.f.hidden);
+ assert.match(c.line,/earlier arrangement, not current state or disclosure/);assert.match(c.line,/newer confirmed facts prevail/);assert(!c.line.includes('preparing the display'));
+ assert.equal(project(src,'coffee at home','Alice and Beatrice drink coffee.').length,0);
+ assert.equal(project(src,'autumn railway exhibition','Alice and Beatrice are drinking coffee.').length,0);
+ assert.equal(project(src,'coffee','Alice and Beatrice are discussing the railway exhibition.').length,0);
+ assert.equal(project(src,'autumn railway exhibition','Catherine is discussing the railway exhibition.','That looks elegant, Catherine.').length,0);
+ assert.equal(project(src.replace('agreed to reserve','might agree to reserve')).length,0);
+ assert.equal(project(src.replace('agreed to reserve','secretly agreed to reserve')).length,0);
+ assert.equal(project(src.replace('[m5–m6, m9]','[m8–m9]')).length,0);
+ assert.equal(project(src.replace('[m5–m6, m9]','[m5–m6, m99]')).length,0);
+ assert.equal(project(src.replace('autumn exhibition','watermill repair')).length,0);
+ // A direct detail can also retrieve a joint plan with no topic heading.
+ assert.equal(project(src.split('# Unresolved Threads')[0], 'brass compass', 'Alice and Beatrice discuss a brass compass.', 'Alice, shall we collect the brass compass?').length,1);
+ assert.equal(src.includes(plan),true);
+});
+
+test('shared cap gives a small source-linked plan an opportunity before broad dense recall without displacing due states',()=>{
+ const arrangement={id:'plan',index:1,archiveCard:true,archiveFragment:true,archivePlan:true,archiveForeground:true,sceneEligible:true,score:12,line:'P'.repeat(100)};
+ const due={id:'due',index:2,sceneEligible:true,score:100,temporalPriority:2,line:'D'.repeat(50)};
+ const dense={id:'dense',index:3,sceneEligible:true,score:12,denseForeground:true,denseRank:1,line:'B'.repeat(220)};
+ const render=(b,s)=>[...b,...s.map(x=>x.line)].join('');
+ const result=balanceLivingMemory({protectedLines:['C'.repeat(11700)],optionalRecords:[arrangement,due,dense],render,measure:x=>x.length,target:12000,archiveOpportunity:true});
+ assert(result.diagnostics.selectedIds.includes('due'));assert(result.diagnostics.selectedIds.includes('plan'));assert(result.content.length<=12000);
+ const tight=balanceLivingMemory({protectedLines:['C'.repeat(11880)],optionalRecords:[arrangement,due,dense],render,measure:x=>x.length,target:12000,archiveOpportunity:true});
+ assert.deepEqual(tight.diagnostics.selectedIds,['due']);assert(tight.content.length<=12000);
+});
+
+test('compiler retains arrangement only once on send and saved-user swipe, and respects a new scene',()=>{
+ const plan='At the station, Alice and Beatrice chose the brass compass for the autumn exhibition and agreed to reserve it for collection on Friday [m5–m6].';
+ const t=['# Narrative Chronicle','- '+('An unrelated description of the landscape and its architecture. '.repeat(1800))+'[m1–m4].','- '+plan,'- Alice and Beatrice drank tea after their meeting [m7].','# Unresolved Threads','- **Autumn railway exhibition**: Alice and Beatrice are preparing the display [m5–m6, m9].'].join('\n\n');
+ const archived=refs.map((r,i)=>({mes:'Unrelated source narration '+i,_memoryRef:r}));
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:12000,worldPulseEnabled:false,stableConfig:{living:true},volumes:[{...v,text:t,approvedAt:'reviewed'}],entities};
+ const npc={mes:'<mobile_header location="Station" date="1905-10-12" time="10:00" /><ru>Alice and Beatrice discuss the autumn railway exhibition.</ru><en><details closed><summary>recap</summary>Alice and Beatrice discuss the autumn railway exhibition.</details></en>',_memoryRef:{id:'npc',hash:'npc'}};
+ const rows=[...archived,npc],draft='That looks elegant, Alice.';
+ const run=(rs,d,type)=>compile({rows:rs,memory,preset:defaultPreset(),persona:{name:'Alice'},settings:{context:100000,output:15000,recapOnly:true,recapDepth:4},draft:d,generationType:type,replacementPending:type==='swipe'});
+ for(const [rs,d,type] of [[rows,draft,'normal'],[[...rows,{mes:draft,is_user:true,_memoryRef:{id:'usr',hash:'usr'}}],'','swipe']]){
+  const p=run(rs,d,type);assert.equal(p.blocked,false);
+  assert.equal(p.memory.evidence.hand.planFragmentSelected,1);
+  const memoryWire=p.messages.filter((m,i)=>p.trace[i]?.source?.startsWith('memory:')).map(m=>m.content).join('\n');
+  assert.equal(memoryWire.split('[ARCHIVED PLAN · ').length-1,1);assert(memoryWire.includes(plan));assert(p.budget.memoryBudget.delivered<=24000);
+ }
+ const shift=run(rows,'[LOCATION CHANGE - Beach]\nAlice and Beatrice look out at the sea.','normal');
+ assert.equal(shift.memory.evidence.hand?.planFragmentCandidates??0,0);
+ const stale=rows.slice();stale[4]={...stale[4],_memoryRef:{id:'m5',hash:'changed'}};
+ assert.equal(run(stale,draft,'normal').memory.evidence.hand?.planFragmentSelected??0,0);
+});
