@@ -2181,3 +2181,5 @@ body:not([data-reading=book]) .book-ribbon-control{display:none!important}
 #panel[data-section="automation"] details>summary{cursor:pointer;min-height:34px;line-height:1.45;padding-block:6px;overflow-wrap:anywhere}
 #panel[data-section="automation"] .variable-scope>h3{line-height:1.45;overflow-wrap:anywhere}
 #panel[data-section="automation"] :is(textarea,input:not([type=checkbox]),select,pre){max-width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
+
+.history-export-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:8px}.history-export-actions button{width:100%;min-height:38px;white-space:normal;overflow-wrap:anywhere;text-align:center}

@@ -2,6 +2,8 @@ import {openLegacyArchive} from './fixtures.mjs';
 import {isolatedTest} from './isolated-server.mjs';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {openZip} from '../lib/zip-reader.js';
 test('connection profiles and streamed UI, keys not persisted',async({page})=>{
  const title='Generation '+randomUUID();await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill(title);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('Opening');await expect(page.locator('.message .post-tokens')).toHaveText('≈2t');
@@ -192,6 +194,27 @@ test('Prompt Itemization copies the complete selected branch even from an early 
  const dialog=page.locator('#message-itemization');await dialog.getByRole('button',{name:'Копировать всю историю',exact:true}).click();
  await expect(dialog).toContainText('Вся история скопирована');
  const copied=await page.evaluate(()=>window.__copiedStory);expect(copied).toContain('First selected');expect(copied).toContain('Last message');expect(copied).not.toContain('First original');expect(copied.indexOf('First selected')).toBeLessThan(copied.indexOf('Last message'));
+ // All four options download real revision-bound files, not a virtual
+ // reader window or an uncompressed file named ZIP. Exercise desktop and mobile.
+ let baseline;
+ for(const [label,format,withMemory] of [
+  ['Скачать всю историю · JSON','json',false],['Скачать всю историю · ZIP','zip',false],
+  ['Скачать историю и память · JSON','json',true],['Скачать историю и память · ZIP','zip',true]
+ ]){
+  const pending=page.waitForEvent('download');
+  await dialog.getByRole('button',{name:label,exact:true}).click();
+  const download=await pending;expect(await download.failure()).toBeNull();
+  expect(download.suggestedFilename()).toMatch(new RegExp((withMemory?'-memory':'')+'\\.'+format+'$'));
+  const file=await download.path();let raw;
+  if(format==='zip'){const zip=await openZip(file);try{expect(zip.entries).toHaveLength(1);raw=await zip.buffer(zip.entries[0],16*1024*1024)}finally{await zip.close()}}
+  else raw=await readFile(file);
+  const data=JSON.parse(raw.toString('utf8'));expect(data.format).toBe('Starlight Story Diagnostic v1');
+  expect(data.rows).toHaveLength(2);expect(data.rows[0].mes).toBe('First selected');expect(data.rows[0].swipes).toContain('First original');expect(data.rows[1].mes).toBe('Last message');
+  expect(data.rows.every(r=>r._memoryRef?.id&&r._memoryRef?.hash)).toBe(true);
+  expect(Object.hasOwn(data,'memory')).toBe(withMemory);
+  if(!baseline)baseline=data;else {expect(data.revision).toBe(baseline.revision);expect(data.rows).toEqual(baseline.rows)}
+ }
+
 });
 
 test('Memory Constellation copies exact historical blocks and the complete snapshot',async({page})=>{

@@ -1,3 +1,4 @@
+import {prepareStoryDiagnostic,zipStoryDiagnostic} from './lib/story-diagnostic-export.js';
 import {importArchive} from './lib/archive-import.js';
 import {startAwakeningModels,createAwakeningStatus} from './lib/awakening-models.js';
 import {createQuickReplyStore} from './lib/quick-reply-store.js';
@@ -137,9 +138,11 @@ const server=createServer(async(req,res)=>{
     // Browser documents pin their server instance at HTML load. A stale tab
     // must not read or mutate a different library after a supervised restart.
     const browserFetch=req.headers['sec-fetch-dest']==='empty'||['cors','same-origin'].includes(req.headers['sec-fetch-mode']);
+    const historyDownload=req.method==='GET'&&/^\/api\/stories\/[a-f0-9]{32}\/history-export$/.test(url.pathname);
+    const suppliedInstance=req.headers['x-starlight-instance']??(historyDownload?url.searchParams.get('instance'):null);
     const restartProbe=req.method==='GET'&&['/api/update/status','/api/migration/libraries','/api/starbridge/download'].includes(url.pathname);
     if(url.pathname.startsWith('/api/')&&!restartProbe&&
-       (req.headers['x-starlight-instance']!==undefined||browserFetch)&&req.headers['x-starlight-instance']!==instance){
+       (req.headers['x-starlight-instance']!==undefined||browserFetch||historyDownload)&&suppliedInstance!==instance){
       json(res,409,{code:'STALE_LIBRARY_SESSION',error:'Библиотека или сервер изменились. Сохрани черновик отдельно и обнови страницу.'});return;
     }
     if(url.pathname.startsWith('/api/migration/tavern/')){
@@ -858,6 +861,15 @@ const server=createServer(async(req,res)=>{
        if(req.method==='GET'&&valid&&p.length===5&&p[4]==='diagnostic-check'){
         if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
         json(res,200,await narrative.inspectArchivedSource(id));return;
+       }
+       if(req.method==='GET'&&valid&&p.length===5&&p[4]==='history-export'){
+        if(req.headers['sec-fetch-site']!=='same-origin'&&req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+        const rev=url.searchParams.get('revision'),format=url.searchParams.get('format'),include=url.searchParams.get('memory');
+        if(!/^\d{1,10}$/.test(rev??'')||!['json','zip'].includes(format)||!['0','1'].includes(include))throw new LibraryError('Invalid history export');
+        const revision=Number(rev),withMemory=include==='1',source=await prepareStoryDiagnostic(narrative,id,revision,withMemory);
+        const stem='starlight-history-'+id+'-r'+revision+(withMemory?'-memory':'');
+        res.writeHead(200,{'Content-Type':format==='zip'?'application/zip':'application/json; charset=utf-8','Cache-Control':'no-store','Content-Disposition':'attachment; filename="'+stem+'.'+format+'"','X-Content-Type-Options':'nosniff'});
+        await pipeline(Readable.from(format==='zip'?zipStoryDiagnostic(source(),stem+'.json'):source()),res);return;
        }
        if(req.method==='GET'&&valid&&p.length===5&&p[4]==='diagnostic-export'){
         if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);

@@ -477,7 +477,17 @@ function historyCopyCard(story){
   }catch(e){status.textContent='Не удалось прочитать историю · '+e.message}
   finally{copy.disabled=false}
  });
- card.append(copy,el('p','panel-note','С первого до последнего сообщения · только выбранные варианты · обычный текст.'),status,area);return card;
+ const downloads=el('div','history-export-actions');
+ for(const [label,format,withMemory] of [['Скачать всю историю · JSON','json',false],['Скачать всю историю · ZIP','zip',false],['Скачать историю и память · JSON','json',true],['Скачать историю и память · ZIP','zip',true]]){
+  downloads.append(button(label,()=>{
+   const url='/api/stories/'+encodeURIComponent(story.id)+'/history-export?revision='+encodeURIComponent(story.revision)+'&format='+format+'&memory='+(withMemory?'1':'0')+'&instance='+encodeURIComponent(document.querySelector('meta[name="starlight-instance"]')?.content??'');
+   // Let the browser stream directly to Downloads, without constructing a
+   // large Blob on a mobile device or losing the original click activation.
+   const link=el('a');link.href=url;link.download='starlight-history-'+story.id+'-r'+story.revision+(withMemory?'-memory':'')+'.'+format;document.body.append(link);link.click();link.remove();
+   status.textContent='Запрошена загрузка '+(withMemory?'истории и памяти':'истории')+' · '+format.toUpperCase();
+  }));
+ }
+ card.append(copy,el('p','panel-note','Копирование: с первого до последнего сообщения · только выбранные варианты · обычный текст.'),downloads,el('p','panel-note','Экспорт: все сообщения и свайпы, исходники и номера ревизий. ZIP содержит тот же JSON в сжатом виде. Данные остаются на твоём устройстве.'),status,area);return card;
 }
 export function openMessageItemization(row,story=null){
   document.getElementById('message-itemization')?.close();

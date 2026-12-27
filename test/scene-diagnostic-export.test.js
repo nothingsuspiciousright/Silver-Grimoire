@@ -38,4 +38,12 @@ test('Scene Finder diagnostic download preserves malformed archive bytes and doe
  assert.equal((await fetch(origin+'/api/stories/'+id+'/diagnostic-export?revision=../../file',{headers})).status,400);
  const create=await fetch(origin+'/api/stories',{method:'POST',headers,body:JSON.stringify({title:'Native fixture',text:'Plain text fixture'})});assert.equal(create.status,201);const native=await create.json();
  const raw=await fetch(origin+'/api/stories/'+native.id+'/diagnostic-export?revision='+native.revision,{headers});assert.equal(raw.status,200);assert.match(await raw.text(),/Plain text fixture/);
+ const exportUrl=origin+'/api/stories/'+native.id+'/history-export?revision='+native.revision+'&format=json&memory=1';
+ assert.equal((await fetch(exportUrl)).status,409);
+ assert.equal((await fetch(exportUrl+'&instance='+instance)).status,403);
+ assert.equal((await fetch(exportUrl+'&instance=stale',{headers:{'Sec-Fetch-Site':'same-origin'}})).status,409);
+ assert.equal((await fetch(exportUrl.replace('format=json','format=bad'),{headers})).status,400);
+ const exported=await fetch(exportUrl,{headers});assert.equal(exported.status,200);assert.match(exported.headers.get('content-disposition'),/-memory\.json/);
+ const bundle=await exported.json();assert.equal(bundle.story,native.id);assert.equal(bundle.rows[0].mes,'Plain text fixture');assert(bundle.rows[0]._memoryRef.hash);assert(bundle.memory);
+
 });
