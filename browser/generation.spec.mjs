@@ -1130,3 +1130,30 @@ for(const scenario of ['panel','tab','stop','partial','changed'])isolatedTest('A
   expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });
+
+isolatedTest('local receipt replay displays its actual result instead of an old paid-request error',async({page})=>{
+ await page.goto('/');
+ const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+ async function post(path,data){const r=await page.request.post(origin+'/api/'+path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()}
+ let story=await post('stories',{title:'Receipt replay status',text:'The bell rang.'});
+ story=await post('stories/'+story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await post('stories/'+story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',from:1,to:1,items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:'The bell rang.',text:'The bell rang.'}]}});
+ await post('chronicle/settings',{revision:0,settings:{profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:false,askBeforeGeneration:false,autoExtractEvidence:false,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,auditorMode:'intelligent'}});
+ await page.evaluate(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'fixture',name:'Mock',endpoint:'https://example.invalid/v1',model:'mock',keyless:true}],selected:'fixture',stories:{}})));
+ let offered=false,paid=0,replays=0;
+ await page.route('**/api/chronicle?story=*',async route=>{const response=await route.fetch(),v=await response.json();if(offered)v.evidence={...v.evidence,auditAwaitingConsent:true,auditReceipt:{available:true,count:1,revision:story.revision}};await route.fulfill({response,json:v})});
+ await page.route('**/api/evidence/extract',async route=>{
+  const b=route.request().postDataJSON();
+  if(!b.auditReplay){paid++;offered=true;await route.fulfill({status:409,json:{error:'Evidence extraction · Saved audit verdicts pending'}});return}
+  replays++;expect(b.connection).toBeUndefined();await route.fulfill({json:{revision:story.revision,auditStatus:'partial',auditReplayApplied:0,auditReplayPending:1,report:{results:[{status:'error',reason:'Exact source needs review'}]}}});
+ });
+ await page.reload();await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
+ await page.getByText('Расширенные настройки',{exact:true}).click();await page.locator('.chronicle-audit-shortcut').click();
+ const dashboard=page.locator('.chronicle-dashboard');
+ await expect(dashboard.locator('.chronicle-status').first()).toContainText('Saved audit verdicts pending');
+ await dashboard.getByRole('button',{name:'✦ Применить сохранённый вердикт · без API',exact:true}).click();
+ await expect(dashboard.locator('.chronicle-status').first()).toContainText('осталось 1 · Exact source needs review');
+ await expect(dashboard.locator('.chronicle-status').first()).not.toContainText('Saved audit verdicts pending');
+ expect([paid,replays]).toEqual([1,1]);
+});

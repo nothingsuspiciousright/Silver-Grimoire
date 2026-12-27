@@ -207,3 +207,20 @@ test('Raw response is one-shot, story-scoped, cancellable and does not export th
  assert.equal(o.rawResponseObserver(row,config),null);
  o.armRawResponse(story);assert.equal(o.rawResponse(story),null);
 });
+
+test('slow optional cache measurement never holds a saved reply or a stopped request',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-obs-release-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ let calls=[],release=[];
+ const tokenizer={measure(model,messages,trace,{signal}={}){calls.push(signal);return new Promise((resolve,reject)=>{const aborted=()=>reject(signal.reason);signal.addEventListener('abort',aborted,{once:true});release.push(()=>{signal.removeEventListener('abort',aborted);resolve({status:'local-text',textTokens:77,engine:'fixture'})})})}};
+ const o=createObservatory(root,{tokenizer}),ctx={config:{url:new URL('https://proxy.invalid/v1/chat/completions'),model:'fixture',key:'fixture'},story:'b'.repeat(32),revision:0,mode:'send',preview:{budget:{estimated:20}},mediaCount:0};
+ const payload=JSON.stringify({messages:[{role:'system',content:'Same system'},{role:'user',content:'Stable user'}]});
+ const first=await o.begin(ctx,payload);await o.finish(first,'saved',{});
+ const second=await o.begin(ctx,payload);
+ let timer;const finishFast=async(row,status)=>{try{return await Promise.race([o.finish(row,status,{}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Optional measurement blocked terminal receipt')),1000)})])}finally{clearTimeout(timer)}};
+ await finishFast(second,'saved');
+ assert.equal((await o.record(second.id)).status,'saved');assert.equal(calls.length,1);
+ release.shift()();while(release.length===0)await new Promise(r=>setImmediate(r));release.shift()();
+ for(let i=0;i<100&&(await o.record(second.id)).cachePrecision?.status!=='local-text';i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal((await o.record(second.id)).cachePrecision.systemTokens,77);
+ const third=await o.begin(ctx,payload);await finishFast(third,'stopped');assert(calls.at(-1).aborted);assert.equal((await o.list(ctx.story)).latest.status,'stopped');
+});

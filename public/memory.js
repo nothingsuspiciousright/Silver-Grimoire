@@ -347,14 +347,15 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     note(dashboard,auditReceipt.damaged?'Сохранённый вердикт повреждён; ни одна запись не будет подтверждена автоматически.':'✧ Сохранён уже оплаченный вердикт · '+auditReceipt.count+' записей · можно применить повторно без API.');
     const localReceiptAction=discard=>run(async()=>{
      if(discard&&!confirm('Удалить только сохранённый результат аудита? Кандидаты и оригиналы останутся, но для нового вердикта может понадобиться платный запрос.'))return;
-     const expected={...story};operation={text:discard?'удаление сохранённого вердикта':'локальная проверка сохранённого вердикта · без API',stopping:false};syncOverview();
+     const expected={...story};outcome=null;operation={text:discard?'удаление сохранённого вердикта':'локальная проверка сохранённого вердикта · без API',stopping:false};syncOverview();revealStatus();
      const r=await fetch('/api/evidence/extract',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({story:expected.id,revision:expected.revision,auditOnly:true,...(discard?{auditReplayDiscard:true}:{auditReplay:true})})});
-     const v=await r.json();if(!r.ok)throw Error(v.error||'Локальное восстановление не удалось');
+     const v=await r.json();if(!r.ok){const reason=v.error||'Локальное восстановление не удалось';throw Error(reason.includes('Saved audit receipt sources changed')?'История изменилась после аудита; вердикт сохранён, но не применён.':reason.includes('Saved audit receipt candidate changed')?'Кандидат изменился после аудита; вердикт сохранён, но не применён.':reason.includes('Enable the original audit mode')?'Включи прежний режим аудитора, чтобы применить сохранённый вердикт.':reason)}
      if(!same()||currentStory()?.revision!==expected.revision)return;
      if(v.revision!==expected.revision)story=await adoptMemoryRevision(expected,v.revision);
      if(v.auditStatus==='completed'){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;}
      await load(false,true);
      status.textContent=discard?'✧ Сохранённый вердикт удалён. Кандидаты остались.':v.auditStatus==='no-receipt'?'✧ Сохранённого вердикта больше нет.':'✧ Применено локально: '+(v.auditReplayApplied??0)+' · осталось '+(v.auditReplayPending??0)+(v.auditReplayPending?' · '+(v.report?.results?.find(r=>r.status==='error')?.reason??'решения сохранены для повторной проверки'):'');
+     storedStatus=status.textContent;syncOverview();
     },{singleAudit:true,localRecaps:true});
     if(auditReceipt.available){const b=receiptButton=button(dashboardActions,'✦ Применить сохранённый вердикт · без API',localReceiptAction(false));b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';}
     const discard=button(dashboardActions,'Удалить сохранённый вердикт',localReceiptAction(true));discard.dataset.memoryCheckpoint='true';discard.dataset.memoryManual='true';
@@ -660,6 +661,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const {ranges,batchRecovery,count}=extractionGroup(plans,plan),{manualOnly}=plan;
     const rangeLabel=ranges.map(p=>'#'+p.from+(p.to===p.from?'':'–'+p.to)).join(', ');
     const extractNext=run(async automated=>{
+     if(auditReceipt)throw Error('Сначала примени уже оплаченный вердикт без API.');
      const connection=chronicleConnection(shared.profile.value,story.id);if(!connection)throw Error('Выбери API-профиль Хроники');
      if(automated&&manualOnly)return;
      if(!simpleChain&&!confirm((manualOnly?'Этот диапазон уже запрашивался или был обработан не полностью. Повтор — отдельный платный запрос. ':'')+'Извлечь Genesis и Anima из оставшихся сообщений тома ('+count+' · '+rangeLabel+')? Сначала пробуем весь пакет; остаток потребует отдельного разрешения только при нехватке бюджета. '+(auditorSetting()==='manual'?'Факты требуют ручного утверждения.':'Astral Auditor выполнит дополнительный запрос и применит проверенные факты.')+''))return;
@@ -1098,6 +1100,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   }
   // Once per frozen draft, after the panel has rendered and the prior action has released its lock.
   if(!isBook&&s.mode==='chronicle'&&!s.memoryPaused&&!jobState?.job&&!jobState?.busy&&!jobState?.evidence?.busy&&!jobState?.error){
+   if(auditReceipt)return; // a saved paid verdict must not trigger another paid request
    const evidenceOffer=nextAutomaticEvidence(evidenceOffers,localStorage,story.id,offeredEvidence,{blockedKeys:data.autonomy?.blockedExtractionKeys});
    if(evidenceOffer){nextAutomatic={key:story.id+':'+evidenceOffer.id,button:evidenceOffer.button,seen:offeredEvidence};scheduleAutomatic();return}
    const next=s.draft&&!s.draft.generationJob&&s.chronicleStatus?.state!=='stale-draft'&&automation?.generate('chronicle')?{id:s.draft.id,controls:volumeControls}:!s.draft&&automation?.generate('epoch')?epochOffer:null;
