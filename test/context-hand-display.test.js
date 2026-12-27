@@ -36,3 +36,14 @@ test('Orbit compiler fallback is a disjoint subdivision and historical snapshots
  assert.equal(Object.values(after).reduce((a,b)=>a+b,0),Object.values(before).reduce((a,b)=>a+b,0));
  assert.equal(contextLayerTotals(layers,{memoryInstructionTokens:101}).memoryInstructions,undefined);
 });
+
+test('stored volumes, assembled epochs, whole archive blocks and selected cards coexist',async()=>{
+ const {archiveInventory,archiveOverviewRows}=await import('../public/context-meter-core.js');
+ const state={volumes:[{id:'a'},{id:'b'},{id:'c'}],epochs:[{id:'e1',volumes:['a','b'],distillation:{text:'Epoch'}},{id:'e2',volumes:['c'],distillationDraft:{text:'Draft'}}]};
+ const inventory=archiveInventory(state);assert.deepEqual(inventory,{volumes:3,epochs:2,distilled:1});
+ const budget={archiveInventory:inventory,archiveApplied:{epochs:0,volumes:0},memoryHand:{archiveSelected:0,archiveCandidates:10,protectedSelected:0,protectedCandidates:0}};
+ assert.deepEqual(archiveOverviewRows(budget).map(r=>[r.label,r.value]),[['Тома · сохранено','3'],['Эпохи · сжато / собрано','1 / 2'],['Архивные блоки в контексте','0 эпох · 0 томов'],['Карточки · вошло / доступно','0 / 10']]);
+ assert.equal(archiveOverviewRows(budget,{blocked:true}).length,2);
+ assert.deepEqual(archiveOverviewRows({archiveApplied:{epochs:2,volumes:0}}).map(r=>r.value),['2 эпохи · 0 томов']);
+ assert.equal(archiveInventory({}),null);
+});

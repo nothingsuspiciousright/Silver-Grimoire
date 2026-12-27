@@ -32,3 +32,31 @@ for(const model of ['mock','gemini-4-neon'])test('Astral Orbit shows compiler me
  expect(modelRequests).toBe(0);
  console.log('Orbit '+model+' '+(result.tokenization?.status??'fallback')+' '+tokens+' instruction tokens');
 });
+
+test('Astral Orbit distinguishes persisted archives from zero selected cards',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:'orbit-model',name:'Orbit model',endpoint:'https://example.invalid/v1',model:'mock',keyless:true}],selected:'orbit-model',stories:{}})));
+ let modelRequests=0;await page.route('**/api/generate',route=>{modelRequests++;return route.abort()});
+ await page.goto('/');
+ await page.evaluate(async()=>{
+  const post=async(path,body)=>{const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text());return r.json()};
+  let story=await post('stories',{title:'Orbit archive counts',text:'The bell rang.'});
+  story=await post('stories/'+story.id,{revision:story.revision,op:'append',role:'assistant',text:'The lantern lit.'});
+  story=await post('stories/'+story.id,{revision:story.revision,op:'append',role:'user',text:'Later.'});
+  const mutate=async action=>{story=await post('stories/'+story.id,{revision:story.revision,op:'memory',action})};
+  const mem=async()=> (await(await fetch('/api/stories/'+story.id+'/memory',{headers:{'X-Starlight-Import':'1'}})).json()).memory;
+  await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+  for(let i=1;i<=2;i++){await mutate({type:'volume-draft',from:i,to:i});await mutate({type:'volume-apply',id:(await mem()).draft.id})}
+  const s=await mem();await mutate({type:'epoch',title:'First epoch',volumes:s.volumes.map(v=>v.id)});
+  await(await import('/narrative.js')).openStory(story.id);
+ });
+ let inventory;
+ await page.route('**/api/spectrum/preview',async route=>{const response=await route.fetch(),result=await response.json();inventory=result.budget.archiveInventory;await route.fulfill({response,json:{...result,budget:{...result.budget,archiveApplied:{epochs:0,volumes:0},memoryHand:{archiveSelected:0,archiveCandidates:10,protectedSelected:0,protectedCandidates:0}}}})});
+ await page.locator('#orbit-toggle').click();
+ const row=label=>page.locator('#context-counter .orbit-context-line').filter({has:page.getByText(label,{exact:true})}).locator('.orbit-context-value');
+ await expect(row('Тома · сохранено')).toHaveText('2');
+ expect(inventory).toEqual({volumes:2,epochs:1,distilled:0});
+ await expect(row('Эпохи · сжато / собрано')).toHaveText('0 / 1');
+ await expect(row('Архивные блоки в контексте')).toHaveText('0 эпох · 0 томов');
+ await expect(row('Карточки · вошло / доступно')).toHaveText('0 / 10');
+ expect(modelRequests).toBe(0);
+});

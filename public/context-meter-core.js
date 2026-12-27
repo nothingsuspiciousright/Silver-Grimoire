@@ -49,6 +49,31 @@ export function appliedArchiveLabel(value){
  return n.toLocaleString('ru-RU')+' '+form(n,['эпоха','эпохи','эпох'])+' · '+v.toLocaleString('ru-RU')+' '+form(v,['том','тома','томов']);
 }
 
+// Inventory is a separate snapshot of persisted archive records, regardless
+// of recall selection. Raw volumes remain present when represented by epochs.
+export function archiveInventory(state){
+ if(!Array.isArray(state?.volumes)||!Array.isArray(state?.epochs))return null;
+ const volumes=new Set(state.volumes.map(v=>v?.id).filter(Boolean));
+ const epochs=new Map(state.epochs.filter(e=>e?.id).map(e=>[e.id,e]));
+ return {volumes:volumes.size,epochs:epochs.size,distilled:[...epochs.values()].filter(e=>!!e.distillation).length};
+}
+// Keep known storage and request-local assembly independent. Older snapshots
+// do not imply a zero inventory just because these metadata are absent.
+export function archiveOverviewRows(budget,{blocked=false}={}){
+ const rows=[],i=budget?.archiveInventory,valid=n=>Number.isSafeInteger(n)&&n>=0,fmt=n=>n.toLocaleString('ru-RU');
+ if(i&&[i.volumes,i.epochs,i.distilled].every(valid)&&i.distilled<=i.epochs){
+  rows.push({label:'Тома · сохранено',value:fmt(i.volumes),title:'Исходные утверждённые тома, включая тома внутри эпох.'});
+  rows.push({label:'Эпохи · сжато / собрано',value:fmt(i.distilled)+' / '+fmt(i.epochs),title:'Утверждённые сжатия / все собранные эпохи. Неприменённый черновик не считается сжатой эпохой.'});
+ }
+ if(!blocked){
+  const applied=appliedArchiveLabel(budget?.archiveApplied);
+  if(applied!==null)rows.push({label:'Архивные блоки в контексте',value:applied,title:'Целые представления эпох и самостоятельных томов, без повторного подсчёта томов внутри эпох и извлечённых карточек.'});
+  const hand=budget?.memoryHand;
+  if(memoryHandLabel(hand))rows.push({label:'Карточки · вошло / доступно',value:fmt(hand.archiveSelected)+' / '+fmt(hand.archiveCandidates),title:'Отобранные карточки текущей сборки; остальные записи остаются в архиве.'});
+ }
+ return rows;
+}
+
 // Text-only counts are computed from the compiler's actual allocated blocks.
 // This is not a provider bill: transport may merge messages and add wrappers.
 // Summary is separate only when the budgeted Chronicle hand is active.

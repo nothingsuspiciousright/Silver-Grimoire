@@ -2,7 +2,7 @@ import {previewSwipeMagic} from './narrative-magic.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
 import {selectedConnection,narrativeConnection,consoleTraceEnabled,setConsoleTrace} from './connections.js';
-import {contextSavings,contextLayerTotals,appliedArchiveLabel,orbitTokenLayers,memoryHandLabel} from './context-meter-core.js';
+import {contextSavings,contextLayerTotals,archiveOverviewRows,orbitTokenLayers,memoryHandLabel} from './context-meter-core.js';
 // Local diagnostics, no background polling or inference.
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
@@ -10,7 +10,7 @@ const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;ret
 const fmt=v=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('ru-RU'):'—';
 const fields={prompt_tokens:'Вход',completion_tokens:'Выход (по API)',total_tokens:'Всего',cached_tokens:'Кеш',cache_creation_tokens:'Создание кеша',reasoning_tokens:'Рассуждения',tool_input_tokens:'Входные данные инструмента'};
 async function get(path,story){const r=await fetch('/api/observatory'+path+'?story='+encodeURIComponent(story??''),{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Observatory · HTTP '+r.status);return r.json()}
-function line(host,key,value){const row=el('div','obs-line');row.append(el('span','',key),el('span','',value));host.append(row)}
+function line(host,key,value){const row=el('div','obs-line');row.append(el('span','',key),el('span','',value));host.append(row);return row}
 function download(data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='starlight-observatory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 // Explain what each existing export can diagnose, without opening it or making a request.
 const reportGuides={
@@ -63,9 +63,10 @@ function paintCounter(){
   }
   const instructionRow=extra.find(row=>row.firstChild?.textContent==='Инструкции памяти');
   if(instructionRow)instructionRow.title='Отдельные блоки правил памяти в сборке запроса, без архивов, фактов и подсказок с данными. Локальная токенизация текста или оценка компилятора; не счёт провайдера.';
-  const handLabel=memoryHandLabel(b?.memoryHand);
-  const archiveLabel=local?.blocked?null:handLabel??appliedArchiveLabel(b?.archiveApplied);
-  if(archiveLabel){const memoryRow=extra.find(row=>row.firstChild?.textContent==='Память');if(memoryRow){const detail=el('span','orbit-context-state orbit-archive-applied',archiveLabel);detail.title=handLabel?'В контексте — отобранные карточки. Остальные сохранены в архиве.':(local?'В текущем локально собранном контексте':'В сборке последнего запроса')+' · самостоятельные тома и эпохи, без повторного подсчёта томов внутри эпох и извлечённых фрагментов';extra.splice(extra.indexOf(memoryRow)+1,0,detail)}}
+  const archiveRows=archiveOverviewRows(b,{blocked:!!local?.blocked});
+  const memoryRow=extra.find(row=>row.firstChild?.textContent==='Память');
+  if(memoryRow&&archiveRows.length){const details=archiveRows.map(({label,value,title})=>{const row=el('span','orbit-context-line orbit-archive-detail');row.append(el('span','',label),el('span','orbit-context-value',value));row.title=(local?'Текущий локальный расчёт: ':'Последний запрос: ')+title;return row});extra.splice(extra.indexOf(memoryRow)+1,0,...details)}
+
   const facts=b?.factSelection;
   if(!local?.blocked&&Number.isSafeInteger(facts?.selected)&&Number.isSafeInteger(facts?.total)&&facts.selected>=0&&facts.selected<=facts.total){
    const row=el('span','orbit-context-line');row.append(el('span','','Факты в контексте'),el('span','orbit-context-value',fmt(facts.selected)+' / '+fmt(facts.total)));row.title='Уникальные утверждённые Genesis / Anima в блоке проверенной памяти, включая закрытия и неопределённость. Не считает карточки Хроники и отложенные факты.';extra.push(row);
@@ -122,7 +123,8 @@ function budgetCard(host,b,s,title,{savingsOnly=false,collapsed=false,preset=nul
  if(!savingsOnly){line(card,'Контекст (оценка)','≈ '+fmt(b.estimated)+' / '+fmt(b.context));line(card,'Резерв ответа',fmt(b.output));if(b.safety)line(card,'Запас токенизации',fmt(b.safety));line(card,'Метод подсчёта',b.method??'—');line(card,'Доступно для входа',fmt(b.available));line(card,'История · вошло / исключено',fmt(b.kept)+' / '+fmt(b.dropped));
  if(b.layers){const split=contextLayerTotals(b.layers,b);for(const [k,label] of Object.entries({archive:'Chronicle · архив',verified:'Genesis / Anima · подтверждённая память',summary:'Summary · отдельный блок',worldPulse:'World Pulse · состояние мира',recall:'Deep Archive · дополнительный поиск',history:'Обычная история',fallback:'Восстановленные оригиналы',draft:'Текущий ввод',other:'Пресет, лор и прочее'}))line(card,label,'≈ '+fmt(k==='other'&&split?.memoryInstructions!==undefined?split.instructions:b.layers[k]));if(split?.memoryInstructions!==undefined){line(card,'Инструкции памяти (оценка)','≈ '+fmt(split.memoryInstructions));if(b.memoryHintTokens)line(card,'Подсказки памяти (данные, оценка)','≈ '+fmt(b.memoryHintTokens));}if(b.summaryDelivery==='macro')line(card,'Summary','Внутри блока пресета · учтено в прочем');if(b.summaryDelivery==='not-injected')line(card,'Summary','Не включён в запрос · None без макроса')}if(b.chronicleReserve){line(card,'Chronicle · резерв истории',b.chronicleReserve.percent+'% · ≈ '+fmt(b.chronicleReserve.target));line(card,'Защищённая история / доступно','≈ '+fmt(b.chronicleReserve.required)+' / '+fmt(b.chronicleReserve.available))}
  if(b.factSelection){const f=b.factSelection;line(card,'Факты в контексте · вошло / сохранено',fmt(f.selected)+' / '+fmt(f.total));line(card,'Genesis',fmt(f.genesis?.selected)+' / '+fmt(f.genesis?.total));line(card,'Anima',fmt(f.anima?.selected)+' / '+fmt(f.anima?.total));}
- if(b.memoryBudget){const m=b.memoryBudget;if(Number.isFinite(m.delivered))line(card,'Занято бюджета памяти',fmt(m.delivered)+' t');if(memoryHandLabel(b.memoryHand)){line(card,'Карточки архива · вошло / всего',fmt(b.memoryHand.archiveSelected)+' / '+fmt(b.memoryHand.archiveCandidates));line(card,'Независимые защищённые · вошло / всего',fmt(b.memoryHand.protectedSelected)+' / '+fmt(b.memoryHand.protectedCandidates));line(card,'Архивировано сообщений',fmt(b.memoryHand.covered));}line(card,'Память · базовый бюджет',fmt(m.configured)+' t');line(card,'Память · эффективный бюджет',fmt(m.effective)+' t');line(card,'Расширение обязательной памяти','+'+fmt(m.expansion)+' t');}
+ for(const {label,value,title} of archiveOverviewRows(b)){const row=line(card,label,value);if(row)row.title=title;}
+ if(b.memoryBudget){const m=b.memoryBudget;if(Number.isFinite(m.delivered))line(card,'Занято бюджета памяти',fmt(m.delivered)+' t');if(memoryHandLabel(b.memoryHand)){line(card,'Независимые защищённые · вошло / всего',fmt(b.memoryHand.protectedSelected)+' / '+fmt(b.memoryHand.protectedCandidates));line(card,'Архивировано сообщений',fmt(b.memoryHand.covered));}line(card,'Память · базовый бюджет',fmt(m.configured)+' t');line(card,'Память · эффективный бюджет',fmt(m.effective)+' t');line(card,'Расширение обязательной памяти','+'+fmt(m.expansion)+' t');}
  if(b.memoryPressure){const p=b.memoryPressure;line(card,'Living Memory · доступно / настроено',fmt(p.target)+' / '+fmt(p.configured));if(p.overflow)line(card,'Защищённая память · превышение',fmt(p.overflow));}
  }
  if(s?.summary)line(card,'Summary · память (оценка)','≈ '+fmt(s.summary.tokens)+' · '+s.summary.position);
