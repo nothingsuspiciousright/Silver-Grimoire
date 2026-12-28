@@ -83,3 +83,19 @@ test('grouped active field layouts preserve every row, exact audience and source
  assert.deepEqual(byId(decode(packed)),byId(decode(base)));assert.match(packed,/Compare source indexes for chronology/);
  assert(estimate(packed)+256<estimate(base));assert.equal(JSON.stringify(state),before);
 });
+
+test('lossless journal packing also applies before a first accepted volume without rotating knowledge',()=>{
+ const rows=[];
+ for(let i=0;i<60;i++){
+  const scope=i%3?'KNOWN':'HIDDEN',known=i%3?['Ada North','Bela South']:['Ciro Lane'];
+  const o=add('early_'+i,i%3?'knowledge':'item','Distinct source observation '+i+'.',known,{scope,...(i%3?{}:{lifetime:'persistent'})});
+  rows.push(row(i,o.text,[o]));
+ }
+ const before=JSON.stringify(rows),old=projectWorldPulse(rows,memory,{measure:estimate}),next=projectWorldPulse(rows,memory,{measure:estimate,projectionBudget:24000,coveredSources:new Set()});
+ const sort=xs=>xs.sort((a,b)=>a.id.localeCompare(b.id));
+ assert.deepEqual(sort(decode(next.base)),sort(decode(old.base)));
+ assert.equal(next.diagnostics.coldHand,null);
+ assert(next.diagnostics.metabolism.groupActiveSchemas||next.diagnostics.metabolism.audienceRefs);
+ assert(estimate(next.base)<estimate(old.base));
+ assert.equal(JSON.stringify(rows),before);
+});

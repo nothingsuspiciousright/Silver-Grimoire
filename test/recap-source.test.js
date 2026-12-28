@@ -225,3 +225,14 @@ test('fresh generation from a saved draft rechecks the source and bundles a cand
  for await(const r of reloaded.contextRows(id,saved.revision))stored.push(r.mes);
  assert.deepEqual(stored,[source,'Protected tail']);
 });
+
+test('multiple independent scene clock anchors do not become a false recap detail contradiction',()=>{
+ const raw='<ru>[MEANWHILE - Workshop, 21:03]\nThe crew gathered near the door.</ru>';
+ const recap='At 20:57, the caretaker left. At 21:03 in the workshop, the crew did not know whether the courier had arrived.';
+ const r=row('clock',raw+wrap(recap));
+ assert.equal(recapSource(r).fallback,false);
+ // The supplementary anchor is used only to abstain from a false conflict;
+ // a genuine single changed timestamp still falls back to the original.
+ assert.equal(recapSource(row('wrong',raw+wrap('At 20:57, the crew gathered near the door.'))).reason,'recap-detail');
+ assert.equal(recapSource(row('hypothetical',raw+wrap('At 20:57, the crew gathered. At 21:03, if the gate is open, they may leave.'))).reason,'recap-detail');
+});
