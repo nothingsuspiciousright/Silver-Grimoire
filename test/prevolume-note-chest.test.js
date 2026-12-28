@@ -42,3 +42,27 @@ test('source note offers compete with other optional layers in the shared alloca
  const plan=composeSharedMemory({lines:[],records:[],render:()=>'',recalls:[],recallBlocks:[],episodeLinks:new Map(),experienceLinks:new Map(),recallBudget:4000,maxRecall:3,measure:estimate,target:1000,fixedBlocks:['Protected history. '.repeat(40)],fixedPulse:'',pulseOffer:{layer:'world-pulse',items:[{id:'wp:unrelated',score:100,tier:2,text:'The annual village harvest celebration.'}],render:ids=>ids.size?'The annual village harvest celebration. '.repeat(500):''},noteChestOffer,writing:{content:''},profile:{content:''},speech:()=>({content:'',tokens:0}),primary,scene,entities:[]});
  assert.equal(plan.status,'selected');assert(plan.noteChestIds.size>0);assert(noteChestOffer.select(plan.noteChestIds).content.includes(echo.quote));assert(!plan.wpIds.size);assert(plan.diagnostics.tokens<=1000);
 });
+test('bounded pre-archive continuity shelf preserves source-bound durable profile without pretending it is topical',()=>{
+ const c=prevolumeCatalog(rows,{recent:2}),args={primary:'A quiet conversation about fresh tea.',sceneText:'They sit by the window.',measure:estimate,budget:2500};
+ const ordinary=selectPrevolumeNotes(c,args),safe=selectPrevolumeNotes(c,{...args,preserveContinuity:true});
+ assert(!ordinary.content.includes('lighthouse'));assert(safe.content.includes('lighthouse'));assert(safe.content.includes('declaredAudience'));assert(!safe.content.includes('locked drawer'));assert(!safe.content.includes('laboratory door'));assert(!safe.content.includes('cannot read'));assert(safe.retained>=1);assert(safe.tokens<=2500);
+ const tight=selectPrevolumeNotes(c,{...args,budget:5,preserveContinuity:true});assert.equal(tight.retained,0);assert(tight.retentionDeferred>=1);assert.equal(tight.content,'');
+});
+test('actor-contrast semantic hint requires a distinct source-bound actor and substantive current cue',()=>{
+ const c=prevolumeCatalog(rows,{recent:2}),e=c.entries.find(x=>x.kind==='psyche'&&x.data.text.includes('laboratory door'));assert(e);
+ const primary='Ada considers the neglected expedition plans.';
+ const h={key:e.key,source:e.source,similarity:.83,crossScore:-2,gap:3,denseGap:.01,denseRank:2,admission:'actor-contrast'};
+ const args={primary,measure:estimate,budget:2500,semantic:{query:primary,hits:[h]}};
+ assert(selectPrevolumeNotes(c,args).content.includes('laboratory door'));
+ const positiveCross={...h,similarity:.805,crossScore:1.5};assert(selectPrevolumeNotes(c,{...args,semantic:{query:primary,hits:[positiveCross]}}).content.includes('laboratory door'));
+ assert(!selectPrevolumeNotes(c,{...args,semantic:{query:primary,hits:[{...positiveCross,crossScore:-2}]}}).content.includes('laboratory door'));
+ for(const q of ['Ada.','Bela considers the neglected expedition plans.','They consider the neglected expedition plans.'])assert(!selectPrevolumeNotes(c,{...args,primary:q,semantic:{query:q,hits:[h]}}).content.includes('laboratory door'));
+ const ambiguous={...c,entries:[...c.entries,{...c.entries[0],key:'another',data:{...c.entries[0].data,owner:'Ada South'}}]};
+ assert(!selectPrevolumeNotes(ambiguous,args).content.includes('laboratory door'));
+ assert(!selectPrevolumeNotes(c,{...args,semantic:{query:primary,hits:[{...h,source:{...h.source,hash:'changed'}}]}}).content.includes('laboratory door'));
+});
+test('shared real compiler carries the bounded durable shelf on a quiet scene before a volume; never elevates private events or alters raw evidence',()=>{
+ const p=compile({...opts,draft:'A quiet conversation about fresh tea.',memory:{...memory,sharedAllocatorEnabled:true}});
+ assert(!p.blocked);assert(p.budget.memoryBudget.delivered<=24000);assert(p.memory.prevolumeNotes.retained>=1);const text=p.messages[p.trace.findIndex(t=>t.source==='memory:prevolume-notes')]?.content??'';
+ assert(text.includes('lighthouse'));assert(text.includes('declaredAudience'));assert(!text.includes('locked drawer'));assert(!text.includes('laboratory door'));assert(rows[1].mes.includes('PROFILE'));
+});

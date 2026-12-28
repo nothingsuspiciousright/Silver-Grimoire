@@ -71,6 +71,7 @@ export function archiveOverviewRows(budget,{blocked=false}={}){
   const hand=budget?.memoryHand;
   const chest=budget?.noteChest;
   if(chest&&[chest.selected,chest.parsed,chest.tokens].every(valid))rows.push({label:'Шкатулка · выбрано / записей',value:fmt(chest.selected)+' / '+fmt(chest.parsed)+' · '+fmt(chest.tokens)+' t',title:'Предварительные аннотации по исходным сообщениям, не утверждённые факты.'});
+  if(chest&&valid(chest.retained)&&valid(chest.retentionDeferred)&&chest.retained+chest.retentionDeferred>0)rows.push({label:'Шкатулка · до первого тома',value:fmt(chest.retained)+' / '+fmt(chest.retained+chest.retentionDeferred),title:'Временно сохранённые устойчивые наблюдения о персонажах; при нехватке бюджета остаются в источнике. Не являются утверждёнными фактами.'});
   if(memoryHandLabel(hand))rows.push({label:'Карточки · вошло / доступно',value:fmt(hand.archiveSelected)+' / '+fmt(hand.archiveCandidates),title:'Отобранные карточки текущей сборки; остальные записи остаются в архиве.'});
  }
  return rows;
