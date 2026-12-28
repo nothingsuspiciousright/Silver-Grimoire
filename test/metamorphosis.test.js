@@ -65,3 +65,13 @@ test('Long psychological arcs retain their origin and latest observation even wh
  assert.deepEqual(h.episodes[0].evolution.related.map(x=>x.message),[7,8]);
  assert.equal(h.metamorphosis.reviewedTransitions,0);
 });
+
+test('exact repeated observed arc text does not acquire extra weight through related snapshots',()=>{
+ const h=linkMetamorphosis(psycheHistory([episode('a','belief',1,{readerVisibility:'revealed'}),episode('b','belief',2,{readerVisibility:'revealed'}),episode('c','belief',3,{readerVisibility:'revealed'}),episode('d','belief',4,{readerVisibility:'withheld'})]));
+ const p=selectPsyche(h,'Ada letter',{measure,budget:4000});
+ assert.equal(p.selected.length,1);assert.equal((p.content.match(/Letter interpretation changed\./g)||[]).length,2); // different reader visibility retained
+ assert.match(p.content,/"observations":4/);
+ assert.equal(h.episodes[0].evolution.related.length,2); // no ledger mutation
+ const changed=linkMetamorphosis(psycheHistory([episode('a','belief',1,{readerVisibility:'revealed'}),episode('b','belief',2,{readerVisibility:'revealed',declaredChange:'changed'})]));
+ assert.equal((selectPsyche(changed,'Ada letter',{measure,budget:4000}).content.match(/Letter interpretation changed\./g)||[]).length,2);
+});

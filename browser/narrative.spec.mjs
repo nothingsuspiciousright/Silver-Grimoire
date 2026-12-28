@@ -293,11 +293,13 @@ for(const mode of ['single','mixed','boundary'])test('quick erase proves unchang
 test('Memory Constellation distinguishes original index coverage and admitted passages',async({page})=>{
  await page.goto('/');
  const story='a'.repeat(32),message='b'.repeat(32);
- await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:{mode:'chronicle',generationMode:'send',wireObserved:true,entries:[{source:'memory:archive-hand',tokens:8,confirmed:true,text:'Archive index'}],awakening:{version:1,status:'local-synergy',originalDenseState:'complete',originalDenseCoverage:{rows:40,indexed:12,passages:123,partial:false},originalDenseHits:1}}}}));
+ await page.route('**/api/memory-delivery?*',route=>route.fulfill({json:{delivery:{mode:'chronicle',generationMode:'send',wireObserved:true,entries:[{source:'memory:archive-hand',tokens:8,confirmed:true,text:'Archive index'}],awakening:{version:1,status:'local-synergy',originalDenseState:'complete',originalDenseCoverage:{rows:40,indexed:12,passages:123,partial:false},originalDenseHits:1},narrativeLoops:{version:1,arcs:1,annotationsDeferred:6,historicalPoses:2}}}}));
  await page.evaluate(async ({story,message})=>{const {openMemoryDelivery}=await import('/observatory.js');openMemoryDelivery({id:story,revision:12},{id:150,chosen:1,valid:[0,1],model:'fixture'},message)},{story,message});
  const d=page.getByRole('dialog',{name:'✧ Memory Constellation'});
  await d.getByText('✧ Astral Awakening · диагностика поиска',{exact:true}).click();
  await expect(d).toContainText('Индекс оригиналов · поиск');
  await expect(d).toContainText(/12\s*\/\s*40\s*·\s*123 фрагментов/);
  await expect(d).toContainText('Индекс оригиналов · допущено');
+ await expect(d).toContainText('Повторные наблюдения отложены в проекции истории');
+ await expect(d).toContainText('Прошлые снимки поз обозначены как исторические');
 });
