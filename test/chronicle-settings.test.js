@@ -211,3 +211,14 @@ test('experimental shared memory allocator is a local reversible story setting, 
  a=await reopened.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'shared-allocator',enabled:false}});
  assert.equal((await reopened.memory(a.id)).memory.sharedAllocatorEnabled,false);assert.equal((await reopened.snapshot(a.id)).messages,1);assert.equal((await reopened.snapshot(b.id)).revision,b.revision);
 });
+
+test('prevolume note chest is an independent reversible story preference and preserves source rows',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-note-chest-switch-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root));let a=await n.create({title:'Try chest',text:'First scene'});const b=await n.create({title:'Leave unchanged',text:'Other scene'});
+ assert.equal((await n.memory(a.id)).memory.prevolumeNotesEnabled,false);
+ a=await n.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'prevolume-notes',enabled:true}});
+ assert.equal((await n.memory(a.id)).memory.prevolumeNotesEnabled,true);assert.equal((await n.memory(b.id)).memory.prevolumeNotesEnabled,false);
+ const reopened=createNarrative(root,createLibrary(root));assert.equal((await reopened.memory(a.id)).memory.prevolumeNotesEnabled,true);
+ a=await reopened.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'prevolume-notes',enabled:false}});
+ assert.equal((await reopened.memory(a.id)).memory.prevolumeNotesEnabled,false);assert.equal((await reopened.snapshot(a.id)).messages,1);assert.equal((await reopened.snapshot(b.id)).revision,b.revision);
+});

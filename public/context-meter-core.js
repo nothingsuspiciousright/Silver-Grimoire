@@ -21,11 +21,11 @@ export function contextLayerTotals(layers,budget){
  if(!layers)return null;
  const required=['archive','verified','summary','recall','history','other'];
  if(required.some(k=>!Number.isFinite(layers[k])))return null;
- const optional=['worldPulse','psyche','fallback','draft'];
+ const optional=['worldPulse','psyche','noteChest','fallback','draft'];
  if(optional.some(k=>layers[k]!==undefined&&!Number.isFinite(layers[k])))return null;
  const guidance=budget?.memoryInstructionTokens,hints=budget?.memoryHintTokens??0;
  const split=Number.isFinite(guidance)&&guidance>=0&&Number.isFinite(hints)&&hints>=0&&guidance+hints<=layers.other;
- return {instructions:layers.other-(split?guidance+hints:0),history:layers.history+(layers.fallback??0),memory:layers.archive+layers.verified+layers.summary+layers.recall+(layers.worldPulse??0)+(layers.psyche??0)+(split?hints:0),draft:layers.draft??0,...(split?{memoryInstructions:guidance}:{})};
+ return {instructions:layers.other-(split?guidance+hints:0),history:layers.history+(layers.fallback??0),memory:layers.archive+layers.verified+layers.summary+layers.recall+(layers.worldPulse??0)+(layers.psyche??0)+(layers.noteChest??0)+(split?hints:0),draft:layers.draft??0,...(split?{memoryInstructions:guidance}:{})};
 }
 
 // Only the latest narrative request, not an auxiliary job or an earlier hit.
@@ -69,6 +69,8 @@ export function archiveOverviewRows(budget,{blocked=false}={}){
   const applied=appliedArchiveLabel(budget?.archiveApplied);
   if(applied!==null)rows.push({label:'Архивные блоки в контексте',value:applied,title:'Целые представления эпох и самостоятельных томов, без повторного подсчёта томов внутри эпох и извлечённых карточек.'});
   const hand=budget?.memoryHand;
+  const chest=budget?.noteChest;
+  if(chest&&[chest.selected,chest.parsed,chest.tokens].every(valid))rows.push({label:'Шкатулка · выбрано / записей',value:fmt(chest.selected)+' / '+fmt(chest.parsed)+' · '+fmt(chest.tokens)+' t',title:'Предварительные аннотации по исходным сообщениям, не утверждённые факты.'});
   if(memoryHandLabel(hand))rows.push({label:'Карточки · вошло / доступно',value:fmt(hand.archiveSelected)+' / '+fmt(hand.archiveCandidates),title:'Отобранные карточки текущей сборки; остальные записи остаются в архиве.'});
  }
  return rows;

@@ -432,6 +432,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const living=field(switches,'Умный контекст',global?.livingEnabled??(s.stableConfig?.living===true),'checkbox');
    note(switches,'Подбирает воспоминания для текущей сцены. В спокойных сценах бюджет памяти может снижаться, а при необходимости автоматически растёт до заданного лимита в Memory Foundation, если хватает контекста модели.');
    const unified=field(eternal,'✧ Единый отбор памяти · эксперимент',s.sharedAllocatorEnabled===true,'checkbox');
+   const chest=field(eternal,'✧ Шкатулка аннотаций · эксперимент',s.prevolumeNotesEnabled===true,'checkbox');
+   note(eternal,'Только для этой истории. Технические аннотации из старых рекапов остаются в сохранённых сообщениях и доступны тому и аудиту. В запрос входят выбранные исходные наблюдения; свежие и неоднозначные блоки сохраняют прежний путь. Можно выключить без переаудита.');
    note(eternal,'Только для этой истории, при включённом Умном контексте. Все слои памяти конкурируют за общий остаток бюджета, а обязательные факты и границы знаний защищены. Не заполняет бюджет нерелевантными записями. Можно выключить и вернуться к прежнему отбору без переаудита. Без дополнительных API-запросов.');
    const awakening=field(switches,'✧ Astral Awakening',global?.awakeningEnabled??(s.stableConfig?.awakening===true),'checkbox');
    showAwakeningStatus(switches);
@@ -591,6 +593,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     let committed=false;
     await run(async()=>{story=await saveMemory(story,{type:'shared-allocator',enabled:desired});committed=true;if(same()){await load();status.textContent=desired?'✧ Единый отбор включён для этой истории':'✧ Прежний отбор восстановлен для этой истории'}})();
     if(!committed)unified.checked=previous;
+   };
+   chest.onchange=async()=>{
+    const desired=chest.checked,previous=s.prevolumeNotesEnabled===true;if(busy||!same()){chest.checked=previous;return}
+    let committed=false;
+    await run(async()=>{story=await saveMemory(story,{type:'prevolume-notes',enabled:desired});committed=true;if(same()){await load();status.textContent=desired?'✧ Шкатулка включена для этой истории':'✧ Шкатулка выключена';}},{localRecaps:true})();
+    if(!committed)chest.checked=previous;
    };
    temporalTravel.onchange=async()=>{
     const desired=temporalTravel.checked,previous=s.temporalTravelEnabled===true;if(busy||!same()){temporalTravel.checked=previous;return}

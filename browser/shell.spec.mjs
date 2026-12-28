@@ -614,9 +614,10 @@ test('experimental unified memory switch is opt-in, survives reopening and does 
  await reveal();const toggle=memory.getByRole('checkbox',{name:'✧ Единый отбор памяти · эксперимент',exact:true});
  await expect(toggle).toBeVisible();await expect(toggle).not.toBeChecked();
  await toggle.check();await expect(memory.getByText('✧ Единый отбор включён для этой истории',{exact:true})).toBeVisible();
+ const chest=memory.getByRole('checkbox',{name:'✧ Шкатулка аннотаций · эксперимент',exact:true});await expect(chest).not.toBeChecked();await chest.check();await expect(memory.getByText('✧ Шкатулка включена для этой истории',{exact:true})).toBeVisible();await expect(toggle).toBeChecked();
  await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
  await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
  await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
- await reveal();await expect(toggle).toBeChecked();
+ await reveal();await expect(toggle).toBeChecked();await expect(chest).toBeChecked();await chest.uncheck();await expect(memory.getByText('✧ Шкатулка выключена',{exact:true})).toBeVisible();await expect(toggle).toBeChecked();
  await toggle.uncheck();await expect(memory.getByText('✧ Прежний отбор восстановлен для этой истории',{exact:true})).toBeVisible();
 });
