@@ -23,3 +23,14 @@ test('Passage cache reuses exact vectors, invalidates changed inputs and model i
   await changed.embed(['passage: private original']);assert.equal(changed.stats().hits,0);assert.equal(calls,3);
  }finally{await rm(dir,{recursive:true,force:true})}
 });
+test('an optional original-passage cache can cap its own footprint without changing the ordinary cache',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'semantic-small-cache-')),file=join(dir,'small.json');
+ try{
+  const embed=async texts=>texts.map(()=>vector);
+  const cache=await createPassageCache({file,modelKey:'a'.repeat(64),embed,entryLimit:2,byteLimit:1024*1024});
+  await cache.embed(['passage: alpha','passage: beta','passage: gamma']);await cache.flush({partial:true});
+  const saved=JSON.parse(await readFile(file,'utf8'));assert.equal(saved.entries.length,2);
+  const reopened=await createPassageCache({file,modelKey:'a'.repeat(64),embed,entryLimit:2,byteLimit:1024*1024});
+  await reopened.embed(['passage: alpha','passage: gamma']);assert.equal(reopened.stats().hits,1);assert.equal(reopened.stats().misses,1);
+ }finally{await rm(dir,{recursive:true,force:true})}
+});
