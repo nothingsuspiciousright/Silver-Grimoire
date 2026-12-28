@@ -71,25 +71,25 @@ const sceneFinder=createSceneFinder(narrative,root,{canRun:()=>sceneIndexReady&&
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
 // Local model services follow the persisted shared switch, not story revisions.
 const awakeningReadiness=createAwakeningStatus();
-let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve(),runtimeWatch=null;
+let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve(),runtimeWatch=null,spectrum=null;
 function syncAwakening(settings){
  const desired=settings?.awakeningEnabled??(process.env.STARLIGHT_AWAKENING==='1');
  const task=awakeningQueue.catch(()=>{}).then(async()=>{
   if(desired===awakeningDesired)return;
   awakeningDesired=desired;awakeningReadiness.invalidate();
-  if(!desired){awakeningModels?.stop();awakeningModels=null;return;}
+  if(!desired){awakeningModels?.stop();awakeningModels=null;spectrum?.clearOriginalIndex?.();return;}
   try{awakeningModels=await startAwakeningModels({enabled:true});}catch{awakeningModels=null;awakeningDesired=false;}
  });
  awakeningQueue=task;return task;
 }
 process.once('exit',()=>awakeningModels?.stop());
 for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{
- sceneIndexReady=false;awakeningModels?.stop();
+ sceneIndexReady=false;awakeningModels?.stop();spectrum?.closeOriginalIndex?.();
  const deadline=setTimeout(()=>process.exit(code),1500);deadline.unref();
  Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close(),runtimeWatch?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
 });
 try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
-const spectrum=createRoleplaySpectrum(root,narrative,identity);
+spectrum=createRoleplaySpectrum(root,narrative,identity,{canWarmOriginal:()=>awakeningDesired&&sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting});
 const scriptDialogs=createScriptDialogs();
 const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variableStore,quickReplies,runScriptPreview,spectrum);
 const promptTokenizer=createIsolatedTokenizer();let promptCounting=false;
@@ -127,12 +127,12 @@ const requestActivity=createRequestActivity({onFinish:x=>runtimeWatch?.request(x
 runtimeWatch=createRuntimeWatch({root,active:()=>requestActivity.summary()});
 await cleanTavernTransfers(selection.base).catch(()=>{});
 tavernTransfer=createTavernTransfer(selection.base,{allowLoopback:process.env.STARLIGHT_TEST_FIXTURES==='1',canReceive:()=>!updating&&!checking&&!restarting,beginActivity:()=>{activeRequests++;const activity=requestActivity.begin('POST','/api/migration/tavern/transfer');return {finish(){activeRequests--;activity.finish()}}}});
-function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close(),runtimeWatch?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
+function restartUpdatedServer(){if(restarting)return;restarting=true;spectrum?.closeOriginalIndex?.();server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close(),runtimeWatch?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
     // Foreground HTTP work always wins over optional derived index maintenance.
-    sceneIndexRequests++;sceneFinder.pauseBackground?.();let sceneIndexFinished=false;
-    const finishSceneIndexRequest=()=>{if(sceneIndexFinished)return;sceneIndexFinished=true;sceneIndexRequests--;if(!sceneIndexRequests)sceneFinder.resumeBackground?.()};
+    sceneIndexRequests++;sceneFinder.pauseBackground?.();spectrum.pauseOriginalIndex?.();let sceneIndexFinished=false;
+    const finishSceneIndexRequest=()=>{if(sceneIndexFinished)return;sceneIndexFinished=true;sceneIndexRequests--;if(!sceneIndexRequests){sceneFinder.resumeBackground?.();spectrum.resumeOriginalIndex?.();}};
     res.once('finish',finishSceneIndexRequest);res.once('close',finishSceneIndexRequest);
     const url=new URL(req.url,'http://'+host);
     // Maintenance requires any pre-admission derived-cache write to settle.
@@ -507,7 +507,7 @@ const server=createServer(async(req,res)=>{
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>128*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid request');
-      const saved=await narrative.chronicleSettings.save(body);await syncAwakening(saved.settings);json(res,200,saved);
+      const saved=await narrative.chronicleSettings.save(body);spectrum.clearOriginalIndex?.();await syncAwakening(saved.settings);json(res,200,saved);
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Shared Chronicle settings unavailable'})}return;
     }
     if(url.pathname==='/api/summary'||url.pathname==='/api/chronicle'){
@@ -871,7 +871,7 @@ const server=createServer(async(req,res)=>{
         }));
         json(res,200,value);return;
        }
-       if(req.method==='GET'&&valid&&p.length===4){json(res,200,await narrative.snapshot(id));return}
+       if(req.method==='GET'&&valid&&p.length===4){const value=await narrative.snapshot(id);spectrum.clearOtherOriginalIndex?.(id);json(res,200,value);return}
        if(valid&&p.length===5&&p[4]==='draft'){
         if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
         if(req.method==='GET'){json(res,200,{draft:await drafts.read(id)});return}
@@ -941,7 +941,9 @@ const server=createServer(async(req,res)=>{
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
         if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid body');
         if(id&&generationJobs.hasActiveStory(id))throw new LibraryError('Генерация ещё выполняется. Дождись ответа или останови её.',409);
-        json(res,id?200:201,id?await narrative.mutate(id,body):await narrative.create(body));return;
+        const value=id?await narrative.mutate(id,body):await narrative.create(body);
+        if(!id||['memory','undo','redo','edit','delete','select','alternate','story-trash','branch','clone','identity','regex-reapply-recent','rename-user-history'].includes(body.op))spectrum.clearOriginalIndex?.();
+        json(res,id?200:201,value);return;
        }
        json(res,404,{error:'Not found'});
       }catch(e){if(res.headersSent){res.destroy();return}if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Narrative operation failed',e.code||e.name);json(res,500,{error:'Ошибка рабочей истории'})}}return;
@@ -971,7 +973,7 @@ const server=createServer(async(req,res)=>{
     if(req.method!=='GET'||!route){res.writeHead(404);res.end('Not found');return}
     try{let data=await readFile(new URL('./public/'+route[0],import.meta.url));if(pathname==='/')data=Buffer.from(data.toString('utf8').replace('content="STARLIGHT_INSTANCE_PLACEHOLDER"','content="'+instance+'"').replace('content="STARLIGHT_DRAFT_SCOPE_PLACEHOLDER"','content="'+draftScope+'"').replace('content="STARBRIDGE_PENDING_PLACEHOLDER"','content="'+(await pendingStarbridgeBrowser(selection.base)?'1':'0')+'"'));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors "+(pathname==='/'?"'self'":"'none'")+"; frame-src 'self'; base-uri 'none'"});res.end(data)}
     catch{res.writeHead(500);res.end('Read error')}
-    }finally{activity.finish();activeRequests--;if(!sceneIndexRequests)sceneFinder.resumeBackground?.()}
+    }finally{activity.finish();activeRequests--;if(!sceneIndexRequests){sceneFinder.resumeBackground?.();spectrum.resumeOriginalIndex?.();}}
 });
 // Large local ZIP uploads may take longer than the default five-minute limit.
 server.requestTimeout=3600000;
