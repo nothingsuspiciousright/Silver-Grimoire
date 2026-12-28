@@ -76,3 +76,32 @@ test('real Awakening/compiler pipeline feeds the same independent hit on send, p
   assert.equal(p.memory.evidence.hand.denseOriginalSelected,1,JSON.stringify(p.memory.evidence.hand));
  }
 }));
+
+test('bounded second pass considers distinct source rows only when the first pass has no admission',()=>withIndex(async cacheDir=>{
+ const question='brass compass broken needle?',answer='The brass compass had a broken needle. The traveler put it down.';
+ const text=[...Array.from({length:10},(_,i)=>'The traveler looked at ordinary historical equipment in a crowded harbor, exhibit number '+i+'.'),answer,'Someone folded a blanket.','The room was quiet.','The traveler waited.'];
+ const records=text.map((mes,i)=>({mes:'<ru>'+mes+'</ru>',_memoryRef:{id:'d'+i,hash:sha(mes)}}));
+ const s={...state,volumes:[{id:'diverse',title:'Early history',text:'# Chronicle\n\n- A visit [m1–m11].',source:records.slice(0,11).map(r=>r._memoryRef),from:1,to:11,approvedAt:'reviewed'}]};
+ const cat=originalArchiveDenseRows(s,records);
+ const em=async ts=>ts.map(t=>t.startsWith('query:')?vec(1):vec(t.includes(answer)?.84:.90));
+ const runs=[];const rr=async(q,docs)=>{runs.push(docs);return docs.map(t=>t.includes(answer)?4:-5)};
+ await warm(cacheDir,cat,{embed:em});
+ const r=await searchOriginalSemanticIndex(cat,question,{...opts,cacheDir,embed:em,rerank:rr});
+ assert.equal(r.hits.length,1);assert.equal(r.hits[0].admission,'diverse');assert.equal(r.hits[0].ref.id,'d10');
+ assert.equal(r.widening.candidates,1);assert.equal(runs.length,2);assert(runs[0].every(x=>!x.includes(answer)));assert(runs[1][0].includes(answer));
+ const p=compile({memory:s,rows:records,preset:defaultPreset(),persona:{name:'Traveler'},settings:{context:64000,output:1500},draft:question,linguistic:{originalArchiveDense:r}});
+ assert(p.trace.map((t,i)=>t.source.startsWith("memory:")?p.messages[i].content:"").join("\n").includes(answer));
+ const project=h=>originalSemanticCards(s,[{v:s.volumes[0],start:0,end:11}],{rows:records,primary:question,sceneText:question,linguistic:{originalArchiveDense:h},measure:estimate});
+ assert.equal(project(r).cards.length,1);
+ const forged={...r,hits:[{...r.hits[0],crossGap:-1}]};
+ assert.equal(project(forged).cards.length,0);
+ // A normal confident first pass is kept as-is; no additional local BGE.
+ let calls=0;const known=await searchOriginalSemanticIndex(cat,question,{...opts,cacheDir,embed:em,rerank:async(_,docs)=>{calls++;return docs.map((_,i)=>i===0?5:-8)}});
+ assert(known.hits.length);assert.equal(calls,1);assert.equal(known.widening.state,'not-needed');
+ // A timeout during optional expansion preserves the original empty result.
+ const controller=new AbortController();let count=0;
+ const interrupted=await searchOriginalSemanticIndex(cat,question,{...opts,cacheDir,embed:em,signal:controller.signal,rerank:async(_,docs)=>{if(++count===2){controller.abort();throw Error('aborted')}return docs.map(()=>-5)}});
+ assert.equal(interrupted.hits.length,0);assert.equal(interrupted.widening.state,'deadline');
+ const noTopic=await searchOriginalSemanticIndex(cat,'Warm soup and a quiet evening.',{...opts,cacheDir,embed:em,rerank:rr});
+ assert.equal(noTopic.hits.length,0);assert.equal(noTopic.widening.candidates,0);
+}));
