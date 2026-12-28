@@ -59,3 +59,88 @@ test('validated local semantic evidence may compete without literal recall, but 
  const b=assess([offer('verified','',[x])],{primary:'Alice drinks tea.',scene:'Alice drinks tea.',entities,discontinuity:true});
  assert(!b[0].items[0].eligible);
 });
+
+test('same-tier compact relevant fact wins over a large chapter regardless of identifiers or offer order',()=>{
+ for(const reverse of [false,true])for(const reverseOffers of [false,true]){
+  const broad=item(reverse?'Z-broad':'A-broad',2,100,1300);
+  const exact=item(reverse?'A-exact':'Z-exact',2,100,80);
+  const offers=[offer('archive','',[broad]),offer('verified','',[exact])];
+  if(reverseOffers)offers.reverse();
+  const r=allocateShared({offers,budget:1400,fixed:70,measure});
+  assert.deepEqual(r.selected,[exact.id]);
+  assert.equal(r.tokens,150);
+ }
+});
+
+test('a relevant compact fact survives thirteen same-tier broad cards without a layer quota',()=>{
+ const chapters=Array.from({length:13},(_,i)=>item('chapter-'+i,2,100-i,1500));
+ const exact=item('precise-record',2,86,180);
+ const noise=item('name-only',2,999,20,{eligible:false});
+ const r=allocateShared({offers:[offer('verified','',[...chapters,exact,noise])],budget:24000,fixed:4350,measure,estimateText:measure});
+ assert(r.selected.includes(exact.id));assert(!r.selected.includes(noise.id));
+ assert(r.tokens<=24000);assert(r.selected.filter(id=>id.startsWith('chapter-')).length>0);
+});
+
+test('cost ranking includes closure and only charges already-selected dependencies once',()=>{
+ const proof=item('proof',0,1,1230);
+ const anchor=item('A-short-anchor',2,100,80,{requires:[proof.id]});
+ const fact=item('Z-independent',2,100,100);
+ const offers=[offer('archive','',[anchor,proof]),offer('verified','',[fact])];
+ const r=allocateShared({offers,budget:1400,fixed:70,measure});
+ assert.deepEqual(r.selected,[fact.id]);
+ assert(!r.selected.includes(proof.id));
+ const required={...proof,required:true};
+ const r2=allocateShared({offers:[offer('archive','',[anchor,required]),offer('verified','',[fact])],budget:1400,measure});
+ assert(r2.selected.includes(proof.id));assert(r2.selected.includes(anchor.id));
+ assert(!r2.selected.includes(fact.id));assert.equal(r2.tokens,1310);
+});
+
+test('actual render cost can overrule a misleading small-body estimate and shared headers stay charged',()=>{
+ // The raw anchor itself is tiny but its layer adds a scope header only
+ // when it appears. A real render trial must account for that package.
+ const broad=item('A-tiny-body',2,100,8),exact=item('Z-exact',2,100,80);
+ const r=allocateShared({
+  offers:[{layer:'archive',items:[broad],render:ids=>ids.has(broad.id)?'x'.repeat(1292)+broad.text:''},offer('verified','',[exact])],
+  budget:1400,fixed:70,measure,estimateText:measure
+ });
+ assert.deepEqual(r.selected,[exact.id]);assert.equal(r.tokens,150);
+ assert(r.exactTrials<=4);
+});
+
+test('a cheap low-tier record cannot jump ahead of a stronger evidence package',()=>{
+ const strong=item('strong',3,1,1200),weak=item('weak',1,10000,50);
+ const r=allocateShared({offers:[offer('verified','',[strong]),offer('archive','',[weak])],budget:1270,fixed:70,measure});
+ assert.deepEqual(r.selected,[strong.id]);assert.equal(r.tokens,1270);
+});
+
+test('a layer-specific cap is distinct from exhausted global budget',()=>{
+ const x=item('too-much',2,1,120),y=item('exact',2,1,50);
+ const a={...offer('archive','',[x]),maxTokens:100};
+ const r=allocateShared({offers:[a,offer('verified','',[y])],budget:1000,measure});
+ assert(r.selected.includes(y.id));assert(!r.selected.includes(x.id));
+ assert.equal(r.log.find(x=>x.id==='too-much').reason,'layer-cap');
+});
+
+test('bounded exact lookahead cannot overrun the trial cap',()=>{
+ const lots=Array.from({length:900},(_,i)=>item('fact-'+i,2,900-i,8));
+ const r=allocateShared({offers:[offer('verified','',lots)],budget:10000,measure});
+ assert(r.exactTrials<=512);assert(r.tokens<=10000);assert(r.log.some(x=>x.reason==='trial-limit'));
+});
+
+test('independently ranked semantic foreground retains confidence within its evidence tier',()=>{
+ const chapters=Array.from({length:20},(_,i)=>item('chapter-'+i,2,100-i,900));
+ const facts=Array.from({length:70},(_,i)=>item('verified-'+i,2,70-i,100));
+ const exact=item('exact-meaning',2,0,110,{semanticRank:1});
+ const r=allocateShared({offers:[offer('mixed','',[...chapters,...facts,exact])],budget:10000,fixed:4000,measure});
+ assert(r.selected.includes(exact.id));assert(r.tokens<=10000);
+});
+
+test('only independently validated semantic foreground supplies a confidence rank in the current scene',()=>{
+ const entities=[{id:'alice',en:'Alice',ru:'Алиса'}];
+ const x={id:'verified:fact',text:'Alice handed a brass compass to Beatrice long ago.',score:8,tier:2,semanticForeground:true,semanticRank:1};
+ const y={...x,id:'verified:unproven',semanticForeground:false};
+ const current=assess([offer('verified','',[x,y])],{primary:'Alice thinks of navigation.',scene:'Alice thinks of navigation.',entities,discontinuity:false})[0].items;
+ assert.equal(current[0].semanticRank,1);assert.equal(current[1].semanticRank,null);
+ const shifted=assess([offer('verified','',[x,y])],{primary:'Alice drinks tea.',scene:'Alice drinks tea.',entities,discontinuity:true})[0].items;
+ assert(shifted.every(c=>c.semanticRank===null));assert(shifted.every(c=>!c.eligible));
+});
