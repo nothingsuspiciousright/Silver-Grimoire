@@ -131,3 +131,41 @@ test('multiple inflections of the same name or object never constitute two indep
  const rs=rows.slice();rs[4]=row(4,'Компас лежал на подоконнике. Вчера над компасом работал мастер.');
  assert.equal(pull({rows:rs,primary:'компас компасом'}).cards.length,0);
 });
+
+test('near-identical historical sources are distinguished only by an actual additional matched cue',()=>{
+ const alt=rows.slice();
+ alt[4]=row(4,'The traveler returned the brass compass inside a padded canvas satchel to the guide near the station.');
+ alt[7]=row(7,'The traveler borrowed the brass compass inside a padded canvas satchel from the guide near the station.');
+ const broad=pull({rows:alt,primary:'brass compass and padded canvas satchel'});
+ assert.equal(broad.cards.length,2,JSON.stringify(broad.cards));
+ const exact=pull({rows:alt,primary:'returned brass compass and padded canvas satchel'});
+ assert.equal(exact.cards.length,1,JSON.stringify(exact.cards));
+ assert.equal(exact.cards[0].originalMessage,5);
+ assert(exact.diag.distinguishedDeferred>=1);
+ const pool=pull({rows:alt,primary:'brass compass and padded canvas satchel',returnPool:true});
+ assert(pool.pool.some(c=>c.originalMessage===5)&&pool.pool.some(c=>c.originalMessage===8));
+});
+
+test('an extra cue in an unrelated neighboring sentence must not suppress a competing historical episode',()=>{
+ const alt=rows.slice();
+ alt[4]=row(4,'The traveler set the brass compass inside a padded canvas satchel beside the old guide near the quiet village station before the journey.');
+ alt[7]=row(7,'The traveler set the brass compass inside a padded canvas satchel beside the old guide near the quiet village station before the journey. The caretaker returned an umbrella.');
+ const r=pull({rows:alt,primary:'returned brass compass and padded canvas satchel'});
+ assert(r.cards.some(c=>c.originalMessage===5),JSON.stringify(r.cards));
+ assert(r.cards.some(c=>c.originalMessage===8),JSON.stringify(r.cards));
+});
+
+test('compiler keeps the precise action rather than its near-duplicate in send and swipe without raising the memory budget',()=>{
+ const alt=rows.slice();
+ alt[4]=row(4,'The traveler returned the brass compass inside a padded canvas satchel to the guide near the station.');
+ alt[7]=row(7,'The traveler borrowed the brass compass inside a padded canvas satchel from the guide near the station.');
+ for(const mode of ['send','swipe']){
+  const input={preset:defaultPreset(),memory:state,rows:alt,draft:'returned brass compass and padded canvas satchel',generationType:mode,persona:{name:'Traveler'},settings:{context:64000,output:1500},sharedMemoryAllocator:true};
+  const p=compile(input),ambiguous=compile({...input,draft:'brass compass and padded canvas satchel'});
+  const hand=p.memory.evidence?.hand,ids=hand?.selectedIds??[];
+  assert(ids.some(x=>x.startsWith('archive-card:original:m5:')),JSON.stringify(ids));
+  assert(!ids.some(x=>x.startsWith('archive-card:original:m8:')),JSON.stringify(ids));
+  assert(p.budget.memoryBudget.delivered<=ambiguous.budget.memoryBudget.delivered);
+  assert.equal(p.blocked,false);
+ }
+});
