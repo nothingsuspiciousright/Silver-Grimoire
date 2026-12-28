@@ -263,3 +263,29 @@ test('quick erase spans separate narration and dialogue blocks and undo restores
  await row.locator('.quick-erase-undo').click();await expect(body.locator('.celestial-whisper')).toHaveCount(2);
  await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(source);
 });
+
+for(const mode of ['single','mixed','boundary'])test('quick erase proves unchanged native '+mode+' selection',async({page})=>{
+ if(mode!=='boundary')await page.addInitScript(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([{name:'Other paragraph display only',pattern:'Old label',flags:'g',replacement:'New display label',enabled:true}])));
+ const first='A traveler⠀put the silver box on the table.',second='She paused. ~~Remove this note.~~ Then she walked away.';
+ const source='<mobile_header location="Archive" />\n<ru>Old label.\n\n'+first+'\n\n'+second+'\n[MEANWHILE - END]\nFinish.</ru>\n<!--SC_MEMORY\nNOTE: Keep exact.\n-->\n<en><details><summary>recap</summary>Original recap.</details></en>';
+ const expected=source.replace(mode==='mixed'?first+'\n\n'+second:first,'');
+ await page.goto('/');
+ await page.evaluate(async source=>{
+  const post=async(path,data)=>{const r=await fetch('/api/stories'+path,{method:'POST',headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},body:JSON.stringify(data)});if(!r.ok)throw Error(await r.text());return r.json()};
+  let v=await post('',{title:'Local projection erase',text:'Opening'});v=await post('/'+v.id,{op:'append',revision:v.revision,role:'assistant',text:source});await(await import('/narrative.js')).openStory(v.id);
+ },source);
+ const row=page.locator('.message[data-id="1"]'),body=row.locator('.body');
+ await expect(body).toContainText(mode==='boundary'?'Old label':'New display label');await expect(body.locator('del')).toHaveText('Remove this note.');
+ await body.evaluate((el,mode)=>{
+  const a=[...el.children].find(p=>p.textContent.startsWith('A traveler put')),b=[...el.children].find(p=>p.textContent.startsWith('She paused.'));
+  if(!a||!b)throw Error('Native paragraphs missing');
+  const r=document.createRange();r.setStart(a.firstChild,0);if(mode==='boundary')r.setEnd(b.firstChild,0);else{const end=mode==='single'?a:b;r.setEnd(end.lastChild,end.lastChild.textContent.length)}
+  const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));
+ },mode);
+ await page.getByRole('button',{name:'Удалить выделенный фрагмент'}).click();
+ await expect(body).not.toContainText('A traveler put');await expect(row.locator('.inline-editor')).toHaveCount(0);
+ await expect(body).toContainText(mode==='boundary'?'Old label':'New display label');await expect(body).toContainText('Finish.');
+ if(mode!=='mixed')await expect(body.locator('del')).toHaveText('Remove this note.');else await expect(body.locator('del')).toHaveCount(0);
+ await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(expected);await row.getByRole('button',{name:'Отмена',exact:true}).click();
+ await row.locator('.quick-erase-undo').click();await expect(body).toContainText('A traveler put');await row.getByRole('button',{name:'Править текст',exact:true}).click();await expect(row.getByLabel('Исходный текст сообщения')).toHaveValue(source);
+});

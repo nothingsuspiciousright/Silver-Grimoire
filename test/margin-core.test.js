@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fingerprint,normalizeAnchor,anchorMatches,overlap,sourceSelection,selectionProjectionSafe,formattedSourceSelection,multiBlockSourceSelection} from '../public/margin-core.js';
+import {fingerprint,normalizeAnchor,anchorMatches,overlap,sourceSelection,selectionProjectionSafe,formattedSourceSelection,multiBlockSourceSelection,localProjectionSourceSelection} from '../public/margin-core.js';
 test('exact display anchors reject changed source or rendering and detect overlap',()=>{const raw='<ru>silver moon</ru>',text='silver moon',a={body:0,start:0,end:6,quote:'silver',display:fingerprint(text),source:fingerprint(raw),mode:'reader'};assert.deepEqual(normalizeAnchor(a,raw),a);assert.equal(anchorMatches(a,raw,text,'reader'),true);assert.equal(anchorMatches(a,raw+'!',text,'reader'),false);assert.equal(anchorMatches(a,raw,text+'!','reader'),false);assert.equal(overlap(a,{...a,start:4,end:8}),true);assert.equal(normalizeAnchor({...a,source:'fake'},raw),null)});
 test('unique source selection maps Braille spaces without guessing duplicated nodes',()=>{assert.deepEqual(sourceSelection('<ru>silver⠀moon</ru>','silver moon','silver moon',0),{start:4,end:15});assert.equal(sourceSelection('moon moon','moon','moon',0),null)});
 
@@ -86,4 +86,29 @@ test('native prose provenance selects the correct occurrence despite repeated vi
  const m=multiBlockSourceSelection(raw,p,0,9,{provenance:{ordinal:0,unit:2}});
  assert.equal(raw.slice(0,m.start)+m.replacement+raw.slice(m.end),'<ru>First.\n\n"Second."\n\n\n\nAfter.</ru>');
  assert.equal(multiBlockSourceSelection(raw,p,0,9,{provenance:{ordinal:0,unit:1}}),null);
+});
+
+
+test('local proof removes an unchanged native paragraph despite a display rewrite elsewhere',()=>{
+ const raw='<mobile_header location="Archive" />\n<ru>Old label.\n\nKeep⠀the⠀silver⠀box.\n\nBefore. ~~Strike⠀this.~~ After.\n[MEANWHILE - END]\nFinish.</ru>\n<!--SC_MEMORY\nNOTE: original\n-->\n<en>Recap.</en>';
+ const projected=raw.replace('Old label.','New display label.');
+ const pieces=[{kind:'paragraph',text:'Keep the silver box.'},{kind:'paragraph',text:'Before. Strike this. After.'}];
+ assert.equal(selectionProjectionSafe(raw,projected),false);
+ for(const p of [pieces.slice(0,1),pieces]){
+  const m=localProjectionSourceSelection(raw,projected,p,0,p.at(-1).text.length,{provenance:{ordinal:0,unit:1}});
+  assert(m);const expect=p.length===1?'Keep⠀the⠀silver⠀box.':'Keep⠀the⠀silver⠀box.\n\nBefore. ~~Strike⠀this.~~ After.';
+  assert.equal(raw.slice(m.start,m.end),expect);
+  assert.equal(raw.slice(0,m.start)+m.replacement+raw.slice(m.end),raw.replace(expect,''));
+ }
+});
+test('local proof preserves partial selected Markdown and rejects projected target mutation, ambiguity and changed structure',()=>{
+ const raw='<ru>Original heading.\n\nBefore. ~~Keep⠀remove.~~ After.\n\nFinish.</ru><en>Hidden duplicate.</en>',projected=raw.replace('Original heading.','Display heading.');
+ const pieces=[{kind:'paragraph',text:'Before. Keep remove. After.'}],options={provenance:{ordinal:0,unit:1}};
+ const m=localProjectionSourceSelection(raw,projected,pieces,13,20,options);
+ assert(m);assert(m.replacement.includes('~~Keep⠀~~'));assert(!m.replacement.includes('remove'));
+ assert.equal(localProjectionSourceSelection(raw,projected.replace('remove.','altered.'),[{kind:'paragraph',text:'Before. Keep altered. After.'}],13,21,options),null);
+ assert.equal(localProjectionSourceSelection(raw,projected.replace('Finish.','Inserted.\n\nFinish.'),pieces,0,pieces[0].text.length,options),null);
+ const repeated=raw.replace('Finish.','Before. ~~Keep⠀remove.~~ After.');
+ assert.equal(localProjectionSourceSelection(repeated,repeated.replace('Original heading.','Display heading.'),pieces,0,26,options),null);
+ assert.equal(localProjectionSourceSelection(raw,projected,pieces,0,26,{provenance:{ordinal:0,unit:0}}),null);
 });

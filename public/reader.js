@@ -2,7 +2,7 @@ import {syncSoundscapeScene} from './soundscape.js';
 import {syncOriginalWeather,syncStillWeather,enabledWeatherKinds} from './original-weather.js';
 import {composerFrostScene,syncComposerFrost,clearComposerFrost} from './composer-frost.js';
 import {HeightIndex,recentStart,rowAt,windowFor,trimCache,captureAnchor,anchorTop,measurementAnchor,measuredAnchorTop,scrollSegment,readerRow,eraseRange,swipeAxis,swipeDirection,diagnosticCopy} from './reader-core.js';
-import {fingerprint,anchorMatches,sourceSelection,formattedSourceSelection,multiBlockSourceSelection,selectionProjectionSafe,selectionSpaces} from './margin-core.js';
+import {fingerprint,anchorMatches,sourceSelection,formattedSourceSelection,multiBlockSourceSelection,localProjectionSourceSelection,selectionProjectionSafe,selectionSpaces} from './margin-core.js';
 import {renderManuscript,reconcileStream} from './manuscript.js';
 import {streamProjection,cleanCopy,displaySpaces} from './manuscript-core.js';
 import {createDisplayPipeline} from './display-regex.js';
@@ -121,7 +121,8 @@ function updateEraseSelection(){
  clearErase();closeMargin();
  let match=null;
  if(mode.value==='raw'&&bodyText===row.text)match=eraseRange(row.text,text,bodyText,from,true);
- else if(selectionProjectionSafe(row.text,row.displayText??row.text,{assistant:!!row.assistant,userDirections:row.role==='user'})){
+ else{
+  const projection=row.displayText??row.text,globalSafe=selectionProjectionSafe(row.text,projection,{assistant:!!row.assistant,userDirections:row.role==='user'}),dialogue=display.features().dialogue!==false&&['assistant','user'].includes(row.role);
   const protectedMarkup='.scene-transition,.manuscript-paper,.list-marker,.drop-cap,.corvus-secret';
   const startEl=start.nodeType===Node.ELEMENT_NODE?start:start.parentElement,endEl=end.nodeType===Node.ELEMENT_NODE?end:end.parentElement;
   if(!startEl?.closest(protectedMarkup)&&!endEl?.closest(protectedMarkup)&&!r.cloneContents().querySelector(protectedMarkup)){
@@ -136,14 +137,13 @@ function updateEraseSelection(){
     pos=end;
    }
    const across=first>=0&&last>first;
-   if(across){
-    const pieces=children.slice(first,last+1),provenance=pieces[0]?.eraseProjection;
-    if(!row.assistant&&provenance&&pieces.every((p,i)=>p.eraseProjection?.ordinal===provenance.ordinal&&p.eraseProjection?.unit===provenance.unit+i&&p.matches('p:not(.native-plain):not(.manuscript-list),div.celestial-whisper')&&!p.querySelector('.legacy-inline,br,.corvus-secret,.list-marker'))){
-     match=multiBlockSourceSelection(row.text,pieces.map(p=>({kind:p.matches('div.celestial-whisper')?'speech':'paragraph',text:p.textContent})),from-firstAt,to-lastAt,{provenance,dialogue:display.features().dialogue!==false&&['assistant','user'].includes(row.role),userDirections:row.role==='user'});
-    }
-   }
+   const pieces=first>=0&&last>=first?children.slice(first,last+1):[],provenance=pieces[0]?.eraseProjection;
+   const native=!row.assistant&&provenance&&pieces.every((p,i)=>p.eraseProjection?.ordinal===provenance.ordinal&&p.eraseProjection?.unit===provenance.unit+i&&p.matches('p:not(.native-plain):not(.manuscript-list),div.celestial-whisper')&&!p.querySelector('.legacy-inline,br,.corvus-secret,.list-marker'));
+   const mapped=()=>pieces.map(p=>({kind:p.matches('div.celestial-whisper')?'speech':'paragraph',text:p.textContent}));
+   const options={provenance,dialogue,userDirections:row.role==='user'};
+   if(globalSafe&&across&&native)match=multiBlockSourceSelection(row.text,mapped(),from-firstAt,to-lastAt,options);
    const paragraph=startEl?.closest('p'),styled=paragraph&&host.contains(paragraph)&&paragraph.querySelector('em,strong,del,code');
-   if(across){/* Multi-block ranges must use the verified projection above. */}
+   if(!globalSafe||across){/* Global or local structured proof only. */}
    else if(styled){
     const at=selectionOffset(host,paragraph,0);
     if(from>=at&&to<=at+paragraph.textContent.length)match=formattedSourceSelection(row.text,text,paragraph.textContent,from-at,{userDirections:row.role==='user'});
@@ -156,6 +156,10 @@ function updateEraseSelection(){
      if(parent===host)break;
     }
    }
+   // A change to unrelated prose must not prevent a uniquely verified
+   // native paragraph from being removed. Keep all original safety gates
+   // for imported/ambiguous markup and for changed selected contents.
+   if(!match&&native)match=localProjectionSourceSelection(row.text,projection,mapped(),from-firstAt,to-lastAt,options);
   }
  }
  const quote=article.querySelector('.quick-quote');const rects=r.getClientRects(),rect=rects[rects.length-1]??r.getBoundingClientRect();

@@ -114,11 +114,11 @@ const unitStyles=units=>units.flatMap(u=>u.tree.styles);
 // paragraph separators and the dialogue renderer trims its fragments. Match
 // the full consecutive rendered pieces, then erase their exact source span.
 // Verify the complete remaining projection and style ownership before writing.
-export function multiBlockSourceSelection(raw,pieces,from,to,{dialogue=true,userDirections=false,provenance=null}={}){
- if(raw.length>256000||!Array.isArray(pieces)||pieces.length<2||pieces.length>1000)return null;
+export function multiBlockSourceSelection(raw,pieces,from,to,{dialogue=true,userDirections=false,provenance=null,allowSingle=false}={}){
+ if(raw.length>256000||!Array.isArray(pieces)||pieces.length<(allowSingle?1:2)||pieces.length>1000)return null;
  if(pieces.some(p=>!['paragraph','speech'].includes(p.kind)||typeof p.text!=='string'||!p.text.length))return null;
  const picks=pieces.map(p=>({...p,text:selectionSpaces(p.text)}));
- if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||from>=picks[0].text.length||to<=0||to>picks.at(-1).text.length)return null;
+ if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||from>=picks[0].text.length||to<=0||to>picks.at(-1).text.length||picks.length===1&&to<=from)return null;
  const source=selectionSpaces(raw),parsed=splitMessage(source,0,false,false,userDirections);
  if(parsed.large)return null;
  if(provenance&&(!Number.isInteger(provenance.ordinal)||provenance.ordinal<0||!Number.isInteger(provenance.unit)||provenance.unit<0))return null;
@@ -143,7 +143,7 @@ export function multiBlockSourceSelection(raw,pieces,from,to,{dialogue=true,user
  // accidentally erase transport or other hidden material.
  for(let j=i;j<last;j++)if(source.slice(base+units[j].end,base+units[j+1].start).trim())return null;
  const start=base+a.start,end=base+b.end;
- const replacement=eraseInline(a.tree,from,a.plain.length)+eraseInline(b.tree,0,to);
+ const replacement=a===b?eraseInline(a.tree,from,to):eraseInline(a.tree,from,a.plain.length)+eraseInline(b.tree,0,to);
  const next=raw.slice(0,start)+replacement+raw.slice(end);
  if(!next.trim())return null;
  const revisedPart=source.slice(base,start)+selectionSpaces(replacement)+source.slice(end,base+part.text.length);
@@ -155,4 +155,32 @@ export function multiBlockSourceSelection(raw,pieces,from,to,{dialogue=true,user
  const after=proseSelectionUnits(revisedPart.trim(),dialogue);
  if(!after||unitText(after)!==expected||unitStyles(after).length!==styles.length||!unitStyles(after).every((s,k)=>s===styles[k]))return null;
  return {start,end,replacement};
+}
+
+// A regex can legitimately alter another paragraph (e.g. typography or a
+// strike-through filter). The entire displayed narrative need not be byte
+// identical if this exact native selection can be proved independently.
+// Never infer provenance from the selection string alone: the raw/projected
+// narrative topology, child position, full units and unique original match
+// must all agree. A changed/duplicated target still opens the editor.
+export function localProjectionSourceSelection(raw,projection,pieces,from,to,{dialogue=true,userDirections=false,provenance=null}={}){
+ if(typeof raw!=='string'||typeof projection!=='string'||raw.length>256000||projection.length>256000||
+  !Array.isArray(pieces)||!pieces.length||pieces.length>1000||pieces.some(p=>!p||!['paragraph','speech'].includes(p.kind)||typeof p.text!=='string'||!p.text.length)||!provenance||!Number.isInteger(provenance.ordinal)||provenance.ordinal<0||!Number.isInteger(provenance.unit)||provenance.unit<0)return null;
+ const a=splitMessage(selectionSpaces(raw),0,false,false,userDirections),b=splitMessage(selectionSpaces(projection),0,false,true,userDirections);
+ if(a.large||b.large)return null;
+ const narrative=p=>p.parts.filter(x=>['prose','transition','paper'].includes(x.kind));
+ const ap=narrative(a),bp=narrative(b);
+ if(ap.length!==bp.length||ap.some((x,i)=>x.kind!==bp[i].kind||x.kind!=='prose'&&JSON.stringify(x)!==JSON.stringify(bp[i])))return null;
+ const originals=ap.filter(x=>x.kind==='prose'),projected=bp.filter(x=>x.kind==='prose'),sourcePart=originals[provenance.ordinal],displayPart=projected[provenance.ordinal];
+ if(!sourcePart||!displayPart)return null;
+ const originalUnits=proseSelectionUnits(sourcePart.text,dialogue),displayUnits=proseSelectionUnits(displayPart.text,dialogue);
+ if(!originalUnits||!displayUnits||originalUnits.length!==displayUnits.length||originalUnits.some((u,i)=>u.kind!==displayUnits[i].kind))return null;
+ const n=provenance.unit;
+ if(n+pieces.length>originalUnits.length||pieces.some((p,i)=>p.kind!==originalUnits[n+i].kind||p.kind!==displayUnits[n+i].kind||selectionSpaces(p.text)!==originalUnits[n+i].plain||selectionSpaces(p.text)!==displayUnits[n+i].plain))return null;
+ // The normal full-projection route may disambiguate repeated blocks by
+ // provenance. With changed prose we deliberately require a unique raw
+ // sequence as well, so a display replacement cannot redirect deletion.
+ const args={dialogue,userDirections,allowSingle:true};
+ const unique=multiBlockSourceSelection(raw,pieces,from,to,args),bound=multiBlockSourceSelection(raw,pieces,from,to,{...args,provenance});
+ return unique&&bound&&unique.start===bound.start&&unique.end===bound.end&&unique.replacement===bound.replacement?bound:null;
 }
