@@ -708,6 +708,8 @@ function paintAwakening(host,d,relevance){
  if(d.wideningState)line(panel,'BGE · расширение поиска',({'agreement':'Не нужно · E5 и BGE согласны','small-pool':'Не нужно · небольшой список','no-e5-admissions':'Не расширен · E5 не нашёл основной сигнал','deferred':'Отложено · базовый результат сохранён','complete':'Выполнено · новых '+fmt(d.wideAdded??0),'deadline':'Истекло окно · базовый результат сохранён','fallback':'Недоступно · базовый результат сохранён','not-attempted':'Не запускалось'})[d.wideningState]??'Неизвестно');
  if(d.compoundRankPreserved>0)line(panel,'Составной вопрос · сохранён приоритет',fmt(d.compoundRankPreserved));
 
+ if(d.noteChestState&&d.noteChestState!=='inactive')line(panel,'Шкатулка · смысловой поиск',({'complete':'Выполнен · допущено '+fmt(d.noteChestHits??0),'deadline':'Истекло окно поиска','fallback':'Обычный отбор сохранён','deferred':'Отложен','no-candidates':'Нет подходящих записей'})[d.noteChestState]??'Неизвестно');
+ if(d.noteChestAdmission==='source-actor')line(panel,'Шкатулка · второй путь','Согласованы аннотация и фрагмент её источника');
  if(d.originalDenseState&&d.originalDenseState!=='inactive')line(panel,'Индекс оригиналов · поиск',({'complete':'Выполнен','no-cue':'Нет сигнала сцены','deadline':'Истекло окно поиска','fallback':'Обычный поиск сохранён','deferred':'Отложен'})[d.originalDenseState]??'Неизвестно');
  if(d.originalDenseCoverage)line(panel,'Индекс оригиналов · готово / доступно',fmt(d.originalDenseCoverage.indexed??0)+' / '+fmt(d.originalDenseCoverage.rows??0)+' · '+fmt(d.originalDenseCoverage.passages??0)+' фрагментов');
  if(d.originalDenseState==='complete')line(panel,'Индекс оригиналов · допущено',fmt(d.originalDenseHits??0));

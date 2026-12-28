@@ -66,3 +66,19 @@ test('shared real compiler carries the bounded durable shelf on a quiet scene be
  assert(!p.blocked);assert(p.budget.memoryBudget.delivered<=24000);assert(p.memory.prevolumeNotes.retained>=1);const text=p.messages[p.trace.findIndex(t=>t.source==='memory:prevolume-notes')]?.content??'';
  assert(text.includes('lighthouse'));assert(text.includes('declaredAudience'));assert(!text.includes('locked drawer'));assert(!text.includes('laboratory door'));assert(rows[1].mes.includes('PROFILE'));
 });
+test('source-context fallback requires an exact single actor and two independently agreeing views; only the validated note is delivered',async()=>{
+ const {rankPrevolumeNotes}=await import('../lib/prevolume-note-chest.js'),c=prevolumeCatalog(rows,{recent:2,searchContext:true}),target=c.entries.find(x=>x.kind==='psyche'&&x.data.text.includes('laboratory door')),profileEntry=c.entries.find(x=>x.kind==='profile');assert(target&&profileEntry);
+ c.searchContexts.set(target.annotation.id,{hash:target.annotation.hash,text:'Ada North fears the laboratory door after the old fire. This is the scene marker, never delivered.'});
+ c.searchContexts.set(profileEntry.annotation.id,{hash:profileEntry.annotation.hash,text:'Ada North draws the lighthouse on the map in blue ink.'});
+ const query='Ada considers the neglected expedition plans.',unit=()=>Array.from({length:384},(_,i)=>i===0?1:0),
+  embed=async xs=>xs.map(unit),rerank=async(q,ds)=>ds.map(x=>x.includes('laboratory door')?(x.includes('Source scene:')?-2:-4):-8);
+ const r=await rankPrevolumeNotes(query,c,{embed,rerank});assert.equal(r.hits[0]?.admission,'source-actor');assert.equal(r.hits[0]?.key,target.key);
+ const p=selectPrevolumeNotes(c,{primary:query,measure:estimate,budget:2000,semantic:r});assert(p.content.includes('laboratory door'));assert(!p.content.includes('scene marker'));assert(!p.content.includes('Source scene:'));assert(p.content.includes('declaredAudience'));
+ const weaker={...r,hits:r.hits.map(x=>({...x,similarity:.779,denseRank:4,crossScore:-4.6,contextScore:-2.5,gap:1.8,rawGap:1.8,contextGap:1.2}))};
+ assert(selectPrevolumeNotes(c,{primary:query,measure:estimate,budget:2000,semantic:weaker}).content.includes('laboratory door'));
+ const weakAgreement={...weaker,hits:weaker.hits.map(x=>({...x,contextGap:.4}))};assert(!selectPrevolumeNotes(c,{primary:query,measure:estimate,budget:2000,semantic:weakAgreement}).content.includes('laboratory door'));
+ const stale={...r,hits:r.hits.map(x=>({...x,annotation:{...x.annotation,hash:'changed'}}))};assert(!selectPrevolumeNotes(c,{primary:query,measure:estimate,budget:2000,semantic:stale}).content.includes('laboratory door'));
+ const conflict=await rankPrevolumeNotes(query,c,{embed,rerank:async(q,ds)=>ds.map(x=>x.includes('Source scene:')?(x.includes('lighthouse')?3:-8):x.includes('laboratory door')?-4:-8)});assert.equal(conflict.hits.length,0);
+ const name=await rankPrevolumeNotes('Ada.',c,{embed,rerank});assert.equal(name.hits.length,0);
+ const altered={...c,searchContexts:new Map(c.searchContexts)};altered.searchContexts.set(target.annotation.id,{hash:'stale',text:'Ada North fears the laboratory door.'});const invalid=await rankPrevolumeNotes(query,altered,{embed,rerank});assert.equal(invalid.hits.length,0);
+});
