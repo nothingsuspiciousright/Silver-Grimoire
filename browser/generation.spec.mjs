@@ -963,6 +963,38 @@ test('Observatory copies the complete visible local context without a new previe
  await expect(card.locator('.obs-copy-feedback')).toContainText('Скопировано');
 });
 
+test('Observatory shadow audit diagnostics distinguish zero saved from no offer',async({page})=>{
+ await page.goto('/');
+ const story={id:'a'.repeat(32),revision:42,messages:67};
+ const base={id:'audit-fixture',story:story.id,revision:41,mode:'memory-auditor',model:'fixture',protocol:'openai',status:'completed',startedAt:'2026-12-29T16:31:53Z',finish:'stop',usage:{},budget:{context:100000,output:16000,estimated:55990}};
+ const latest={...base,budget:{...base.budget,shadowKeysOfferStatus:'offered',shadowKeysOffered:2},shadowKeyDiagnostics:{version:1,offered:2,offeredPublicApprovals:2,response:'missing',returned:0,ordinaryComplete:true,accepted:0,stored:0}};
+ const omitted={...base,id:'omitted',budget:{...base.budget,shadowKeysOfferStatus:'output-budget'}};
+ const older={...base,id:'older'};
+ await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:3,rows:[latest,omitted,older],totals:{}}}));
+ await page.evaluate(async ({story})=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__shadowCopied=text}}});
+  const {mountObservatory}=await import('/observatory.js');
+  const host=document.createElement('div');host.id='shadow-audit-test';document.body.append(host);await mountObservatory(host,story);
+ },{story});
+ const host=page.locator('#shadow-audit-test');
+ const card=host.locator('[data-request-id="audit-fixture"]');
+ await card.locator('summary > span').first().click();
+ await expect(card).toContainText('предложено · 2');
+ await expect(card).toContainText('0 / 0 / 0');
+ await expect(card).toContainText('поле отсутствует');
+ await card.getByRole('button',{name:'Копировать диагностику',exact:true}).click();
+ const copied=await page.evaluate(()=>JSON.parse(window.__shadowCopied));
+ expect(copied.shadowKeyDiagnostics).toEqual(latest.shadowKeyDiagnostics);
+ expect(copied.shadowKeysOffered).toBe(2);
+ await host.locator('.obs-history > summary').click();
+ const skipped=host.locator('[data-request-id="omitted"]'),legacy=host.locator('[data-request-id="older"]');
+ await skipped.locator('summary > span').first().click();
+ await expect(skipped).toContainText('недостаточно резерва ответа · 0');
+ await expect(skipped).not.toContainText('получено / принято / сохранено');
+ await legacy.locator('summary > span').first().click();
+ await expect(legacy).not.toContainText('Теневые ключи');
+});
+
 isolatedTest('saved audit receipt retry button uses local route without API credentials',async({page})=>{
  await page.goto('/');
  const origin=new URL(page.url()).origin,headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};

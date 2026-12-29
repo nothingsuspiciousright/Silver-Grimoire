@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {createLibrary} from '../lib/library-store.js';
 import {createNarrative} from '../lib/narrative-store.js';
 import {createEvidenceService,buildAuditInput} from '../lib/evidence-service.js';
+import {createObservatory} from '../lib/observatory.js';
 import {createAuditVerdictReceipts} from '../lib/audit-verdict-receipts.js';
 import {normalizeShadowKey, offerShadowKeys, extractShadowKeys} from '../lib/audit-shadow-keys.js';
 import {parseLimitedAuditResponse,parseShadowAuditResponse} from '../lib/astral-auditor.js';
@@ -17,7 +18,7 @@ const SENTINEL='A distinctive navigation equipment loan';
 const PUBLIC='Basil loaned Ariadne the brass compass.';
 const PRIVATE='Ada whispered to Ben that the key was under the floor.';
 const NORMAL='The porter closed the iron gate.';
-async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,failOnce=false,unknown=false,maxOutput=8192}={}){
+async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,failOnce=false,unknown=false,missing=false,empty=false,revised=false,maxOutput=8192}={}){
  const root=await mkdtemp(join(tmpdir(),'shadow-keys-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const n=createNarrative(root,createLibrary(root));let v=await n.create({title:'Shadow fixture',text:PUBLIC});
  v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'assistant',text:PRIVATE});
@@ -38,14 +39,17 @@ async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,
   offeredIds=packet.candidates.filter(c=>instruction.includes('Only approved public candidates from these IDs:')&&instruction.slice(instruction.indexOf('Only approved public candidates from these IDs:')).split('. Use ONLY')[0].includes(c.id)).map(c=>c.id);
   const decisions=packet.candidates.map(c=>({id:c.id,decision:'approve',reason:'Source confirms exact assertion.',privacy:c.hidden?'restricted':'public',...(c.hidden?{confirmedKnows:['Ada','Ben'],permissionProof:['Ada','Ben'].map(name=>({name,message:2,quote:PRIVATE}))}:{})}));
   const first=packet.candidates.find(c=>c.message===1),hidden=packet.candidates.find(c=>c.hidden);
+  if(revised)decisions.find(d=>d.id===first.id).replacement='Basil loaned the brass compass.';
   let keys=[{id:first.id,...(bad?{...LABEL,ru:'Not Russian'}:LABEL)},{id:hidden.id,...LABEL}];
   if(unknown)keys=[{id:'00000000000000000000000000000000',...LABEL}];
-  const content=limited||brokenTail?JSON.stringify({decisions}).slice(0,-1)+',"shadowKeys":[{"id":"'+first.id:JSON.stringify({decisions,shadowKeys:keys});
+  if(empty)keys=[];
+  const content=limited||brokenTail?JSON.stringify({decisions}).slice(0,-1)+',"shadowKeys":[{"id":"'+first.id:JSON.stringify(missing?{decisions}:{decisions,shadowKeys:keys});
   return Response.json({choices:[{message:{content},finish_reason:limited?'length':'stop'}]});
  };
  let fault=failOnce;
  const wrapped={...n,mutate:async(...a)=>{if(fault&&a[1]?.action?.type==='evidence-audit'){fault=false;throw Error('injected disk failure')}return n.mutate(...a)}};
- return {root,n,v,body,fetcher,service:createEvidenceService(wrapped,null,fetcher,new Set(),root),calls:()=>calls,request:()=>request,offered:()=>offeredIds};
+ const observatory=createObservatory(root);
+ return {root,n,v,body,fetcher,observatory,service:createEvidenceService(wrapped,observatory,fetcher,new Set(),root),calls:()=>calls,request:()=>request,offered:()=>offeredIds};
 }
 
 test('ordinary audit offers at most two existing public sources, stores only validated unchanged approvals in diagnostic ledger, never in RP',async t=>{
@@ -55,6 +59,10 @@ test('ordinary audit offers at most two existing public sources, stores only val
  assert.equal(m.facts.length,3,JSON.stringify(m.evidenceReport));
  const shadows=m.evidenceAuditLog.filter(r=>r.shadowRecallKey);
  assert.equal(shadows.length,1,JSON.stringify(m.evidenceAuditLog));
+ const diagnostic=(await createObservatory(x.root).list(x.v.id)).latest;
+ assert.equal(diagnostic.budget.shadowKeysOfferStatus,'offered');
+ assert.deepEqual(diagnostic.shadowKeyDiagnostics,{version:1,offered:2,offeredPublicApprovals:2,response:'received',returned:2,ordinaryComplete:true,accepted:1,stored:1,invalidShape:0,unoffered:1,notPublicApproval:0,duplicate:0,invalidLabel:0,notApprovedOnApply:0,changedSourceOrFact:0,bindingRejected:0});
+ assert.doesNotMatch(JSON.stringify(diagnostic),new RegExp(SENTINEL+'|fixture-key|Basil loaned'));
  assert.equal(shadows[0].shadowRecallKey.untrusted,true);assert.equal(shadows[0].shadowRecallKey.auditorModel,'gpt-5');
  assert.deepEqual(shadows[0].shadowRecallKey.key,LABEL);
  assert.equal(shadows[0].source.id,shadows[0].shadowRecallKey.source.id);
@@ -68,12 +76,24 @@ test('ordinary audit offers at most two existing public sources, stores only val
  }
 });
 
-for(const [name,opts] of [['disabled',{enabled:false}],['malformed label',{bad:true}],['unknown source',{unknown:true}],['tight output',{maxOutput:1024}],['truncated optional tail',{limited:true}],['malformed optional tail with stop',{brokenTail:true}]]){
+for(const [name,opts] of [['disabled',{enabled:false}],['malformed label',{bad:true}],['unknown source',{unknown:true}],['missing labels',{missing:true}],['empty labels',{empty:true}],['revised source',{revised:true}],['tight output',{maxOutput:1024}],['truncated optional tail',{limited:true}],['malformed optional tail with stop',{brokenTail:true}]]){
  test(name+' retains normal approvals, no metadata, one provider call',async t=>{
   const x=await fixture(t,opts),result=await x.service(x.body,signal()),m=(await x.n.memory(x.v.id,result.revision)).memory;
   assert.equal(x.calls(),1);assert.equal(m.facts.length,3,JSON.stringify(m.evidenceReport));
   assert.equal(m.evidenceAuditLog.filter(r=>r.shadowRecallKey).length,0);
-  if(name==='disabled'||name==='tight output')assert.equal(x.offered().length,0);
+  const journal=(await createObservatory(x.root).list(x.v.id)).latest,d=journal.shadowKeyDiagnostics;
+  assert.doesNotMatch(JSON.stringify(journal),new RegExp(SENTINEL+'|fixture-key|Basil loaned'));
+  if(name==='disabled'||name==='tight output'){assert.equal(x.offered().length,0);assert.equal(d,undefined);assert.equal(journal.budget.shadowKeysOfferStatus,name==='tight output'?'output-budget':undefined)}
+  else{
+   assert.equal(d.stored,0);
+   if(name==='missing labels')assert.equal(d.response,'missing');
+   else if(name==='empty labels')assert.equal(d.response,'empty');
+   else if(name==='malformed label')assert.equal(d.invalidLabel,1);
+   else if(name==='unknown source')assert.equal(d.unoffered,1);
+   else if(name==='revised source'){assert.equal(d.accepted,1);assert.equal(d.changedSourceOrFact,1)}
+   else if(name==='truncated optional tail')assert.equal(d.response,'output-limited');
+   else if(name==='malformed optional tail with stop')assert.equal(d.response,'malformed-optional-tail');
+  }
  });
 }
 test('paid verdict replay retains optional label atomically without a second paid request',async t=>{
@@ -105,8 +125,9 @@ test('truncated shadow suffix cannot relax ordinary parser or hide a missing dec
 test('tight input never displaces a fitted ordinary packet',async t=>{
  const x=await fixture(t),record=await x.n.memory(x.v.id,x.v.revision),counter={model:'mock',method:'mock',measure:async messages=>messages.reduce((n,m)=>n+m.content.length,0)};
  const ordinary=await buildAuditInput(x.n,x.body,counter,{...record,memory:{...record.memory,shadowRecallKeysEnabled:false}});
- const blocked=await offerShadowKeys({enabled:true,candidates:ordinary.candidates,messages:ordinary.messages,proofOriginals:ordinary.proofOriginals,measure:counter.measure,limit:ordinary.budget.estimated,maxOutput:x.body.maxOutput});
- assert.equal(blocked,null);
+ const diagnostic={};
+ const blocked=await offerShadowKeys({diagnostic,enabled:true,candidates:ordinary.candidates,messages:ordinary.messages,proofOriginals:ordinary.proofOriginals,measure:counter.measure,limit:ordinary.budget.estimated,maxOutput:x.body.maxOutput});
+ assert.equal(blocked,null);assert.equal(diagnostic.status,'input-budget');
  const allowed=await offerShadowKeys({enabled:true,candidates:ordinary.candidates,messages:ordinary.messages,proofOriginals:ordinary.proofOriginals,measure:counter.measure,limit:100000,maxOutput:x.body.maxOutput});
  assert.equal(allowed.offered.length,2);
  assert.equal(allowed.messages[1].content,ordinary.messages[1].content);
