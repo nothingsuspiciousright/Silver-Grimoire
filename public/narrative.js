@@ -66,7 +66,7 @@ async function requestStop(g){
  const r=await fetch('/api/generation-job/stop',{method:'POST',headers:jobHeaders,body:JSON.stringify({story:g.id,id:g.jobId}),signal:AbortSignal.timeout(5000)});
  if(!r.ok)throw Error('Stop HTTP '+r.status);
  const {job}=await r.json();
- if(job?.id!==g.jobId||job.story!==g.id||!['stopped-before-start','stopping','stopped','saved','error'].includes(job.state))throw Error('Invalid stop receipt');
+ if(job?.id!==g.jobId||job.story!==g.id||!['stopped-before-start','stopping','stopped','saved','draft-ready','error'].includes(job.state))throw Error('Invalid stop receipt');
  return job;
 }
 async function stopGeneration(){
@@ -88,16 +88,17 @@ async function stopGeneration(){
    catch{try{job=await jobStatus(g.id,g.jobId)}catch{}}
   }
   if(generation!==g)return job;
-  if(job&&['stopped-before-start','stopping','stopped','saved','error'].includes(job.state)){
+  if(job&&['stopped-before-start','stopping','stopped','saved','draft-ready','error'].includes(job.state)){
    g.stopReceipt=job;g.wakePoll?.();
    if(['stopped-before-start','stopping','stopped'].includes(job.state))g.explicitStop=true;
    if(job.state==='stopped-before-start')releaseReader();
-   else if(job.state==='stopping'||job.state==='stopped')commandStatus('✧ Остановка подтверждена · сохраняется полученный фрагмент',{owner:g,ttl:null});
+   else if(job.state==='stopping'||job.state==='stopped')commandStatus(g.impersonate?'✧ Остановка Имперсонейта подтверждена':'✧ Остановка подтверждена · сохраняется полученный фрагмент',{owner:g,ttl:null});
    else if(job.state==='saved')commandStatus('✧ Ответ уже сохранён · обновление истории',{owner:g,ttl:null});
+   else if(job.state==='draft-ready')commandStatus('✧ Черновик уже готов',{owner:g,ttl:null});
    return job;
   }
   g.stopping=false;setLiveStopping(false);stop.disabled=false;stop.classList.remove('orbit-stopping');g.renderPending?.();
-  commandStatus('Не удалось подтвердить остановку. Проверь историю после обновления, не повторяй запрос.',{ttl:15000});
+  commandStatus(g.impersonate?'Не удалось подтвердить остановку Имперсонейта. Проверь черновик после обновления, не повторяй запрос.':'Не удалось подтвердить остановку. Проверь историю после обновления, не повторяй запрос.',{ttl:15000});
   return job??null;
  })();
  await g.stopTask;
@@ -129,7 +130,7 @@ async function clearSubmittedDraft(job){
 }
 async function followBackground(job,a){
  if(generation||busy||opening||active!==a)return;
- const g={id:a.id,jobId:job.id,controller:new AbortController(),submitted:true,stopping:false,background:true};
+ const g={id:a.id,jobId:job.id,controller:new AbortController(),submitted:true,stopping:false,background:true,impersonate:job.mode==='impersonate'};
  clearStatus();generation=g;busy=true;sync();
  const ticket=serial;
  const still=()=>generation===g&&active?.id===a.id&&serial===ticket;
@@ -146,7 +147,9 @@ async function followBackground(job,a){
     if(adopted){await clearSubmittedDraft(done);commandStatus('✧ Ответ сохранён в истории')}
     else commandStatus('Ответ сохранён на сервере · обнови историю, не повторяй запрос.',{ttl:15000});
    }
-  }else if(done)commandStatus(done.state==='stopped'?'Генерация остановлена · проверь Recovery Vault':(done.message||'Генерация не завершилась')+' · проверь Recovery Vault',{ttl:12000});
+  }else if(done?.state==='draft-ready'&&done.mode==='impersonate'){await adoptImpersonateDraft(a);commandStatus('✧ Черновик готов, не отправлен')}
+  else if(done&&g.impersonate)commandStatus(done.state==='stopped'?'Имперсонейт остановлен: черновик не изменён':(done.message||'Черновик не получен'),{ttl:12000});
+  else if(done)commandStatus(done.state==='stopped'?'Генерация остановлена · проверь Recovery Vault':(done.message||'Генерация не завершилась')+' · проверь Recovery Vault',{ttl:12000});
   else if(!g.controller.signal.aborted)commandStatus('Не удалось проверить фоновую генерацию. Открой историю снова, не повторяй запрос.',{ttl:15000});
  }finally{if(generation===g){clearStatus(g);generation=null;busy=false;sync();void refreshVaultNotice()}}
 }
@@ -157,6 +160,7 @@ async function checkBackground(a){
   if(active!==a||generation||busy||opening||!job)return;
   if(jobRunning(job)||job.state==='saved'&&job.savedRevision>a.revision)void followBackground(job,a);
   else if(job.state==='saved')await clearSubmittedDraft(job);
+  else if(job.state==='draft-ready'&&job.mode==='impersonate'&&job.revision===a.revision)await adoptImpersonateDraft(a);
  }catch{/* normal opening remains available; server still prevents duplicate jobs */}
 }
 
@@ -386,7 +390,7 @@ function sync(){
  }
  brandTitle.disabled=!active||busy;brandTitle.title=active?'Переименовать чат · '+title:'Silver Grimoire';
  document.body.dataset.assistant=active?.assistant?'on':'off';const enabled=!!active,connection=active?selectedConnection(active.id):null;tools.hidden=!enabled;quickReplyButton.hidden=!enabled||!quickRepliesEnabled();quickReplyButton.disabled=!enabled||busy||!quickRepliesEnabled();if(!enabled||busy||!quickRepliesEnabled())quickReplyMenu.close();draft.disabled=!enabled||busy;send.disabled=!enabled||busy;draft.placeholder=enabled?(connection?'Продолжение истории…':'Добавить сообщение вручную…'):'Открой историю…';
- draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;stop.disabled=!!generation?.stopping;stop.classList.toggle('orbit-stopping',!!generation?.stopping);send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;
+ draft.setAttribute('aria-label',enabled?'Черновик сообщения':'Поле ввода сообщения');send.setAttribute('aria-label',enabled?(connection?'Отправить модели':'Добавить сообщение'):'Отправить — пока недоступно');send.title=connection?'Отправить модели '+connection.model:enabled?'Сохранить сообщение без API':'Открой историю';stop.hidden=!generation;stop.disabled=!!generation?.stopping;stop.classList.toggle('orbit-stopping',!!generation?.stopping);send.hidden=!!generation;$('generation-repeat').hidden=$('generation-continue').hidden=!connection||active?.lastRole!=='assistant';$('generation-repeat').disabled=$('generation-continue').disabled=$('generation-manual').disabled=busy||!enabled;$('generation-impersonate').hidden=!connection||active?.assistant===true||active?.lastRole!=='assistant';$('generation-impersonate').disabled=busy||!enabled;
  $('composer-status').textContent=enabled?(connection?connection.model:'Ручное редактирование')+(active.chronicleNotice==='draft-ready'?' · ✧ том готов':''):'Только чтение';
  $('narrative-undo').disabled=busy||!active?.undo;$('narrative-redo').disabled=busy||!active?.redo;
  for(const id of ['narrative-clone','narrative-rename','narrative-refresh','narrative-role'])$(id).disabled=busy||!enabled;
@@ -498,6 +502,52 @@ async function action(op,row,variant){
  await operation({...base,...args},row.id);
 }
 async function manualSend(){if(!active||busy||!draft.value.trim())return;const id=active.id,value=draft.value;if(await operation({op:'append',role:$('narrative-role').value,text:value},active.messages)){clearEmptySendHint();if(active?.id===id&&draft.value===value){draft.value='';saveDraft(true)}}}
+// Draft-only impersonation: no live narrator row, no generation lifecycle
+// commit, no post-answer macros. The server persists a compare-and-swap
+// draft so tab switches and already paid background requests are safe.
+async function adoptImpersonateDraft(a,record=null){
+ const before=draftState.updatedAt,text=draft.value;
+ if(!record)record=await readDraft(a.id);
+ if(active?.id!==a.id||active.revision!==a.revision||draftState.updatedAt!==before||draft.value!==text||!record||record.role!=='user'||typeof record.text!=='string'||!Number.isSafeInteger(record.updatedAt)||record.updatedAt<=before)return false;
+ draftState=record;rememberDraft(a.id,record);draft.value=record.text;$('narrative-role').value='user';scheduleDraftSize();scheduleDraftEdges();return true;
+}
+async function generateImpersonate(){
+ if(!active||active.assistant||active.lastRole!=='assistant'||busy||opening||!selectedConnection(active.id))return;
+ if(draft.value.trim()&&!window.confirm('Заменить текущий черновик предложенным ответом за персону? Старый черновик сохранится при отмене или ошибке.'))return;
+ const initial=active;
+ if(hasPendingIdentityEdits()){try{await flushIdentityEdits()}catch(e){commandStatus('Правки карточки не сохранены: '+e.message);return}}
+ if(active?.id!==initial.id||busy||opening)return;
+ const a=active,controller=new AbortController(),ticket=serial,g={controller,id:a.id,jobId:crypto.randomUUID().replaceAll('-',''),submitted:false,stopping:false,impersonate:true};
+ clearStatus();generation=g;busy=true;sync();commandStatus('✧ Имперсонейт · готовлю черновик…',{owner:g,ttl:null});
+ const valid=()=>generation===g&&active?.id===a.id&&active.revision===a.revision&&serial===ticket;
+ let ready=false,message='';
+ try{
+  const config=await narrativeConnection(a);controller.signal.throwIfAborted();if(!valid()||!config)return;
+  saveDraft(true);const transfer=draftTransfers.get(a.id);if(transfer&&!await transfer)throw Error('Не удалось сохранить прежний черновик.');
+  controller.signal.throwIfAborted();if(!valid())return;
+  const expectedDraft={...draftState};g.submitted=true;
+  const response=await fetch('/api/generate',{method:'POST',headers:{...jobHeaders,Accept:'application/x-ndjson'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode:'impersonate',jobId:g.jobId,expectedDraft,connection:config,macroRuntime:macroRuntime(),allowMedia:false,cognitiveTools:false})});
+  if(!response.ok||!response.body){let detail='';try{detail=(await response.json()).error??''}catch{}throw Error(detail||'HTTP '+response.status)}
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='',result=null;
+  g.releaseLocalStream=()=>{void reader.cancel().catch(()=>{})};
+  const frame=line=>{if(!line.trim())return;const e=JSON.parse(line);if(e.type==='error')throw Error(e.message||'Имперсонейт не завершён');if(e.type==='draft-ready'){if(e.story!==a.id||e.revision!==a.revision||!e.draft)throw Error('Неверное подтверждение черновика');result=e.draft;}};
+  try{for(;;){const {done,value}=await reader.read();if(done){if(buffer.trim())frame(buffer);break}buffer+=value;let j;while((j=buffer.indexOf('\n'))>=0){frame(buffer.slice(0,j));buffer=buffer.slice(j+1)}if(result)break;}}
+  finally{g.releaseLocalStream();g.releaseLocalStream=null;reader.releaseLock()}
+  if(!result)throw Error('Нет подтверждения черновика');
+  if(valid())ready=await adoptImpersonateDraft(a,result);
+  if(!ready&&valid())throw Error('Черновик изменился, результат не заменил его в поле ввода.');
+ }catch(e){
+  if(valid()&&g.submitted){
+   let job=g.stopTask?await g.stopTask:null;
+   if(!job)try{job=await jobStatus(a.id,g.jobId)}catch{}
+   if(jobRunning(job))job=await waitForJob(g,job);
+   if(job?.state==='draft-ready'&&valid())ready=await adoptImpersonateDraft(a);
+   else if(!ready)message=job?.state==='stopped'||job?.state==='stopped-before-start'||controller.signal.aborted?'Имперсонейт остановлен. Черновик не изменён.':(job?.message||e.message);
+  }else if(valid())message=controller.signal.aborted?'Имперсонейт остановлен. Черновик не изменён.':e.message;
+ }finally{
+  if(generation===g){clearStatus(g);generation=null;busy=false;sync();if(ready){draft.focus();commandStatus('✧ Черновик готов, не отправлен')}else if(message)commandStatus(message,{ttl:12000});}
+ }
+}
 async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  if(!active||busy)return;
  const targetTicket=targetRow?editTicket(targetRow):null;
@@ -752,6 +802,7 @@ $('generation-manual').onclick=manualSend;
 export function generateOpening(){return generate('opening')}
 $('generation-repeat').onclick=()=>generate('regenerate');
 $('generation-continue').onclick=()=>generate('continue');
+$('generation-impersonate').onclick=()=>void generateImpersonate();
 stop.onclick=()=>void stopGeneration();
 
 

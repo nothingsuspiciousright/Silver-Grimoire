@@ -1316,3 +1316,60 @@ isolatedTest('clipboard captures the connection profile used by each actual gene
   expect(await copy()).toBe('Original opening');expect(provider.calls).toBe(2);
  }finally{await provider.close()}
 });
+
+isolatedTest('Impersonate lower menu creates a user draft, does not send or modify history',async({page})=>{
+ const provider=await backgroundProvider(true,{prefix:'Она ',suffix:'улыбнулась.'});
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('#orbit-toggle').click();
+  await page.getByRole('button',{name:'Имперсонейт',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  const wire=provider.payload.messages.map(m=>m.content).join('\n');
+  expect(wire).toContain('third person and past tense');expect(wire).toContain('Original opening');
+  expect(wire).toContain('No NPC actions');
+  await expect(page.locator('#generation-stop')).toBeVisible();
+  expect(await page.locator('.message .body').count()).toBe(1);
+  provider.finish();
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Она улыбнулась.');
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  await expect(page.locator('#narrative-role')).toHaveValue('user');
+  const current=await(await page.request.get('/api/stories/'+story.id)).json();
+  expect(current.revision).toBe(story.revision);expect(current.messages).toBe(story.messages);expect(provider.calls).toBe(1);
+  expect((await backgroundReceipt(page,story)).state).toBe('draft-ready');
+  const saved=await(await page.request.get('/api/stories/'+story.id+'/draft',{headers:{'X-Starlight-Import':'1'}})).json();expect(saved.draft.text).toBe('Она улыбнулась.');
+ }finally{await provider.close()}
+});
+
+isolatedTest('Impersonate stop preserves the existing draft and never creates narrator message',async({page})=>{
+ const provider=await backgroundProvider(true,{prefix:'Новый ',suffix:'ответ'});
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.getByLabel('Черновик сообщения').fill('Мой старый черновик');
+  page.once('dialog',d=>d.accept());
+  await page.locator('#orbit-toggle').click();await page.getByRole('button',{name:'Имперсонейт',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await page.locator('#generation-stop').click();
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');
+  await expect(page.locator('#generation-stop')).toBeHidden();
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Мой старый черновик');
+  const current=await(await page.request.get('/api/stories/'+story.id)).json();expect(current.revision).toBe(story.revision);
+  expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});
+
+isolatedTest('Impersonate survives tab close and returns a draft when the story reopens',async({page,context})=>{
+ const provider=await backgroundProvider(true,{prefix:'Она ',suffix:'кивнула.'});
+ try{
+  const {title,story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('#orbit-toggle').click();await page.getByRole('button',{name:'Имперсонейт',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);
+  await page.close();
+  const resumed=await context.newPage();await reopenBackgroundStory(resumed,title);
+  await expect(resumed.locator('#generation-stop')).toBeVisible();
+  provider.finish();
+  await expect(resumed.getByLabel('Черновик сообщения')).toHaveValue('Она кивнула.');
+  await expect(resumed.locator('#generation-stop')).toBeHidden();
+  expect((await backgroundReceipt(resumed,story)).state).toBe('draft-ready');
+  expect((await(await resumed.request.get('/api/stories/'+story.id)).json()).revision).toBe(story.revision);expect(provider.calls).toBe(1);
+ }finally{await provider.close()}
+});

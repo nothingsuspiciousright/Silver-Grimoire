@@ -635,8 +635,9 @@ const server=createServer(async(req,res)=>{
       };
       const connection=await credentials.resolve(body.connection);
       controller.signal.throwIfAborted();
-      const saved=await generate({...body,connection},controller.signal,emit,{beforeProvider:()=>generationReceipts.markStarted(job.receipt.id)});
-      generationJobs.finish(job,'saved',{savedRevision:saved.revision});if(!res.destroyed&&!res.writableEnded)res.end();
+      if(body.mode==='impersonate')await drafts.assertCurrent(body.story,body.expectedDraft);
+      const saved=await generate({...body,connection},controller.signal,emit,{beforeProvider:()=>generationReceipts.markStarted(job.receipt.id),commitDraft:body.mode==='impersonate'?async(snap,text,signal)=>drafts.replaceIfCurrent(snap.id,body.expectedDraft,text,async()=>{signal.throwIfAborted();if((await narrative.snapshot(snap.id)).revision!==snap.revision)throw new LibraryError('История изменилась; черновик не сохранён',409);signal.throwIfAborted()}):null});
+      if(saved.draftReady)generationJobs.finish(job,'draft-ready');else generationJobs.finish(job,'saved',{savedRevision:saved.revision});if(!res.destroyed&&!res.writableEnded)res.end();
      }catch(e){
       const signal=job?.controller.signal,message=e instanceof LibraryError?e.message:signal?.aborted?'Generation stopped':'Generation failed',recoverable=e?.vaultRecoverable===true||recoverableInterruption(e,signal);
       if(job)generationJobs.finish(job,job.receipt.savedRevision!==undefined?'saved':signal?.aborted?'stopped':'error',{message,recoverable});

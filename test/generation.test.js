@@ -1435,3 +1435,54 @@ test('connection profile name is captured per generated variant and never enters
  v=await n.mutate(v.id,{revision:v.revision,op:'select',message,variant:0});row=(await history(n,v)).at(-1);assert.equal(row.extra.generation_connection_profile,'Silver first');
  v=await n.mutate(v.id,{revision:v.revision,op:'select',message,variant:2});row=(await history(n,v)).at(-1);assert(!Object.hasOwn(row.extra,'generation_connection_profile'));
 });
+
+test('impersonate sends one budgeted player-only draft command and preserves story including lore and macros',async t=>{
+ const {root,id,n,s}=await setup(t);let outgoing,calls=0;
+ const persona=await id.save({kind:'persona',name:'Original Persona',description:'Original identity',facets:[{name:'Gretel',description:'Quiet thoughtful persona'}]});
+ const story=await n.create({title:'Impersonate facet',text:'<ru>Original narrator words.</ru><en><details closed><summary>recap</summary>Old recap.</details></en>',binding:{persona:persona.id,facet:persona.facets[0].id}});
+ const v=await n.snapshot(story.id),before=await history(n,v);
+ const {createDraftStore}=await import('../lib/draft-store.js');const drafts=createDraftStore(root);
+ const expected={text:'',role:'user',updatedAt:0};
+ const generate=createGeneration(n,s,id,async(url,o)=>{calls++;outgoing=JSON.parse(o.body);return streamResponse([event({choices:[{delta:{content:'Она тихо улыбнулась. “Да.”'},finish_reason:'stop'}]}),'data: [DONE]\n\n'])});
+ const events=[];
+ const result=await generate({story:v.id,revision:v.revision,connection:config,mode:'impersonate',draft:''},signal(),e=>events.push(e),{commitDraft:(snap,text)=>drafts.replaceIfCurrent(snap.id,expected,text)});
+ assert.equal(result.draftReady,true);assert.equal(calls,1);assert.equal(result.revision,v.revision);
+ const after=await n.snapshot(v.id);assert.equal(after.revision,v.revision);assert.deepEqual(await history(n,after),before);assert.deepEqual(after.loreEffects,v.loreEffects);assert.deepEqual(after.macroVariables,v.macroVariables);
+ assert.equal((await drafts.read(v.id)).text,'Она тихо улыбнулась. “Да.”');
+ assert(events.some(e=>e.type==='draft-ready'));assert(!events.some(e=>e.type==='saved'||e.type==='vault'));
+ const wire=outgoing.messages.map(m=>m.content).join('\n');
+ assert.match(wire,/third person and past tense/);assert.match(wire,/Original narrator words/);assert.match(wire,/No NPC actions/);assert.match(wire,/player character "Gretel"/);assert.match(wire,/Quiet thoughtful persona/);assert.equal(outgoing.messages.at(-1).role,'user');
+ assert.match(outgoing.messages.at(-1).content,/last narrator message/);
+ assert.doesNotMatch(wire,/CURRENT POSES AND PHYSICAL CONTACT/);
+});
+
+test('impersonate refuses a final user turn or stale story before provider',async t=>{
+ const {id,n,s,story}=await setup(t);let calls=0;
+ const v=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'My turn'});
+ const g=createGeneration(n,s,id,async()=>{calls++;return success()});
+ await assert.rejects(g({story:v.id,revision:v.revision,connection:config,mode:'impersonate'},signal(),()=>{}),/narrator reply/);
+ await assert.rejects(g({story:v.id,revision:story.revision,connection:config,mode:'impersonate'},signal(),()=>{}),/Story changed/);
+ assert.equal(calls,0);assert.equal((await n.snapshot(v.id)).revision,v.revision);
+});
+
+test('impersonate rejects technical or incomplete reply and never writes an executable slash command',async t=>{
+ const {id,n,s,story}=await setup(t);let commits=0;
+ for(const [text,finish] of [['/send something','stop'],['<en>recap only</en>','stop'],['A half-written reply','length']]){
+  const g=createGeneration(n,s,id,async()=>Response.json({choices:[{message:{content:text},finish_reason:finish}]}));
+  await assert.rejects(g({story:story.id,revision:story.revision,connection:{...config,stream:false},mode:'impersonate'},signal(),()=>{},{commitDraft:async()=>{commits++;return {}}}),/черновик не изменён/i);
+ }
+ assert.equal(commits,0);assert.equal((await n.snapshot(story.id)).revision,story.revision);
+});
+
+test('impersonate keeps the latest original with recap-only enabled and omits narrator formatting instructions',async()=>{
+ const {compile,defaultPreset}=await import('../lib/spectrum-core.js');
+ const rows=[{mes:'<ru>Old scene original.</ru><en>Old recap.</en>'},{is_user:true,mes:'Earlier player turn.'},{mes:'<ru>Last exact narrator scene.</ru><en>Last recap.</en>'}];
+ const input={rows,preset:defaultPreset(),settings:{recapOnly:true,recapDepth:0,context:64000,output:1000},storyFormat:true,utilityMode:'impersonate',generationType:'impersonate',persona:{name:'Gretel',description:'Reserved literary character'}};
+ const a=compile(input);assert.equal(a.blocked,false,a.warnings.join('; '));
+ assert(a.messages.some(x=>x.content.includes('Last exact narrator scene.')));
+ assert(!a.messages.some(x=>x.content.includes('Old scene original.')));
+ assert(!a.trace.some(x=>x.source==='utility:story-format'||x.source==='utility:final-output-reminder'||x.source==='memory:recap-instruction'));
+ assert.equal(a.trace.at(-1).source,'utility:impersonate');
+ const ordinary=compile({...input,utilityMode:null,generationType:'normal',draft:'Next'});
+ assert(!ordinary.trace.some(x=>x.source.startsWith('utility:impersonate')));
+});
