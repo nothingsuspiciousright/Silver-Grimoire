@@ -1451,7 +1451,7 @@ test('impersonate sends one budgeted player-only draft command and preserves sto
  assert.equal((await drafts.read(v.id)).text,'Она тихо улыбнулась. “Да.”');
  assert(events.some(e=>e.type==='draft-ready'));assert(!events.some(e=>e.type==='saved'||e.type==='vault'));
  const wire=outgoing.messages.map(m=>m.content).join('\n');
- assert.match(wire,/third person and past tense/);assert.match(wire,/Original narrator words/);assert.match(wire,/No NPC actions/);assert.match(wire,/player character "Gretel"/);assert.match(wire,/Quiet thoughtful persona/);assert.equal(outgoing.messages.at(-1).role,'user');
+ assert.match(wire,/third person and past tense/);assert.match(wire,/Original narrator words/);assert.match(wire,/No NPC actions/);assert.match(wire,/paired guillemets/);assert.match(wire,/bare dialogue dash/);assert.match(wire,/player character "Gretel"/);assert.match(wire,/Quiet thoughtful persona/);assert.equal(outgoing.messages.at(-1).role,'user');
  assert.match(outgoing.messages.at(-1).content,/last narrator message/);
  assert.doesNotMatch(wire,/CURRENT POSES AND PHYSICAL CONTACT/);
 });
@@ -1485,4 +1485,22 @@ test('impersonate keeps the latest original with recap-only enabled and omits na
  assert.equal(a.trace.at(-1).source,'utility:impersonate');
  const ordinary=compile({...input,utilityMode:null,generationType:'normal',draft:'Next'});
  assert(!ordinary.trace.some(x=>x.source.startsWith('utility:impersonate')));
+});
+
+test('generated player draft has authentic model metadata even after changing the reply model; manual rows do not',async t=>{
+ const {root,id,n,s,story}=await setup(t);
+ const {createDraftStore}=await import('../lib/draft-store.js');const drafts=createDraftStore(root);
+ const suggest=createGeneration(n,s,id,async()=>Response.json({model:'persona-model',choices:[{message:{content:'Она кивнула.'},finish_reason:'stop'}]}));
+ const result=await suggest({story:story.id,revision:story.revision,connection:{...config,stream:false},mode:'impersonate'},signal(),()=>{},{commitDraft:(snap,text,abort,model)=>drafts.replaceIfCurrent(snap.id,{text:'',role:'user',updatedAt:0},text,()=>{},model)});
+ assert.equal(result.draftReady,true);
+ const origin=await drafts.read(story.id);assert.equal(origin.impersonate.model,'persona-model');
+ const prov=await drafts.impersonationProvenance(story.id,origin.updatedAt,origin.text,origin.impersonate.id);
+ const reply=createGeneration(n,s,id,async()=>Response.json({model:'narrator-model',choices:[{message:{content:'He nodded.'},finish_reason:'stop'}]}));
+ let v=await reply({story:story.id,revision:story.revision,connection:{...config,stream:false},mode:'send',draft:origin.text},signal(),()=>{},{draftProvenance:prov});
+ let rows=await history(n,v);assert.equal(rows.at(-2).extra.model,'persona-model');assert.equal(rows.at(-2).extra.generation_mode,'impersonate');assert.equal(rows.at(-1).extra.model,'narrator-model');
+ const {parseMessage}=await import('../public/reader-core.js');const shown=parseMessage(JSON.stringify(rows.at(-2)),1);assert.equal(shown.role,'user');assert.equal(shown.model,'persona-model');
+ v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'user',text:'Ordinary',draftProvenance:{model:'forged'}});
+ rows=await history(n,v);assert.equal(rows.at(-1).extra.model,undefined);
+ v=await n.appendImpersonated(v.id,{revision:v.revision,text:'Edited suggestion'},{model:'persona-model',edited:true});
+ rows=await history(n,v);assert.equal(rows.at(-1).extra.model,'persona-model');assert.equal(rows.at(-1).extra.impersonate_edited,true);
 });

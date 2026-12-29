@@ -636,7 +636,7 @@ const server=createServer(async(req,res)=>{
       const connection=await credentials.resolve(body.connection);
       controller.signal.throwIfAborted();
       if(body.mode==='impersonate')await drafts.assertCurrent(body.story,body.expectedDraft);
-      const saved=await generate({...body,connection},controller.signal,emit,{beforeProvider:()=>generationReceipts.markStarted(job.receipt.id),commitDraft:body.mode==='impersonate'?async(snap,text,signal)=>drafts.replaceIfCurrent(snap.id,body.expectedDraft,text,async()=>{signal.throwIfAborted();if((await narrative.snapshot(snap.id)).revision!==snap.revision)throw new LibraryError('История изменилась; черновик не сохранён',409);signal.throwIfAborted()}):null});
+      const saved=await generate({...body,connection},controller.signal,emit,{beforeProvider:()=>generationReceipts.markStarted(job.receipt.id),draftProvenance:body.mode==='send'?await drafts.impersonationProvenance(body.story,body.draftAt,body.draft,body.draftImpersonateId):null,commitDraft:body.mode==='impersonate'?async(snap,text,signal,model)=>drafts.replaceIfCurrent(snap.id,body.expectedDraft,text,async()=>{signal.throwIfAborted();if((await narrative.snapshot(snap.id)).revision!==snap.revision)throw new LibraryError('История изменилась; черновик не сохранён',409);signal.throwIfAborted()},model):null});
       if(saved.draftReady)generationJobs.finish(job,'draft-ready');else generationJobs.finish(job,'saved',{savedRevision:saved.revision});if(!res.destroyed&&!res.writableEnded)res.end();
      }catch(e){
       const signal=job?.controller.signal,message=e instanceof LibraryError?e.message:signal?.aborted?'Generation stopped':'Generation failed',recoverable=e?.vaultRecoverable===true||recoverableInterruption(e,signal);
@@ -945,7 +945,8 @@ const server=createServer(async(req,res)=>{
         let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
         if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid body');
         if(id&&generationJobs.hasActiveStory(id))throw new LibraryError('Генерация ещё выполняется. Дождись ответа или останови её.',409);
-        const value=id?await narrative.mutate(id,body):await narrative.create(body);
+        const provenance=id&&body.op==='append'&&body.role==='user'?await drafts.impersonationProvenance(id,body.draftAt,body.text,body.draftImpersonateId):null;
+        const value=id?provenance?await narrative.appendImpersonated(id,body,provenance):await narrative.mutate(id,body):await narrative.create(body);
         if(!id||['memory','undo','redo','edit','delete','select','alternate','story-trash','branch','clone','identity','regex-reapply-recent','rename-user-history'].includes(body.op))spectrum.clearOriginalIndex?.();
         json(res,id?200:201,value);return;
        }

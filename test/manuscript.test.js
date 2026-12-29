@@ -401,3 +401,24 @@ test('overcast maps to a decorative fog layer and physical ice to frost, without
  const markup='<mobile_header '+arctic.map(([k,v])=>k+'="'+v+'"').join(' ')+' />';
  assert.equal(composerFrostScene(markup),true);
 });
+
+test('mixed guillemets with speech attribution highlight the resumed reply but not mentioned words',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ for(const [source,expected] of [
+  ['Она вписала «veris» в список.',[]],
+  ['«Primula veris», — повторила она тихо, пробуя название, и взяла следующий лист. — Первоцвет. Красивое имя.', ['«Primula veris»,','— Первоцвет. Красивое имя.']],
+  ['«Да», — ответила она, — конечно.',['«Да»,','— конечно.']],
+  ['«Да», — сказала она. — Конечно, — добавила она.',['«Да»,','— Конечно,']],
+  ['«Да», — согласилась она. «Конечно».',['«Да»,','«Конечно».']],
+  ['«Да», — сказала она. — «Конечно».',['«Да»,','«Конечно».']],
+  ['«Да», — сказала она. — Я читала «Путь домой».',['«Да»,','— Я читала «Путь домой».']],
+  ['«Да», — сказала она. Потом вышла. — Вторая часть.',['«Да»,']],
+  ['«Гербарий» — лежал на столе. — Книга была старой.',[]],
+  ['*«Да», — повторила она про себя. — Наверное.*',[]],
+  ['«Да»,⠀—⠀повторила⠀она.⠀—⠀Конечно.',['«Да»,','—⠀Конечно.']],
+  ['«Да», — повторила она. — Конечно.\nОн встал.', ['«Да»,','— Конечно.']]
+ ]){
+  const parts=speechParts(source);assert.equal(parts.map(p=>p.text).join(''),source);
+  assert.deepEqual(parts.filter(p=>p.kind==='speech').map(p=>p.text),expected,source);
+ }
+});

@@ -30,3 +30,21 @@ test('impersonate compare-and-swap never overwrites newer or different draft',as
  await assert.rejects(store.replaceIfCurrent(id,start,'Late suggestion'),/Черновик изменился/);
  assert.deepEqual(await store.read(id),result);
 });
+
+test('impersonation provenance is server-created, follows edits, never follows cleared or forged drafts',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-draft-origin-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const story='a'.repeat(32),store=createDraftStore(root);
+ const forged=await store.write(story,{text:'Ordinary draft',role:'user',updatedAt:10,impersonate:{id:'b'.repeat(32),model:'fake'}});
+ assert.equal(forged.impersonate,undefined);
+ const origin=await store.replaceIfCurrent(story,forged,'Generated text',()=>{},'original-model');
+ assert.equal(origin.impersonate.model,'original-model');assert.equal(origin.impersonate.edited,false);
+ assert.deepEqual(await store.impersonationProvenance(story,origin.updatedAt,origin.text,origin.impersonate.id),{model:'original-model',edited:false});
+ assert.equal(await store.impersonationProvenance(story,origin.updatedAt,'Wrong text',origin.impersonate.id),null);
+ assert.equal(await store.impersonationProvenance(story,origin.updatedAt,origin.text,'c'.repeat(32)),null);
+ const edited=await store.write(story,{...origin,text:'Generated text with edits',updatedAt:origin.updatedAt+1,impersonate:{...origin.impersonate,model:'fake override'}});
+ assert.deepEqual(await store.impersonationProvenance(story,edited.updatedAt,edited.text,edited.impersonate.id),{model:'original-model',edited:true});
+ const cleared=await store.write(story,{...edited,text:'',updatedAt:edited.updatedAt+1});
+ assert.equal(cleared.impersonate,undefined);
+ const normal=await store.write(story,{...edited,text:'New manual message',updatedAt:cleared.updatedAt+1});
+ assert.equal(normal.impersonate,undefined);
+});

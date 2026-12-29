@@ -66,7 +66,7 @@ export function messageMeta(m,chosen,overridden,text){
  const connectionProfile=info?.extra?info.extra.generation_connection_profile:overridden?null:m.extra?.generation_connection_profile;
  const generationConnectionProfile=!m.is_user&&!m.is_system&&typeof connectionProfile==='string'&&connectionProfile.trim()?connectionProfile.slice(0,160):null;
  const usage={};for(const key of ['prompt_tokens','completion_tokens','total_tokens','cached_tokens','cache_creation_tokens','reasoning_tokens','tool_input_tokens'])if(Number.isSafeInteger(extra.usage?.[key])&&extra.usage[key]>=0)usage[key]=extra.usage[key];
- return {model,generationMs,generationPreset,generationIdentity,generationConnectionProfile,usage,finishReason:typeof extra.finish_reason==='string'?extra.finish_reason.slice(0,100):null,auditId:typeof extra.audit_id==='string'?extra.audit_id.slice(0,100):null,tokenLabel:'≈'+estimate(text)+'t'+(recap?' (recap: ≈'+estimate(recap)+'t)':'')};
+ return {model,impersonateEdited:m.is_user===true&&extra.generation_mode==='impersonate'&&extra.impersonate_edited===true,impersonate:m.is_user===true&&extra.generation_mode==='impersonate',generationMs,generationPreset,generationIdentity,generationConnectionProfile,usage,finishReason:typeof extra.finish_reason==='string'?extra.finish_reason.slice(0,100):null,auditId:typeof extra.audit_id==='string'?extra.audit_id.slice(0,100):null,tokenLabel:'≈'+estimate(text)+'t'+(recap?' (recap: ≈'+estimate(recap)+'t)':'')};
 }
 // Temporary prose-test provenance: clipboard only, never story text or context.
 export function diagnosticCopy(row){

@@ -1373,3 +1373,40 @@ isolatedTest('Impersonate survives tab close and returns a draft when the story 
   expect((await(await resumed.request.get('/api/stories/'+story.id)).json()).revision).toBe(story.revision);expect(provider.calls).toBe(1);
  }finally{await provider.close()}
 });
+
+isolatedTest('Impersonate model label follows the generated edited user message, not unrelated manual messages',async({page})=>{
+ const provider=await backgroundProvider(true,{prefix:'Она ',suffix:'кивнула.'});
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('#orbit-toggle').click();await page.getByRole('button',{name:'Имперсонейт',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);provider.finish();
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Она кивнула.');
+  const saved=await(await page.request.get('/api/stories/'+story.id+'/draft',{headers:{'X-Starlight-Import':'1'}})).json();expect(saved.draft.impersonate.model).toBe('mock');
+  await page.getByLabel('Черновик сообщения').fill('Она кивнула и улыбнулась.');
+  await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(2);provider.finish();
+  const user=page.locator('.message[data-id="1"]');
+  await expect(user.locator('.body')).toHaveText('Она кивнула и улыбнулась.');
+  await expect(user.locator('.post-model')).toHaveText('mock');
+  await expect(user.locator('.post-model')).toHaveAttribute('title','Имперсонейт · отредактированная реплика');
+  await expect(page.locator('.message[data-id="2"] .body')).toHaveText('Она кивнула.');
+  await page.getByLabel('Черновик сообщения').fill('Ручное сообщение.');
+  await page.locator('#orbit-toggle').click();await page.getByRole('button',{name:'Добавить вручную',exact:true}).click();
+  const manual=page.locator('.message[data-id="3"]');await expect(manual.locator('.body')).toHaveText('Ручное сообщение.');await expect(manual.locator('.post-model')).toHaveCount(0);expect(provider.calls).toBe(2);
+ }finally{await provider.close()}
+});
+
+isolatedTest('Impersonate model label also survives adding the suggestion manually without a narrator request',async({page})=>{
+ const provider=await backgroundProvider(true,{prefix:'Она ',suffix:'ответила.'});
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await page.locator('#orbit-toggle').click();await page.getByRole('button',{name:'Имперсонейт',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);provider.finish();
+  await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Она ответила.');
+  await page.locator('#orbit-toggle').click();await page.getByRole('button',{name:'Добавить вручную',exact:true}).click();
+  const user=page.locator('.message[data-id="1"]');await expect(user.locator('.body')).toHaveText('Она ответила.');
+  await expect(user.locator('.post-model')).toHaveText('mock');await expect(user.locator('.post-model')).toHaveAttribute('title','Модель Имперсонейта');
+  expect(provider.calls).toBe(1);
+  const current=await(await page.request.get('/api/stories/'+story.id)).json();expect(current.messages).toBe(story.messages+1);
+ }finally{await provider.close()}
+});

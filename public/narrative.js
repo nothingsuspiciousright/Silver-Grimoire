@@ -230,7 +230,7 @@ new ResizeObserver(()=>{scheduleDraftEdges();const width=draft.clientWidth;if(wi
 draft.addEventListener('input',scheduleDraftSize);
 document.addEventListener('starlight:appearance',scheduleDraftSize);
 document.fonts?.ready.then(scheduleDraftSize);
-function draftText(text){draft.value=text;saveDraft(true)}
+function draftText(text){if(text!==draft.value&&draftState.impersonate){const {impersonate,...rest}=draftState;draftState=rest;}draft.value=text;saveDraft(true)}
 function insertReply(text){if(!active||busy)return;const start=draft.selectionStart??draft.value.length,end=draft.selectionEnd??start;let value=draft.value.slice(0,start)+text+draft.value.slice(end);const escape=start===0&&value.startsWith('/');if(escape)value='/'+value;draftText(value);const cursor=start+text.length+(escape?1:0);draft.focus();draft.setSelectionRange(cursor,cursor)}
 const quickReplyButton=$('quick-replies-toggle');
 const quickReplyMenu=bindQuickReplies({draft,trigger:quickReplyButton,popup:$('quick-replies-popover'),currentStory,canEdit:()=>!!active&&!busy,insert:insertReply,runScript:runStoryScript,openSettings:()=>document.dispatchEvent(new Event('starlight:quick-reply-settings'))});
@@ -320,7 +320,7 @@ function flushDraft(id){
 function queueDraft(id,record,local){const old=pendingDrafts.get(id);if(old)clearTimeout(old.timer);pendingDrafts.set(id,{record,local,timer:setTimeout(()=>flushDraft(id),250)})}
 function saveDraft(flush=false){
  scheduleDraftSize();scheduleDraftEdges();if(!active)return;const id=active.id,text=draft.value,role=$('narrative-role').value==='assistant'?'assistant':'user';
- if(text!==draftState.text||role!==draftState.role){draftState={text,role,updatedAt:Math.max(Date.now(),draftState.updatedAt+1)};const local=rememberDraft(id,draftState);if(!local)draft.title='Сохраняю черновик на локальном сервере…';queueDraft(id,draftState,local)}
+ if(text!==draftState.text||role!==draftState.role){const origin=role==='user'&&text.trim()?draftState.impersonate:null;draftState={text,role,updatedAt:Math.max(Date.now(),draftState.updatedAt+1),...(origin?{impersonate:{...origin,edited:origin.edited||text!==draftState.text}}:{})};const local=rememberDraft(id,draftState);if(!local)draft.title='Сохраняю черновик на локальном сервере…';queueDraft(id,draftState,local)}
  if(flush)flushDraft(id);
 }
 async function readDraft(id){
@@ -501,7 +501,7 @@ async function action(op,row,variant){
  if(!args||active!==a)return;
  await operation({...base,...args},row.id);
 }
-async function manualSend(){if(!active||busy||!draft.value.trim())return;const id=active.id,value=draft.value;if(await operation({op:'append',role:$('narrative-role').value,text:value},active.messages)){clearEmptySendHint();if(active?.id===id&&draft.value===value){draft.value='';saveDraft(true)}}}
+async function manualSend(){if(!active||busy||!draft.value.trim())return;const id=active.id,value=draft.value,revision=active.revision;if(draftState.impersonate){saveDraft(true);const transfer=draftTransfers.get(id);if(transfer&&!await transfer){commandStatus('Не удалось сохранить метку черновика');return}if(busy||active?.id!==id||active.revision!==revision||draft.value!==value)return}if(await operation({op:'append',role:$('narrative-role').value,text:value,...(draftState.impersonate?{draftAt:draftState.updatedAt,draftImpersonateId:draftState.impersonate.id}:{})},active.messages)){clearEmptySendHint();if(active?.id===id&&draft.value===value){draft.value='';saveDraft(true)}}}
 // Draft-only impersonation: no live narrator row, no generation lifecycle
 // commit, no post-answer macros. The server persists a compare-and-swap
 // draft so tab switches and already paid background requests are safe.
@@ -590,8 +590,10 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   controller.signal.throwIfAborted();
   if(await runGenerationInterceptors({story:a.id,revision:a.revision,mode,messageCount:a.messages,swipe:swipe===true},a.spectrum?.context??null,mode,controller.signal)){controller.abort();throw Error('Генерация остановлена локальным расширением')}
   controller.signal.throwIfAborted();
-  saveDraft(true);g.submitted=true;
-   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,draftAt:draftState.updatedAt,...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
+  saveDraft(true);
+  if(mode==='send'&&draftState.impersonate){const transfer=draftTransfers.get(a.id);if(transfer&&!await transfer)throw Error('Не удалось сохранить метку черновика');controller.signal.throwIfAborted();}
+  g.submitted=true;
+   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,draftAt:draftState.updatedAt,...(mode==='send'&&draftState.impersonate?{draftImpersonateId:draftState.impersonate.id}:{}),...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
   if(!response.ok||!response.body){let detail='';try{const v=await response.json();if(typeof v.error==='string')detail=v.error.slice(0,600)}catch{}throw Error('Локальный HTTP '+response.status+(detail?' · '+detail:''))}
   // Older local callers and browser fixtures may still return NDJSON.
   // Production uses SSE directly, with the original upstream transform.

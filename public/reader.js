@@ -344,7 +344,7 @@ function makeRow(row){
  const date=row.date?new Date(row.date):null;const dateLabel=date&&!Number.isNaN(date.getTime())?date.toLocaleString():row.date;
  if(dateLabel)meta.append(textEl('span','post-date','✧ '+dateLabel));
  const tokens=textEl('span','post-tokens',row.tokenLabel||'≈ t');tokens.title='Оценка по длине текста, не токенизатор модели';meta.append(tokens);
- if(row.model)meta.append(textEl('span','post-model',row.model));else if(row.role==='assistant')meta.append(textEl('span','post-model','Модель неизвестна'));
+ if(row.model){const label=textEl('span','post-model',row.model);if(row.impersonate)label.title=row.impersonateEdited?'Имперсонейт · отредактированная реплика':'Модель Имперсонейта';meta.append(label)}else if(row.role==='assistant')meta.append(textEl('span','post-model','Модель неизвестна'));
  if(working&&row.role==='assistant'&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
   const star=textEl('button','post-itemization','✧');star.type='button';star.title='Состав запроса · сообщение #'+(row.id+1);star.setAttribute('aria-label','Статистика запроса');star.onclick=()=>working?.action('itemization',row);meta.querySelector('.post-model').append('\u00a0',star);
  }

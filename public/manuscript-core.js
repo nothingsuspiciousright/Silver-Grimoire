@@ -279,13 +279,40 @@ export function streamProjection(source){
  return s;
 }
 // Russian guillemets may denote titles and mentioned words, not just speech.
-function guillemetSpeech(s,start,close){
+const speechCue=/(?:^|[^\p{L}])(?:сказал[аи]?|повторил[аи]?|повторив|согласил(?:ся|ась|ись)|прочитал[аи]?|перечислил[аи]?|подытожил[аи]?|выдохнул[аи]?|отчеканил[аи]?|сказав|ответил[аи]?|спросил[аи]?|прошептал[аи]?|шепнул[аи]?|произн[её]с(?:ла|ли)?|воскликнул[аи]?|добавил[аи]?|заметил[аи]?|пробормотал[аи]?|признал(?:ся|ась|ись)|отозвал(?:ся|ась|ись)|крикнул[аи]?|буркнул[аи]?|проговорил[аи]?|продолжил[аи]?|промолвил[аи]?|поинтересовал(?:ся|ась|ись)|переспросил[аи]?|уточнил[аи]?|выпалил[аи]?|говорит|спрашивает|said|repeated|agreed|asked|replied|whispered|answered|murmured|added)(?![\p{L}])/iu;
+// Only a bounded, speech-attributed author clause can license a bare
+// continuation dash. Quoted labels/titles and unrelated dashes remain prose.
+function speechAttribution(s,close){
+ const after=s.slice(close,close+320);
+ const lead=/^[\t \u00a0\u2800]*[,!?….]*[\t \u00a0\u2800]*[—–-][\t \u00a0\u2800]*/u.exec(after);
+ if(!lead)return null;
+ const following=after.slice(lead[0].length);
+ const clause=/^[^.!?;:\r\n]{1,140}/u.exec(following)?.[0];
+ if(!clause)return null;
+ const resume=/[,.!?…][\t \u00a0\u2800]*([—–])[\t \u00a0\u2800]+(?=[^\s\u2800«“„"])/u.exec(following);
+ const quoted=/[.!?…][\t \u00a0\u2800]+(?:[—–][\t \u00a0\u2800]+)?(?=[«“„"])/u.exec(following);
+ const immediate=resume&&resume.index<=clause.length,immediateQuoted=quoted&&quoted.index<=clause.length;
+ const next=immediate&&immediateQuoted?(resume.index<quoted.index?resume:quoted):immediate?resume:immediateQuoted?quoted:null;
+ if(!speechCue.test(next?following.slice(0,next.index):clause))return null;
+ const offset=close+lead[0].length;
+ return {resume:next===resume&&immediate?offset+resume.index+resume[0].indexOf(resume[1]):null,quotedResume:next===quoted&&immediateQuoted?offset+quoted.index+quoted[0].length:null};
+}
+function guillemetSpeech(s,start,close,attribution){
  const before=s.slice(Math.max(0,start-240),start),after=s.slice(close,close+240);
- const cue=/(?:^|[^\p{L}])(?:сказал[аи]?|сказав|ответил[аи]?|спросил[аи]?|прошептал[аи]?|шепнул[аи]?|произн[её]с(?:ла|ли)?|воскликнул[аи]?|добавил[аи]?|заметил[аи]?|пробормотал[аи]?|признал(?:ся|ась|ись)|отозвал(?:ся|ась|ись)|крикнул[аи]?|буркнул[аи]?|проговорил[аи]?|продолжил[аи]?|промолвил[аи]?|поинтересовал(?:ся|ась|ись)|переспросил[аи]?|уточнил[аи]?|выпалил[аи]?|говорит|спрашивает|said|asked|replied|whispered|answered|murmured|added)(?![\p{L}])/iu;
- if(/:\s*$/u.test(before)&&cue.test(before.split(/[.!?;\n]/u).at(-1)))return true;
- const attribution=/^[\t \u00a0]*[,!?….]*[\t \u00a0]*[—–-][\t \u00a0]*([^.!?;:\n]{1,140})/u.exec(after);
- if(attribution&&cue.test(attribution[1]))return true;
- return (start===0||/^\s*$/u.test(s.slice(0,start)))&&/^[\t \u00a0]*(?:[.!?…]+(?:\s|$)|$)/u.test(after);
+ if(/:[\s\u2800]*$/u.test(before)&&speechCue.test(before.split(/[.!?;\n]/u).at(-1)))return true;
+ if(attribution)return true;
+ return (start===0||/^[\s\u2800]*$/u.test(s.slice(0,start)))&&/^[\t \u00a0\u2800]*(?:[.!?…]+(?:\s|\u2800|$)|$)/u.test(after);
+}
+// If a continuation has one more explicit author attribution, stop before
+// that author's dash. Never consume a different paragraph or line.
+function bareSpeechEnd(s,start){
+ const boundary=s.indexOf('\n',start),lineEnd=boundary<0?s.length:boundary;
+ const line=s.slice(start,lineEnd);
+ for(const m of line.matchAll(/[,!?…][\t \u00a0\u2800]*([—–])[\t \u00a0\u2800]+/gu)){
+  const after=line.slice(m.index+m[0].length,m.index+m[0].length+140),clause=/^[^.!?;:\r\n]{1,140}/u.exec(after)?.[0];
+  if(clause&&speechCue.test(clause.split(/[,][\t \u00a0\u2800]*[—–]/u)[0]))return start+m.index+1;
+ }
+ return lineEnd;
 }
 // Straight quotes have no distinct opening/closing glyph. Inside a speech
 // span, a quote at a word's opening boundary can introduce a nested quotation.
@@ -304,7 +331,7 @@ function nestedStraightEnd(s,firstClose){
  return {close:firstClose+1,exhaustedUntil:i};
 }
 export function speechParts(s){
- const out=[];let end=0,exhaustedUntil=0;
+ const out=[];let end=0,exhaustedUntil=0,quotedResume=null;
  // A complete Markdown span owns its contents: quotation marks inside an
  // italic thought must never split the span into separate dialogue blocks.
  // A quotation beginning outside a span still owns its inline formatting.
@@ -313,15 +340,23 @@ export function speechParts(s){
  while((hit=re.exec(s))){
   if(hit.index<end||hit[1]!==undefined)continue;
   let close=hit.index+hit[0].length;
-  if(hit[0].startsWith('«')&&!guillemetSpeech(s,hit.index,close))continue;
   if(hit[0].startsWith('"')&&close>exhaustedUntil){
    const nested=nestedStraightEnd(s,close-1);close=nested.close;
    if(nested.exhaustedUntil!==undefined)exhaustedUntil=nested.exhaustedUntil;
   }
+  const attribution=speechAttribution(s,close);
+  const linked=hit.index===quotedResume;
+  if(hit[0].startsWith('«')&&!linked&&!guillemetSpeech(s,hit.index,close,attribution))continue;
+  quotedResume=attribution?.quotedResume??null;
   if(hit.index>end)out.push({kind:'text',text:s.slice(end,hit.index)});
   const suffix=/^[\t \u00a0]*[,.!?;:…]+/u.exec(s.slice(close))?.[0]??'';
   end=close+suffix.length;
   out.push({kind:'speech',text:s.slice(hit.index,end)});
+  const resume=attribution?.resume;
+  if(Number.isInteger(resume)&&resume>end){
+   const resumedEnd=bareSpeechEnd(s,resume);
+   if(resumedEnd>resume){out.push({kind:'text',text:s.slice(end,resume)});out.push({kind:'speech',text:s.slice(resume,resumedEnd)});end=resumedEnd;}
+  }
   re.lastIndex=end;
  }
  if(end<s.length)out.push({kind:'text',text:s.slice(end)});

@@ -385,3 +385,14 @@ test('multiline italic verse is rendered in full without changing original text'
  const row=page.locator('.message[data-id="0"]');await expect(row.locator('.body em')).toHaveCount(1);expect(await row.locator('.body em').textContent()).toBe(verse);await expect(row.locator('.body em')).toHaveCSS('font-style','italic');await expect(row.locator('.body .celestial-whisper')).toHaveCount(0);
  await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('raw');await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('mixed guillemets and resumed dash dialogue render separately from author prose',async({page})=>{
+ await page.goto('/');
+ const mes='Она вписала «veris» в список.\n\n«Primula veris», — повторила она тихо, пробуя название, и взяла следующий лист. — Первоцвет. Красивое имя.\n\nОна потянулась за пером.\n\n«Да», — согласилась она. «Продолжим».';
+ await page.locator('#file').setInputFiles({name:'mixed-speech.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:true}))});
+ const row=page.locator('.message[data-id="0"]'),whispers=row.locator('.celestial-whisper');
+ await expect(whispers).toHaveText(['«Primula veris»,','— Первоцвет. Красивое имя.','«Да»,','«Продолжим».']);
+ await expect(row.locator('.body p')).toHaveText(['Она вписала «veris» в список.','— повторила она тихо, пробуя название, и взяла следующий лист.','Она потянулась за пером.','— согласилась она.']);
+ await page.locator('#mode').evaluate(el=>{el.value='raw';el.dispatchEvent(new Event('change'))});
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});
