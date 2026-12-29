@@ -590,6 +590,37 @@ isolatedTest('astrolabe still stops an attached live request and retains its rec
  }finally{await provider.close()}
 });
 
+for(const scenario of ['shared-timeout','preset-timeout','local-cancel','swipe-cancel','impersonate-cancel'])isolatedTest('unresponsive local server before generation preserves the draft · '+scenario,async({page})=>{
+ const provider=await backgroundProvider(true);let release;const gate=new Promise(resolve=>{release=resolve});
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true),origin=new URL(page.url()).origin;
+  let path='**/api/spectrum/shared';
+  if(scenario==='preset-timeout'){
+   const headers={Origin:origin,'X-Starlight-Import':'1','Content-Type':'application/json'};
+   const imported=await page.request.post('/api/spectrum',{headers,data:{name:'Preflight fixture',preset:{prompts:[{identifier:'main',name:'Main',role:'system',content:'Main',enabled:true},{identifier:'chatHistory',name:'History',role:'system',marker:true,enabled:true}],prompt_order:[{character_id:100001,order:[{identifier:'main',enabled:true},{identifier:'chatHistory',enabled:true}]}]}}});expect(imported.ok()).toBe(true);const {id}=await imported.json();
+   const selected=await page.request.post('/api/spectrum/shared',{headers,data:{selectPreset:id,settings:{preset:id}}});expect(selected.ok()).toBe(true);path='**/api/spectrum/'+id;
+  }
+  let attempts=0,stops=0,reads=0;
+  page.on('request',r=>{if(new URL(r.url()).pathname==='/api/generate')attempts++;if(new URL(r.url()).pathname==='/api/generation-job/stop')stops++});
+  const draft=page.getByLabel('Черновик сообщения'),send=page.getByRole('button',{name:'Отправить модели',exact:true}),stop=page.locator('#generation-stop');
+  await draft.fill('Keep this draft');
+  await page.route(path,async route=>{reads++;await gate;await route.continue().catch(()=>{})});
+  if(scenario==='swipe-cancel')await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();
+  else if(scenario==='impersonate-cancel'){page.once('dialog',d=>d.accept());await page.locator('#orbit-toggle').click();await page.getByRole('button',{name:'Имперсонейт',exact:true}).click()}
+  else await send.click();
+  await expect(stop).toBeVisible();await expect.poll(()=>reads).toBeGreaterThan(0);
+  if(scenario.endsWith('cancel')){
+   await stop.click();await expect(page.locator('#status')).toContainText(scenario==='impersonate-cancel'?'Имперсонейт остановлен':'Подготовка отменена');await expect(send).toBeEnabled({timeout:2000});
+  }else{
+   await expect(page.locator('#status')).toContainText('Локальный сервер не отвечает',{timeout:12000});await expect(send).toBeEnabled();
+  }
+  await expect(stop).toBeHidden();await expect(draft).toBeEnabled();await expect(draft).toHaveValue('Keep this draft');expect(attempts).toBe(0);expect(stops).toBe(0);expect(provider.calls).toBe(0);expect(await backgroundReceipt(page,story)).toBeNull();
+  // Late local responses must never start the cancelled generation. A fresh
+  // deliberate click, after the server wakes up, submits exactly one job.
+  release();await page.unroute(path);await send.click();await expect.poll(()=>provider.calls).toBe(1);provider.finish();await expect(page.locator('.message .body').last()).toHaveText('Background first finished');await expect(stop).toBeHidden();expect(attempts).toBe(1);expect(stops).toBe(0);
+ }finally{release();await provider.close()}
+});
+
 isolatedTest('astrolabe retries a lost stop receipt on the exact stalled nonstream job',async({page})=>{
  const provider=await backgroundProvider(false);
  try{

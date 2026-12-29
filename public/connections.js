@@ -24,14 +24,20 @@ export function consoleTraceEnabled(){return state.consoleTrace===true}
 export function setConsoleTrace(enabled){persist({...state,consoleTrace:enabled===true})}
 export function reasoningDisplayEnabled(){return state.showReasoning!==false}
 export function setReasoningDisplay(enabled){persist({...state,showReasoning:!!enabled})}
-export async function narrativeConnection(story){
+export async function narrativeConnection(story,{signal}={}){
  const profile=selectedConnection(story?.id);if(!profile||story?.assistant)return profile;
- const read=async path=>{const r=await fetch('/api/spectrum'+path),v=await r.json();if(!r.ok)throw Error(v.error??'Не удалось получить настройки пресета');return v};
- const shared=(await read('/shared')).settings,id=shared?.preset??(shared?null:story?.spectrum?.preset);
- if(!id)return withGenerationOptions(profile,shared?.generationOptions);
- const record=await read('/'+id),options=record.preset?.extensions?.[generationKey];
- if(options==null)return profile;
- return {...withGenerationOptions(profile,options),presetGenerationRevision:{id:record.id,revision:record.revision}};
+ // A suspended local server must not hold the composer forever before a job
+ // even exists. Bound both reads (including reading their bodies) together.
+ // Never fall back to stale generation options or retry a provider request.
+ const deadline=AbortSignal.timeout(8000),requestSignal=signal?AbortSignal.any([signal,deadline]):deadline;
+ const read=async path=>{const r=await fetch('/api/spectrum'+path,{signal:requestSignal}),v=await r.json();if(!r.ok)throw Error(v.error??'Не удалось получить настройки пресета');return v};
+ try{
+  const shared=(await read('/shared')).settings,id=shared?.preset??(shared?null:story?.spectrum?.preset);
+  if(!id)return withGenerationOptions(profile,shared?.generationOptions);
+  const record=await read('/'+id),options=record.preset?.extensions?.[generationKey];
+  if(options==null)return profile;
+  return {...withGenerationOptions(profile,options),presetGenerationRevision:{id:record.id,revision:record.revision}};
+ }catch(error){if(deadline.aborted&&!signal?.aborted)throw Error('Локальный сервер не отвечает. Проверь Termux или работу сервера и повтори отправку.');throw error}
 }
 // Resolve on every auxiliary request, never copy or freeze the current RP profile.
 export const CURRENT_AUX_PROFILE='@current';

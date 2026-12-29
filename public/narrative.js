@@ -71,6 +71,9 @@ async function requestStop(g){
 }
 async function stopGeneration(){
  const g=generation;if(!g||g.stopping)return;
+ // The read-only preset preflight has not submitted a job. Cancel locally
+ // and do not send a stop request or touch the draft/history.
+ if(g.preflight){g.controller.abort();clearStatus(g);generation=null;busy=false;sync();commandStatus('Подготовка отменена · запрос модели не отправлен.');return}
  g.stopping=true;setHiddenStreamActive(false);setLiveStopping(true);stop.disabled=true;stop.classList.add('orbit-stopping');
  commandStatus('✧ Остановка генерации…',{owner:g,ttl:null});
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
@@ -522,7 +525,7 @@ async function generateImpersonate(){
  const valid=()=>generation===g&&active?.id===a.id&&active.revision===a.revision&&serial===ticket;
  let ready=false,message='';
  try{
-  const config=await narrativeConnection(a);controller.signal.throwIfAborted();if(!valid()||!config)return;
+  const config=await narrativeConnection(a,{signal:controller.signal});controller.signal.throwIfAborted();if(!valid()||!config)return;
   saveDraft(true);const transfer=draftTransfers.get(a.id);if(transfer&&!await transfer)throw Error('Не удалось сохранить прежний черновик.');
   controller.signal.throwIfAborted();if(!valid())return;
   const expectedDraft={...draftState};g.submitted=true;
@@ -553,7 +556,12 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  const targetTicket=targetRow?editTicket(targetRow):null;
  if(targetRow&&!targetTicket)return;
  if(hasPendingIdentityEdits()){const expected=active;try{await flushIdentityEdits()}catch(e){showStatus('Правки карточки не сохранены: '+e.message,{ttl:12000});return}if(active?.id!==expected.id||busy)return}
- const a=active,value=draft.value;let config;busy=true;sync();try{config=await narrativeConnection(a)}catch(e){commandStatus('Настройки генерации: '+e.message);return}finally{busy=false;sync()}if(active!==a||draft.value!==value||opening)return;
+ const a=active,value=draft.value,preflight={controller:new AbortController(),id:a.id,preflight:true,submitted:false,stopping:false};let config;
+ clearStatus();generation=preflight;busy=true;sync();commandStatus('✧ Читаю настройки генерации…',{owner:preflight,ttl:null});
+ try{config=await narrativeConnection(a,{signal:preflight.controller.signal})}
+ catch(e){if(generation===preflight)commandStatus('Настройки генерации: '+e.message,{ttl:12000});return}
+ finally{if(generation===preflight){clearStatus(preflight);generation=null;busy=false;sync()}}
+ if(preflight.controller.signal.aborted||active!==a||draft.value!==value||opening)return;
  if(targetTicket&&(a.id!==targetTicket.story||a.revision!==targetTicket.revision||a.rowIds[targetRow.id]!==targetTicket.message)){commandStatus('История изменилась. Открой сообщение заново.');return}
  if(!config||mode==='send'&&!value.trim()||mode==='opening'&&(a.messages!==0||a.assistant))return;
  if(mode==='reply'&&a.lastRole!=='user'){commandStatus('Последнее сообщение должно принадлежать игроку.');return}

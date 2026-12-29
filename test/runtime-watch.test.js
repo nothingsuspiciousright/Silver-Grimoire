@@ -59,3 +59,19 @@ test('updater phases are bounded, allowlisted and survive reload without filenam
   assert(r.events.some(e=>e.kind==='server-updater-phase'&&e.phase==='restart'&&e.ms===99));
  }finally{await w?.close();await rm(root,{recursive:true,force:true})}
 });
+
+
+test('server gap captures CPU and event-loop time across the gap, not just after recovery',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'runtime-watch-gap-'));let w,t=0,wall=1700000000000,usage={user:100000,system:50000},util={active:0,idle:0};
+ try{
+  w=createRuntimeWatch({root,intervalMs:1000,now:()=>wall,mono:()=>t,cpu:()=>({...usage}),loop:()=>({...util})});
+  t+=1000;wall+=1000;usage.user+=30000;util={active:30,idle:970};w.tick();
+  t+=258000;wall+=258000;usage.user+=5000;usage.system+=2000;util={active:37,idle:258963};w.tick();
+  assert(w.browser({kind:'browser-gap',ms:2000,timing:{wallMs:4000,intervalMs:1000,cpuUserMs:99,cpuSystemMs:0,loopActiveMs:99,loopIdleMs:1}}));
+  let r=await w.snapshot(),gap=r.events.find(e=>e.kind==='server-gap');assert.equal(gap.ms,257000);assert.deepEqual(gap.timing,{wallMs:258000,intervalMs:1000,cpuUserMs:5,cpuSystemMs:2,loopActiveMs:7,loopIdleMs:257993});
+  assert(!('timing' in r.events.find(e=>e.kind==='browser-gap')));
+  t+=4000;wall+=4000;usage.user+=3900000;usage.system+=1000;util={active:3937,idle:259063};w.tick();
+  r=await w.snapshot();assert.equal(r.events.filter(e=>e.kind==='server-gap').at(-1).timing.cpuUserMs,3900);
+  await w.close();w=createRuntimeWatch({root,intervalMs:0});r=await w.snapshot();assert.deepEqual(r.events.find(e=>e.kind==='server-gap').timing,gap.timing);
+ }finally{await w?.close();await rm(root,{recursive:true,force:true})}
+});
