@@ -27,19 +27,36 @@ function solarState(value,{weather=false}={}){
  if(weather&&(/(?:^|[^\p{L}])(?:солнце|солнца|sun)(?![\p{L}])/iu.test(s)||/[☀🌤⛅🌥]/u.test(s)))return 1;
  return 0;
 }
+// Overcast is a visual mist cue, not a claim that meteorological fog
+// exists. A vague "cloudy" sky, negated fog and actual precipitation stay
+// distinct. Only the weather field activates this fallback.
+const overcastCue=/(?:^|[^\p{L}])(?:пасмурно|пасмурн[а-яё]*\s+(?:погод[а-яё]*|неб[а-яё]*|ден[а-яё]*|утр[а-яё]*|вечер[а-яё]*)|сплошн[а-яё]*\s+облачност[а-яё]*|низк[а-яё]*\s+сплошн[а-яё]*\s+облак[а-яё]*|overcast|fully\s+clouded|solid\s+cloud\s+cover|heavy\s+clouds)(?![\p{L}])/iu;
+const mistAbsent=/(?:^|[^\p{L}])(?:без|нет|no|without)\s+(?:густ[а-яё]*\s+|dense\s+)?(?:туман[а-яё]*|fog|mist)(?![\p{L}])|(?:туман[а-яё]*\s+(?:(?:уже|полностью)\s+)?(?:рассеял[а-яё]*|исчез[а-яё]*)|(?:fog|mist)\s+(?:has\s+)?(?:cleared|lifted|dispersed))/iu;
+const overcastWeather=value=>{const s=displaySpaces(value).slice(0,500);return overcastCue.test(s)&&!mistAbsent.test(s)&&!/(?:^|[^\p{L}])(?:не\s+пасмурно|not\s+overcast)(?![\p{L}])/iu.test(s)};
+const iceNoun=/(?:^|[^\p{L}])(?:л[её]д|льд(?:а|у|ом|е|ы|ов|ам|ами|ах)|льдин[а-яё]*|налед[а-яё]*|голол[её]д[а-яё]*|ледник[а-яё]*|ice|ice\s+floes?|glaciers?)(?![\p{L}])/iu;
+const icePhysical=/(?:^|[^\p{L}])(?:морск[а-яё]*\s+(?:л[её]д|льд[а-яё]+|льдин[а-яё]*)|паковы[а-яё]*\s+л[её]д|дрейфующ[а-яё]*\s+льд[а-яё]+|льдин[а-яё]*|налед[а-яё]*|голол[её]д[а-яё]*|ледник[а-яё]*|sea\s+ice|pack\s+ice|drifting\s+ice|ice\s+floes?|glaciers?|ice-covered)(?![\p{L}])/iu;
+const iceAbsent=/(?:^|[^\p{L}])(?:без|нет|no|without|not)\s+(?:[\p{L}-]+\s+){0,2}(?:л[её]д|льд[а-яё]+|льдин[а-яё]*|налед[а-яё]*|ice)(?![\p{L}])|(?:л[её]д|льды|льдины|льда|льдин)\s+(?:(?:уже|полностью|больше)\s+)?(?:растаял[а-яё]*|исчез[а-яё]*|разошл[а-яё]*|нет)|ice[- ]free|ice\s+(?:(?:has|have)\s+)?(?:melted|cleared|vanished)/iu;
+function headerIce(fields){
+ return fields.some(([key,value])=>{
+  const k=key.toLowerCase(),weather=['weather','outdoor','outside'].includes(k);
+  if(!weather&&!['location','atmosphere','ambience','ambient','sensory_palette','senses','effect','effects'].includes(k))return false;
+  return displaySpaces(value).slice(0,1000).split(/[·;,\n]/u).some(part=>!(iceAbsent.test(part)||/ice\s+(?:cream|tea|coffee|cubes?)|л[её]д\s+в\s+(?:стакане|бокале|напитке)/iu.test(part))&&(weather?iceNoun:icePhysical).test(part));
+ });
+}
 export function headerWeather(value){
  const s=displaySpaces(value).normalize('NFC').toLowerCase().slice(0,500).trim();
  if(!s||/^(?:[-—–]+|none|unknown|n\/a|нет|неизвестно)$/u.test(s))return '';
- if(/(?:без\s+осадков|осадков\s+нет|без\s+(?:снега|дождя|тумана)|no\s+(?:precipitation|rain|snow|fog)|(?:дождь|снег|ливень|метель)\s+(?:прекратил[а-яё]*|стих[а-яё]*|закончился|закончилась)|(?:rain|snow)\s+(?:has\s+)?stopped)/u.test(s))return '';
+ if(/(?:без\s+осадков|осадков\s+нет|без\s+(?:снега|дождя|тумана)|no\s+(?:precipitation|rain|snow|fog)|(?:дождь|снег|ливень|метель)\s+(?:прекратил[а-яё]*|стих[а-яё]*|закончился|закончилась)|(?:rain|snow)\s+(?:has\s+)?stopped)/u.test(s))return overcastWeather(s)?'fog':'';
  if(headerStarfall(s))return 'starfall';
  const words=s.match(/[\p{L}\p{M}]+/gu)??[],has=re=>words.some(w=>re.test(w));
  if(has(/^(?:снег[а-яё]*|снеж[а-яё]*|метел[а-яё]*|вьюг[а-яё]*|пург[а-яё]*|snow(?:fall|y|ing|flakes?)?|blizzard|sleet)$/u)||/[❄🌨]/u.test(s))return 'snow';
  if(has(/^(?:дожд[а-яё]*|ливень|ливн[а-яё]*|морос[а-яё]*|гроза|грозов[а-яё]*|rain(?:fall|y|ing)?|drizzle|downpour|thunderstorm|shower[s]?)$/u)||/[🌧⛈]/u.test(s))return 'rain';
- if(has(/^(?:туман[а-яё]*|дымк[а-яё]*|дым|мгл[а-яё]*|fog(?:gy)?|mist(?:y)?|haze|smoke|smoky)$/u)||s.includes('🌫'))return 'fog';
+ if(!mistAbsent.test(s)&&(has(/^(?:туман[а-яё]*|дымк[а-яё]*|дым|мгл[а-яё]*|fog(?:gy)?|mist(?:y)?|haze|smoke|smoky)$/u)||s.includes('🌫')))return 'fog';
  if(has(/^(?:светляч[а-яё]*|светляк[а-яё]*|firefl(?:y|ies))$/u))return 'fireflies';
  if(has(/^(?:сакур[а-яё]*|sakura)$/u))return 'petals';
  if(has(/^(?:листопад[а-яё]*|момидзи|momiji)$/u)||s.includes('🍁'))return 'leaves';
  if(has(/^(?:пепел|пепл[а-яё]*|угольк[а-яё]*|ember[s]?|ash)$/u))return 'embers';
+ if(overcastWeather(s))return 'fog';
  if(solarState(s,{weather:true})===1)return 'sun';
  return '';
 }
@@ -426,7 +443,7 @@ function moonGardenCue(fields,{daytime,night,twilight,clockNight,clockTwilight,e
  const dim=night||twilight||clockNight||clockTwilight||palette.some(v=>gardenNight.test(v))||festivalNight;
  // Do not invent moonlight in an explicitly rainy/snowy or clouded scene.
  // Actual moon wording may coexist with precipitation; that layer remains eligible.
- const obscured=['rain','snow'].includes(weather)||palette.some(v=>/плотн[а-яё]*\s+туч[а-яё]*|сплошн[а-яё]*\s+облачност[а-яё]*|пасмурно|гроза|overcast|thunderstorm|heavy\s+clouds/iu.test(v));
+ const obscured=['rain','snow'].includes(weather)||palette.some(overcastWeather)||palette.some(v=>/плотн[а-яё]*\s+туч[а-яё]*|сплошн[а-яё]*\s+облачност[а-яё]*|пасмурно|гроза|overcast|thunderstorm|heavy\s+clouds/iu.test(v));
  return explicit||(dim&&!obscured);
 }
 
@@ -434,7 +451,7 @@ export function headerEffects(fields){
  if(!Array.isArray(fields))return [];
  const relevant=new Set(['weather','atmosphere','location','ambience','ambient','sensory_palette','senses','effect','effects']);
  const values=fields.filter(([k])=>relevant.has(k.toLowerCase())).flatMap(([,v])=>displaySpaces(v).slice(0,1000).split(/[·;,\n]/u)).map(v=>v.trim()).filter(v=>! /^(?:без|нет|no|without|not)\s+/iu.test(v));
- const weather=headerWeather(fields.find(([k])=>k.toLowerCase()==='weather')?.[1]);
+ const weatherText=fields.find(([k])=>k.toLowerCase()==='weather')?.[1],weather=headerWeather(weatherText);
  const solarFields=fields.filter(([k])=>relevant.has(k.toLowerCase())&&k.toLowerCase()!=='location').map(([k,v])=>solarState(v,{weather:k.toLowerCase()==='weather'}));
  // At twilight, a weather pictogram (or generic golden light) is not proof
  // of direct sunshine. Explicit narrative time takes precedence over the clock.
@@ -447,7 +464,7 @@ export function headerEffects(fields){
  const clockNight=!daytime&&!twilight&&hour!==null&&(hour<5||hour>=22);
  const clockTwilight=!daytime&&hour!==null&&(hour<7||hour>=18);
  const explicitSun=fields.some(([k,v])=>relevant.has(k.toLowerCase())&&k.toLowerCase()!=='location'&&/(?:^|[^\p{L}])(?:солнечно|солнечн[а-яё]*\s+(?:луч[а-яё]*|свет[а-яё]*|сияни[а-яё]*|блик[а-яё]*|день|погода|утро)|луч[а-яё]*\s+солнца|(?:закатн[а-яё]*|рассветн[а-яё]*|вечерн[а-яё]*|утренн[а-яё]*)\s+солнце|солнце\s+(?:светит|сияет|пригревает|взошло|восходит|пробивается|выглянуло|выглядывает|садится)|sunny|sunlight|sunbeams?|sunrays?|sun rays?|(?:morning|evening|setting|rising) sun|sun\s+(?:shines|shining|rises|rose|breaks through|is setting|sets))(?![\p{L}])/iu.test(displaySpaces(v)));
- const solar=!night&&!clockNight&&!times.some(v=>solarAbsent.some(re=>re.test(v)))&&!solarFields.includes(-1)&&((twilight||clockTwilight)?explicitSun:solarFields.includes(1));
+ const solar=(!overcastWeather(weatherText)||explicitSun)&&!night&&!clockNight&&!times.some(v=>solarAbsent.some(re=>re.test(v)))&&!solarFields.includes(-1)&&((twilight||clockTwilight)?explicitSun:solarFields.includes(1));
  const garden=moonGardenCue(fields,{daytime,night,twilight,clockNight,clockTwilight,explicitSun,weather});
  const marineContext=values.join(' · ');
  // Unqualified shores and beach textures are intentional visual cues. Explicit
@@ -465,7 +482,7 @@ export function headerEffects(fields){
  // "зол..." used to match golden objects as well as ash; match only actual ash forms.
  const hearth=values.some(v=>originalWeatherRegex.embers.test(v.replace(/золот[а-яё]*/giu,''))&&!atmospherePatterns.ashen.test(v)&&!atmospherePatterns.arcana.test(v))&&!stopped;
  if(hearth)add('embers');
- if(old('frost')&&!melted)add('frost');
+ if((old('frost')||headerIce(fields))&&!melted)add('frost');
  if(specific)add(specific);
  const meteor=values.some(v=>/зв[её]здопад|метеорн[а-яё]*\s+(?:дожд|поток)|падающ[а-яё]*\s+зв[её]зд|starfall|shooting stars?|falling stars?|meteor shower|🌠/iu.test(v));
  if(meteor)add('starfall');

@@ -381,3 +381,23 @@ test('multiline verse emphasis preserves hard line breaks and quoted words',asyn
  assert.equal(inlineTokens('**line one\nline two**')[0].kind,'strong');
  assert.equal(inlineTokens('`line one\nline two`')[0].kind,'text');
 });
+
+test('overcast maps to a decorative fog layer and physical ice to frost, without overriding precipitation',async()=>{
+ const {headerWeather,headerEffects}=await import('../public/manuscript-core.js');
+ const arctic=[['location','Лазарет, HMS «Эребус»'],['time','09:22'],['date','Сентябрь 1846'],['indoor','10°C'],['outdoor','-6°C'],['weather','Пасмурно, сгущающийся морской лёд'],['atmosphere','Тишина, запах камфоры и сырого дерева, далёкий шум вахты']];
+ assert.deepEqual(headerEffects(arctic),['frost','fog']);
+ const cases=[
+  ['Пасмурно','fog'],['Пасмурное небо','fog'],['Overcast','fog'],['Сплошная облачность','fog'],
+  ['Пасмурно, без осадков','fog'],['Пасмурно, снег','snow'],['Пасмурно, дождь','rain'],
+  ['☀️ Пасмурно','fog'],['Облачно',''],['Не пасмурно',''],['Not overcast',''],
+  ['Пасмурно, без тумана',''],['Пасмурно, туман рассеялся',''],['Overcast, no fog','']
+ ];
+ for(const [text,kind] of cases)assert.equal(headerWeather(text),kind,text);
+ for(const [text,effects] of [['Overcast, pack ice',['frost','fog']],['Пасмурно, льда нет',['fog']],['Пасмурно, без льда',['fog']],['Пасмурно, лёд растаял',['fog']],['Лёд',['frost']],['Пасмурно, морские льды',['frost','fog']],['☀️ Пасмурно',['fog']],['Пасмурно, снег',['snow']],['Лёд в стакане',[]],['Ice cream',[]]])assert.deepEqual(headerEffects([['weather',text]]),effects,text);
+ assert.deepEqual(headerEffects([['atmosphere','Пасмурное настроение, ледяной взгляд']]),[]);
+ assert.deepEqual(headerEffects([['location','Ice Cream Shop'],['weather','Ясно']]),[]);
+ assert.deepEqual(headerEffects([['weather','Overcast'],['date','July'],['time','Night']]),['fog']);
+ const {composerFrostScene}=await import('../public/composer-frost.js');
+ const markup='<mobile_header '+arctic.map(([k,v])=>k+'="'+v+'"').join(' ')+' />';
+ assert.equal(composerFrostScene(markup),true);
+});

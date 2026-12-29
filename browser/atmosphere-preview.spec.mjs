@@ -59,3 +59,20 @@ test('Story Moon Garden is live, static, and independently disabled with no gree
  await page.evaluate(()=>document.body.dataset.disabledWeatherEffects='moongarden');
  await expect(header.locator('canvas.weather-stillframe')).toHaveCount(0);
 });
+
+test('Arctic overcast and sea ice mount fog plus frost with independent switches',async({page})=>{
+ await page.goto('/');
+ const rows=[{mes:'<mobile_header location="Лазарет, HMS «Эребус»" time="09:22" date="Сентябрь 1846" indoor="10°C" outdoor="-6°C" weather="Пасмурно, сгущающийся морской лёд" atmosphere="Тишина" /><ru>Тихо.</ru>',is_user:false}];
+ await page.locator('#file').setInputFiles({name:'arctic-weather.jsonl',mimeType:'application/json',buffer:Buffer.from(rows.map(r=>JSON.stringify(r)).join('\n'))});
+ const header=page.locator('.scene-header').first();
+ await expect(header).toHaveClass(/header-weather-frost/);await expect(header).toHaveClass(/header-atmosphere-fog/);
+ await expect(header.locator('.atmosphere-sublayer[data-effect="frost"]')).toHaveCount(1);
+ await expect(header.locator('.atmosphere-sublayer[data-effect="fog"]')).toHaveCount(1);
+ await page.evaluate(()=>document.body.dataset.disabledWeatherEffects='fog');
+ await expect(header.locator('.atmosphere-sublayer[data-effect="fog"]')).toHaveCount(0);
+ await expect(header.locator('.atmosphere-sublayer[data-effect="frost"]')).toHaveCount(1);
+ await page.evaluate(()=>document.body.dataset.weatherMode='still');
+ await expect(header.locator('canvas.weather-stillframe')).toHaveCount(1);
+ await page.evaluate(()=>document.body.dataset.disabledWeatherEffects='frost fog');
+ await expect(header.locator('canvas.weather-stillframe')).toHaveCount(0);
+});
