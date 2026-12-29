@@ -67,10 +67,17 @@ test('prompt rows reorder using pointer drag and keyboard, then persist',async({
  await expect(page.getByRole('button',{name:'Сохранить пресет',exact:true})).toHaveCount(0);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');await expect.poll(()=>list.evaluateAll(nodes=>nodes.map(n=>n.dataset.promptId))).toEqual(['Beta','Alpha','Gamma']);
 });
 
-test('preset keeps imported regex metadata without duplicate editor or tester',async({page})=>{
+isolatedTest('preset keeps imported regex metadata without duplicate editor or tester',async({page})=>{
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
+ const choose=page.getByLabel('Пресет',{exact:true}),file=page.getByLabel('Импорт пресета SillyTavern'),status=page.locator('.spectrum-view .library-status');
+ await expect(choose).toBeEnabled();
+ // A previously selected preset must not be mistaken for an import in flight.
+ await file.setInputFiles({name:'Previous.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Previous',role:'system',content:'Previous',enabled:true}]}))});
+ await expect(status).toContainText('Пресет импортирован');const previous=await choose.inputValue();expect(previous).not.toBe('');
+ await page.route('**/api/spectrum',async route=>{if(route.request().method()==='POST')await new Promise(resolve=>setTimeout(resolve,300));await route.continue()});
  const rule={id:'fixture-script',scriptName:'Fixture Regex',findRegex:'/moon/g',replaceString:'star',placement:[2],promptOnly:true,markdownOnly:false,disabled:false,trimStrings:[],futureField:{preserve:true}};
- await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Regex-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Main',role:'system',content:'Main',enabled:true}],extensions:{regex_scripts:[rule]}}))});
+ await file.setInputFiles({name:'Regex-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Main',role:'system',content:'Main',enabled:true}],extensions:{regex_scripts:[rule]}}))});
+ await expect(choose).not.toHaveValue(previous);await expect(choose).toBeEnabled();await expect(status).toContainText('Пресет импортирован');
  await expect(page.getByRole('button',{name:'Test preset chain'})).toHaveCount(0);
  await expect(page.locator('.spectrum-editor .regex-list')).toHaveCount(0);
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue();const v=await (await page.request.get('/api/spectrum/'+id)).json();expect(v.preset.extensions.regex_scripts[0]).toEqual(rule);

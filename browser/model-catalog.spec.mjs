@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {isolatedTest} from './isolated-server.mjs';
 test('sync, search and pinned route persist with chosen model',async({page})=>{
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Модели'}).click();
  const models=[{id:'same',name:'A model',route:'moonshot',label:'Moonshot',protocol:'openai',base:'https://proxy.example/proxy/moonshot/v1',key:'moonshot/same'},{id:'same',name:'Z model',route:'google-ai',label:'Google AI',protocol:'gemini',base:'https://proxy.example/proxy/google-ai/v1beta',key:'google/same'}];
@@ -76,13 +77,20 @@ test('Prompt Post-Processing is saved per connection and survives reload',async(
  const mode=page.getByLabel('Prompt Post-Processing',{exact:true});await mode.selectOption('strict');await expect(page.getByRole('button',{name:'Сохранить подключение',exact:true})).toHaveCount(0);await expect(page.locator('.connection-save-status')).toContainText('сохранён');await page.reload();await page.locator('.header-actions > [data-panel="providers"]').click();await expect(mode).toHaveValue('strict');
 });
 
-test('Generation options persist in the built-in preset rather than connection profiles',async({page})=>{
+isolatedTest('Generation options persist in the built-in preset rather than connection profiles',async({page})=>{
  await page.goto('/');const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="prompt"]').click()};
- await open();await page.getByLabel('Пресет',{exact:true}).selectOption('');
+ await open();const choose=page.getByLabel('Пресет',{exact:true});await expect(choose).toBeEnabled();
+ // Seed both scopes; switching must not edit the inert, previous editor.
  const settings=page.locator('.preset-generation-settings'),temp=settings.getByLabel('Temperature',{exact:true}),top=settings.getByLabel('Top P',{exact:true});
+ await temp.fill('0');await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.generationOptions?.temperature).toBe(0);
+ await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Prior.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Previous',role:'system',content:'Previous'}],extensions:{starlight_generation_options:{temperature:0}}}))});
+ await expect(page.locator('.spectrum-view .library-status')).toContainText('Пресет импортирован');const prior=await choose.inputValue();expect(prior).not.toBe('');
+ await page.route('**/api/spectrum/shared',async route=>{if(route.request().method()==='POST'&&route.request().postDataJSON().selectPreset===null)await new Promise(resolve=>setTimeout(resolve,300));await route.continue()});
+ await choose.selectOption('');await expect(choose).toBeEnabled();await expect(page.locator('.spectrum-editor')).not.toHaveAttribute('aria-busy','true');await expect(page.getByLabel('Название пресета')).toHaveCount(0);
  await temp.fill('0.85');await top.fill('0.95');await settings.locator('details > summary').click();await settings.getByLabel(/Запрашивать logprobs/).check();
  const read=()=>page.evaluate(async()=>{const r=await fetch('/api/spectrum/shared');return (await r.json()).settings?.generationOptions});
  await expect.poll(async()=>{const v=await read();return [v?.temperature,v?.top_p,v?.requestTokenProbabilities]}).toEqual([.85,.95,true]);
+ const savedPrior=await (await page.request.get('/api/spectrum/'+prior)).json();expect(savedPrior.preset.extensions.starlight_generation_options.temperature).toBe(0);
  await temp.fill('0');await expect.poll(async()=>(await read())?.temperature).toBe(0);await page.locator('#panel-close').click();await page.reload();await open();
  await expect(temp).toHaveValue('0');await expect(top).toHaveValue('0.95');await settings.locator('details > summary').click();await expect(settings.getByLabel(/Запрашивать logprobs/)).toBeChecked();
 });
