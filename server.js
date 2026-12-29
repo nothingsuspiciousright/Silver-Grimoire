@@ -136,7 +136,7 @@ const server=createServer(async(req,res)=>{
     res.once('finish',finishSceneIndexRequest);res.once('close',finishSceneIndexRequest);
     const url=new URL(req.url,'http://'+host);
     // Maintenance requires any pre-admission derived-cache write to settle.
-    if(req.method==='POST'&&/^(?:\/api\/(?:backup|starbridge|update|migration)\/)/.test(url.pathname))await sceneFinder.waitForBackground?.();
+    if(req.method==='POST'&&/^(?:\/api\/(?:backup|starbridge|migration)\/)/.test(url.pathname))await sceneFinder.waitForBackground?.();
     // Browser documents pin their server instance at HTML load. A stale tab
     // must not read or mutate a different library after a supervised restart.
     const browserFetch=req.headers['sec-fetch-dest']==='empty'||['cors','same-origin'].includes(req.headers['sec-fetch-mode']);
@@ -228,6 +228,8 @@ const server=createServer(async(req,res)=>{
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError||e.public?e.status:500,{error:e instanceof LibraryError||e.public?e.message:'Library switch unavailable; originals unchanged'})}return;
     }
     if(url.pathname==='/api/update/status'||url.pathname==='/api/update/check'||url.pathname==='/api/update/apply'){
+     const updateStarted=performance.now();let observedUpdate=false;
+     const updatePhase=(name,progress)=>{try{runtimeWatch.updaterPhase(name,performance.now()-updateStarted,progress)}catch{}};
      try{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
       if(url.pathname.endsWith('/status')){
@@ -237,9 +239,13 @@ const server=createServer(async(req,res)=>{
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>4096)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
+      // Log the admitted local request before waiting for an interrupted
+      // derived index write. The updater is not a tracked blocking request.
+      observedUpdate=true;updatePhase(url.pathname.endsWith('/check')?'check-accepted':'apply-accepted');
+      await sceneFinder.waitForBackground?.();updatePhase('background-drained');
       if(updating||checking)throw new LibraryError('Update operation already running',409);
       if(url.pathname.endsWith('/check')){
-       checking=true;try{json(res,200,{...await inspectUpdate(project,{fetchRemote:true}),version,instance,supervised,operations:requestActivity.summary()})}finally{checking=false}return;
+       checking=true;try{const checked=await inspectUpdate(project,{fetchRemote:true,onPhase:updatePhase});updatePhase('check-finished',{outcome:'ok'});json(res,200,{...checked,version,instance,supervised,operations:requestActivity.summary()})}finally{checking=false}return;
       }
       if(!supervised)throw new LibraryError('Start Starlight using npm start or the updated BAT launcher',409);
       if(b?.consent!==true)throw new LibraryError('Explicit update confirmation required');
@@ -250,11 +256,13 @@ const server=createServer(async(req,res)=>{
       updating=true;
       try{
        if(!await requestActivity.cancelSearches())throw new LibraryError('Останавливаю поиск по историям. Повтори обновление через несколько секунд.',409);
-       const value=await applyUpdate(project,{expected:b.expected,target:b.target,session:supervisorSession,pid:supervisorPid});
-       res.once('finish',restartUpdatedServer);res.once('close',restartUpdatedServer);
-       if(!res.destroyed)json(res,200,{...value,instance,restarting:true});else restartUpdatedServer();
+       const value=await applyUpdate(project,{expected:b.expected,target:b.target,session:supervisorSession,pid:supervisorPid},{onPhase:updatePhase});
+       updatePhase('apply-finished',{outcome:'ok'});
+       const restart=()=>{if(!restarting){updatePhase('restart');restartUpdatedServer()}};
+       res.once('finish',restart);res.once('close',restart);
+       if(!res.destroyed)json(res,200,{...value,instance,restarting:true});else restart();
       }catch(e){updating=false;throw e}
-     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:e.public?e.status:500,{error:e instanceof LibraryError||e.public?e.message:'Update unavailable; no forced reset performed'})}return;
+     }catch(e){if(observedUpdate)updatePhase('finished-error',{outcome:'error'});if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:e.public?e.status:500,{error:e instanceof LibraryError||e.public?e.message:'Update unavailable; no forced reset performed'})}return;
     }
     if(updating){json(res,503,{error:'Starlight is updating; retry after restart'});return}
     activeRequests++;

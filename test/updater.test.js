@@ -28,7 +28,7 @@ test('updater only fast-forwards verified current upstream, rejects dirty tree, 
  const args=v=>({expected:v.head,target:v.target,session:session.id,pid:process.pid});
  const data=join(root,'user-data');await writeFile(data,'private');
  await publish('// second');
- let info=await inspectUpdate(client,{fetchRemote:true});assert.equal(info.available,true);assert.equal(info.behind,1);assert.equal(info.branch,'main');
+ const checkPhases=[];let info=await inspectUpdate(client,{fetchRemote:true,onPhase:(name)=>checkPhases.push(name)});assert.deepEqual(checkPhases,['local-state','git-fetch']);assert.equal(info.available,true);assert.equal(info.behind,1);assert.equal(info.branch,'main');
  await writeFile(join(client,'local.txt'),'local');
  await assert.rejects(applyUpdate(client,args(info)),/working tree changed/);
  await rm(join(client,'local.txt'));
@@ -36,7 +36,9 @@ test('updater only fast-forwards verified current upstream, rejects dirty tree, 
  try{await assert.rejects(applyUpdate(client,args(info)),/Another Starlight instance/)}finally{await second.close()}
  await publish('// third');await assert.rejects(applyUpdate(client,args(info)),/Upstream or working tree changed/);
  info=await inspectUpdate(client,{fetchRemote:true});assert.equal(info.behind,2);
- const result=await applyUpdate(client,args(info));assert.equal(result.head,info.target);
+ const phases=[];const result=await applyUpdate(client,args(info),{onPhase:(name,progress)=>phases.push({name,progress})});assert.equal(result.head,info.target);
+ assert.deepEqual(phases.map(x=>x.name).filter((n,i,a)=>i===0||n!==a[i-1]),['local-state','git-fetch','compatibility','candidate-worktree','candidate-syntax','candidate-startup','candidate-cleanup','merge']);
+ const syntax=phases.filter(x=>x.name==='candidate-syntax').map(x=>x.progress);assert.equal(syntax[0].done,0);assert.equal(syntax.at(-1).done,syntax[0].total);assert(syntax.length<=5);assert.doesNotMatch(JSON.stringify(phases),/server\.js|launcher\.mjs|remote\.git/);
  assert.equal((await readFile(join(client,'server.js'),'utf8')).replace(/\r\n/g,'\n'),'// third'+startup);
  assert.equal(await readFile(data,'utf8'),'private');assert.equal((await inspectUpdate(client)).available,false);
 });

@@ -35,3 +35,27 @@ test('request tracking labels slow work without request path or story ID',()=>{
 test('preset phases use fixed enumerations; persisted history stays within reload limit',async()=>{const root=await mkdtemp(join(tmpdir(),'runtime-watch-size-'));let w;try{const labels=['Генерация ответа','Аудит памяти','Генерация памяти','Хроника','Summary','Миграция библиотеки','Импорт ZIP','Импорт истории','Операция с карточками','Экспорт истории','Автосохранение черновика','Открытие архива','Операция с памятью','Операция с историей','Recovery Vault','Операция с пресетом','Языковой пакет','Операция с подключением','Диагностика или тест модели','Служебная операция'];w=createRuntimeWatch({root,intervalMs:0,active:()=>({blocking:labels.map(label=>({label,count:100,seconds:3600000}))})});assert(!w.browser({kind:'browser-preset-phase',phase:'private secret path',ms:0}));assert(w.browser({kind:'browser-preset-phase',phase:'snapshot-start',ms:0,key:'secret'}));assert(!await w.presetPhase('private secret path',0));for(let i=0;i<100;i++)w.request({label:'Синхронизация моделей',ms:2000});await w.presetPhase('accepted',0);await w.close();const raw=await readFile(join(root,'diagnostics','runtime-watch.json'),'utf8');assert(Buffer.byteLength(raw)<=128*1024);assert(!raw.includes('private secret path'));assert(!raw.includes('secret'));w=createRuntimeWatch({root,intervalMs:0});assert((await w.snapshot()).events.some(e=>e.kind==='server-preset-phase'&&e.phase==='accepted'));}finally{await w?.close();await rm(root,{recursive:true,force:true})}});
 
 test('preset phase telemetry cannot consume the existing stall/model quota or whole history',async()=>{const w=createRuntimeWatch({intervalMs:0,now:()=>1700000000000});try{for(let i=0;i<32;i++)assert(w.browser({kind:'browser-preset-phase',phase:'snapshot-start',ms:0}));assert(!w.browser({kind:'browser-preset-phase',phase:'snapshot-start',ms:0}));assert(w.browser({kind:'browser-model-sync',ms:100,outcome:'ok'}));assert(w.browser({kind:'browser-gap',ms:3500}));for(let i=0;i<100;i++)await w.presetPhase('accepted',0);const r=await w.snapshot();assert.equal(r.events.filter(e=>e.kind.endsWith('preset-phase')).length,40);assert(r.events.some(e=>e.kind==='browser-model-sync'));assert(r.events.some(e=>e.kind==='browser-gap'));}finally{await w.close()}});
+
+test('updater phases are bounded, allowlisted and survive reload without filenames or request metadata',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'runtime-watch-updater-'));let w;
+ try{
+  w=createRuntimeWatch({root,intervalMs:0,now:()=>1700000000000});
+  assert(w.browser({kind:'browser-gap',ms:4000}));
+  assert(!w.browser({kind:'server-updater-phase',phase:'merge',ms:1}));
+  assert(!w.updaterPhase('private path',2));
+  assert(w.updaterPhase('apply-accepted',0,{url:'https://private.test/',path:'PRIVATE_FILE'}));
+  assert(w.updaterPhase('candidate-syntax',3,{done:1,total:380,path:'PRIVATE_FILE'}));
+  assert(w.updaterPhase('candidate-syntax',4,{done:400,total:380}));
+  assert(w.updaterPhase('merge',5,{done:2,total:380}));
+  let r=await w.snapshot();assert.equal(r.events.find(e=>e.kind==='server-updater-phase'&&e.ms===3).done,1);
+  assert(!('done' in r.events.find(e=>e.kind==='server-updater-phase'&&e.ms===4)));
+  assert(!('done' in r.events.find(e=>e.phase==='merge')));
+  assert.doesNotMatch(JSON.stringify(r),/PRIVATE_FILE|private.test|private path/);
+  for(let i=0;i<60;i++)w.updaterPhase('candidate-syntax',i,{done:i,total:380});
+  await w.presetPhase('accepted',0);w.updaterPhase('restart',99);await w.close();
+  w=createRuntimeWatch({root,intervalMs:0});r=await w.snapshot();
+  assert.equal(r.events.filter(e=>e.kind==='server-updater-phase').length,24);
+  assert(r.events.some(e=>e.kind==='browser-gap'));assert(r.events.some(e=>e.kind==='server-preset-phase'));
+  assert(r.events.some(e=>e.kind==='server-updater-phase'&&e.phase==='restart'&&e.ms===99));
+ }finally{await w?.close();await rm(root,{recursive:true,force:true})}
+});

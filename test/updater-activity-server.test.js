@@ -24,23 +24,35 @@ test('supervised updater reports a real pending save and cancels an unfinished r
  // complete JSONL row. No timing dependence on the runner's disk speed.
  const serverPath=join(app,'server.js');
  const serverSource=await readFile(serverPath,'utf8');
- await writeFile(serverPath,serverSource.replace("from './lib/scene-finder.js'","from './fixture-scene-finder.mjs'"));
+ await writeFile(serverPath,serverSource.replace("from './lib/scene-finder.js'","from './fixture-scene-finder.mjs'").replace("from './lib/updater.js'","from './fixture-updater.mjs'"));
  await writeFile(join(app,'fixture-scene-finder.mjs'),`
  import {createSceneFinder as original} from './lib/scene-finder.js';
  import {createArchiveSearchCursor} from './lib/archive-search-cursor.js';
  import {PassThrough} from 'node:stream';
- import {writeFileSync} from 'node:fs';
+ import {writeFileSync,existsSync} from 'node:fs';
+ import {setTimeout as delay} from 'node:timers/promises';
  import {join} from 'node:path';
  export function createSceneFinder(narrative,root,options){
   const finder=original(narrative,root,options);
   const marker=join(root,'fixture-search-ready');
-  return {...finder,async search(body,signal){
+  return {...finder,async waitForBackground(){while(existsSync(join(root,'fixture-hold-drain')))await delay(20);await finder.waitForBackground()},async search(body,signal){
    if(body.query!=='fixture-stall')return finder.search(body,signal);
    const stream=new PassThrough(),st={dev:1n,ino:2n,size:100n,mtimeNs:3n,ctimeNs:4n};
    const read=createArchiveSearchCursor({openFile:async()=>({stat:async()=>st,createReadStream(){stream.write('{"mes":"partial');writeFileSync(marker,'ready');return stream},async close(){writeFileSync(marker,'closed')}})});
    for await(const row of read('fixture.jsonl',st,0,signal))throw Error('Unexpected partial row');
    return {hits:[],next:null};
   }};
+ }
+ `);
+ // This seam exercises the real HTTP success/restart continuation without
+ // asking the fixture's intentionally unconfigured checkout to pull anything.
+ // Other apply attempts still enter the production updater implementation.
+ await writeFile(join(app,'fixture-updater.mjs'),`
+ import {applyUpdate as originalApply} from './lib/updater.js';
+ export {inspectUpdate,assertExclusiveLauncher} from './lib/updater.js';
+ export async function applyUpdate(cwd,args,options){
+  if(args.expected==='c'.repeat(40))return {head:args.target,branch:'fixture',dependenciesUpdated:false};
+  return originalApply(cwd,args,options);
  }
  `);
  const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
@@ -56,7 +68,17 @@ test('supervised updater reports a real pending save and cancels an unfinished r
  async function apply(){const r=await fetch(origin+'/api/update/apply',{method:'POST',headers,body:JSON.stringify(fake)});return {status:r.status,...await r.json()}}
  const save=hold('/api/stories');
  await until(async()=> (await status())?.operations.blocking.some(x=>x.label==='Операция с историей'));
- const blocked=await apply();assert.equal(blocked.status,409);assert.match(blocked.error,/Операция с историей/);
+ const watch=async()=>await (await fetch(origin+'/api/runtime-watch',{headers})).json();
+ await writeFile(join(data,'fixture-hold-drain'),'hold');
+ // The updater must reject a stale instance without entering the drain or
+ // creating a phase for an unadmitted request (status remains a restart probe).
+ const stale=await fetch(origin+'/api/update/apply',{method:'POST',headers:{...headers,'X-Starlight-Instance':'stale'},body:JSON.stringify(fake),signal:AbortSignal.timeout(3000)});
+ assert.equal(stale.status,409);assert.equal((await stale.json()).code,'STALE_LIBRARY_SESSION');
+ assert(!(await watch()).events.some(e=>e.kind==='server-updater-phase'));
+ const blockedPromise=apply();
+ const accepted=await until(async()=>{const r=await watch();return r.events.some(e=>e.kind==='server-updater-phase'&&e.phase==='apply-accepted')?r:null});
+ assert(!accepted.events.some(e=>e.kind==='server-updater-phase'&&e.phase==='background-drained'));
+ await rm(join(data,'fixture-hold-drain'));const blocked=await blockedPromise;assert.equal(blocked.status,409);assert.match(blocked.error,/Операция с историей/);
  save.destroy();await until(async()=>(await status())?.operations.blocking.length===0);
  const search=hold('/api/stories/search');await until(async()=>(await status())?.operations.searches===1);
  // The checkout intentionally has no remote or commits. Reaching its
@@ -74,4 +96,16 @@ test('supervised updater reports a real pending save and cancels an unfinished r
  assert.equal(await readFile(join(data,'fixture-search-ready'),'utf8'),'closed');
  assert.equal((await status()).operations.searches,0);
  assert.equal((await status()).instance,instance);
+ const phases=(await watch()).events.filter(e=>e.kind==='server-updater-phase');
+ assert(phases.some(e=>e.phase==='background-drained'));assert(phases.some(e=>e.phase==='local-state'));assert(phases.some(e=>e.phase==='finished-error'&&e.outcome==='error'));
+ assert.doesNotMatch(JSON.stringify(phases),/fixture-hold-drain|fixture-search|\.git|api\/update/);
+ // Actual server restart and reopen of Runtime Watch. In normal graceful
+ // shutdown the previous instance's restart breadcrumb is persisted.
+ const applied=await fetch(origin+'/api/update/apply',{method:'POST',headers,body:JSON.stringify({...fake,expected:'c'.repeat(40)})});
+ assert.equal(applied.status,200);assert.equal((await applied.json()).restarting,true);
+ const next=await until(async()=>{const v=await status();return v?.supervised&&v.instance!==instance?v:null});
+ const restartedWatch=await (await fetch(origin+'/api/runtime-watch',{headers:{...headers,'X-Starlight-Instance':next.instance}})).json();
+ const reopened=restartedWatch.events.filter(e=>e.kind==='server-updater-phase');
+ assert(reopened.some(e=>e.phase==='apply-finished'&&e.outcome==='ok'));
+ assert(reopened.some(e=>e.phase==='restart'));assert(restartedWatch.events.some(e=>e.kind==='server-start'));
 });
