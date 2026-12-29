@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {Readable} from 'node:stream';
 import {createLibrary} from '../lib/library-store.js';
 import {createNarrative} from '../lib/narrative-store.js';
 import {createSpectrum} from '../lib/spectrum-store.js';
@@ -27,7 +28,7 @@ test('archive draft/apply, missing recap fallback, exact source integrity and br
  v=await n.mutate(id,{revision:v.revision,op:'alternate',message:first,text:'Changed swipe'});
  p=await preview();assert.equal(p.memory.covered,0);assert.equal(p.memory.skipped,1);assert(p.messages.some(x=>x.content==='Changed swipe'));
  v=await n.mutate(id,{revision:v.revision,op:'undo'});assert.equal((await preview()).memory.covered,2);
- const branch=await n.mutate(id,{revision:v.revision,op:'branch',message:first});assert.equal((await n.memory(branch.id)).memory.mode,'off');
+ const branch=await n.mutate(id,{revision:v.revision,op:'branch',message:first});assert.equal((await n.memory(branch.id)).memory.mode,'chronicle');assert.equal((await n.memory(branch.id)).memory.volumes.length,0);
  const backup=join(root,'backup'),restored=join(root,'restore');await makeBackup(data,backup);await restoreBackup(backup,restored);const r=createNarrative(restored,createLibrary(restored));assert.equal((await r.memory(id)).memory.volumes.length,1);
 });
 test('reviewed hidden evidence, independent Palimpest draft and conflict handling',async t=>{
@@ -247,4 +248,48 @@ test('new character RP starts with living memory, default Spectrum context is 10
  const restarted=createNarrative(root,createLibrary(root),identity);
  m=(await restarted.memory(rp.id)).memory;assert.equal(m.mode,'off');assert.equal(m.memoryPaused,true);
  assert.equal((await n.chronicleSettings.get()).settings,null);
+});
+
+test('branch at fifth message keeps Chronicle active before first volume with Deep Archive disabled',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-early-fork-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const identity=createIdentity(root),n=createNarrative(root,createLibrary(root),identity),s=createSpectrum(root,n,identity);
+ const character=await identity.save({kind:'character',name:'Test character'});
+ const settings={recent:8,budget:24000,recapsPerVolume:40,autoPrepare:true,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,profile:'@current',context:100000,maxOutput:8192,prompt:'',livingEnabled:true,stableEnabled:false};
+ await n.chronicleSettings.save({revision:0,settings});
+ let parent=await n.create({title:'Original',text:'Greeting',binding:{character:character.id}});
+ for(let i=2;i<=8;i++)parent=await n.mutate(parent.id,{revision:parent.revision,op:'append',role:i%2?'assistant':'user',text:'Scene '+i});
+ const message=(await n.snapshot(parent.id)).rowIds[4],memory=async story=>(await n.memory(story.id,undefined,{review:true})).memory;
+ let m=await memory(parent);assert.equal(m.mode,'chronicle');assert.equal(m.stableConfig.enabled,false);assert.equal(m.volumes.length,0);
+ const branch=await n.mutate(parent.id,{revision:parent.revision,op:'branch',message});
+ assert.equal(branch.messages,5);m=await memory(branch);
+ assert.equal(m.mode,'chronicle');assert.equal(m.memoryPaused,false);assert.equal(m.stableConfig.enabled,false);assert.equal(m.stableConfig.living,true);assert.equal(m.budget,24000);assert.equal(m.volumes.length,0);assert.equal(m.facts.length,0);assert.equal(m.draft,null);
+ const p=await s.preview({story:branch.id,revision:branch.revision,draft:'Continue the scene.'});assert.equal(p.memory.mode,'chronicle');assert(!p.messages.some(x=>x.content.includes('Scene 8')));
+ assert.equal((await createNarrative(root,createLibrary(root),identity).memory(branch.id)).memory.mode,'chronicle');
+ parent=await n.mutate(parent.id,{revision:parent.revision,op:'memory',action:{type:'chronicle-enable',enabled:false}});
+ const paused=await n.mutate(parent.id,{revision:parent.revision,op:'branch',message});
+ assert.equal((await memory(paused)).mode,'off');assert.equal((await memory(paused)).memoryPaused,true);
+ assert.equal((await memory(branch)).mode,'chronicle');
+});
+
+test('explicit new RP actions default on without changing existing manually paused chats or Assistant',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-ui-rp-default-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const library=createLibrary(root),identity=createIdentity(root),n=createNarrative(root,library,identity);
+ const settings={recent:8,budget:24000,recapsPerVolume:40,autoPrepare:true,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,profile:'@current',context:100000,maxOutput:8192,prompt:'',livingEnabled:true,stableEnabled:false};
+ await n.chronicleSettings.save({revision:0,settings});
+ const mem=async v=>(await n.memory(v.id)).memory;
+ const normal=await n.create({title:'Free RP',text:'Greeting',roleplay:true});
+ assert.equal((await mem(normal)).mode,'chronicle');assert.equal((await mem(normal)).budget,24000);
+ const {entry}=await library.importStream(Readable.from([JSON.stringify({name:'Narrator',is_user:false,mes:'Imported greeting'})+'\n']),'RP.jsonl');
+ const imported=await n.create({source:entry.id,title:'Imported RP',roleplay:true});
+ assert.equal((await mem(imported)).mode,'chronicle');
+ const assistantImport=await n.create({source:entry.id,title:'Assistant import',assistant:true,roleplay:true});
+ assert.equal((await mem(assistantImport)).mode,'off');
+ const plain=await n.create({title:'Old uninitialized story',text:'Greeting'});
+ const clone=await n.mutate(plain.id,{revision:plain.revision,op:'clone',roleplay:true});
+ assert.equal((await mem(clone)).mode,'chronicle');assert.equal((await mem(plain)).mode,'off');
+ const paused=await n.mutate(normal.id,{revision:normal.revision,op:'memory',action:{type:'chronicle-enable',enabled:false}});
+ const branch=await n.mutate(paused.id,{revision:paused.revision,op:'branch',message:(await n.snapshot(paused.id)).rowIds[0],roleplay:true});
+ assert.equal((await mem(branch)).mode,'chronicle');assert.equal((await mem(branch)).memoryPaused,false);assert.equal((await mem(paused)).memoryPaused,true);
+ const assistant=await n.create({title:'Assistant',assistant:true,roleplay:true});
+ assert.equal((await mem(assistant)).mode,'off');assert.equal((await mem(await n.mutate(assistant.id,{revision:assistant.revision,op:'clone',roleplay:true}))).mode,'off');
 });

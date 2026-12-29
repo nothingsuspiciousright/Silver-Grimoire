@@ -6,6 +6,8 @@ test('working story create, append, edit, swipe, undo, branch and draft',async({
  const name='Story '+randomUUID();await page.goto('/');await library(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill(name);await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();
  await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Opening');
+ const currentMemory=await page.evaluate(async()=>{const {currentStory}=await import('/narrative.js');return (await(await fetch('/api/stories/'+currentStory().id+'/memory?view=review',{headers:{'X-Starlight-Import':'1'}})).json()).memory});
+ expect(currentMemory.mode).toBe('chronicle');expect(currentMemory.memoryPaused).toBe(false);
  await page.getByLabel('Черновик сообщения').fill('Second');await page.getByRole('button',{name:'Добавить сообщение',exact:true}).click();
  await expect(page.locator('.message[data-id="1"] .body')).toHaveText('Second');
  const first=page.locator('.message[data-id="0"]');await page.locator('#orbit-toggle').click();await page.locator('#first').click();await first.getByRole('button',{name:'Править текст',exact:true}).click();
@@ -305,4 +307,25 @@ test('Memory Constellation distinguishes original index coverage and admitted pa
  await expect(d).toContainText('Подтверждён точный фрагмент');
  await expect(d).toContainText('Повторные наблюдения отложены в проекции истории');
  await expect(d).toContainText('Прошлые снимки поз обозначены как исторические');
+});
+
+test('branch at fifth message preserves enabled Chronicle before the first volume',async({page})=>{
+ await page.goto('/');
+ const headers={'Content-Type':'application/json','X-Starlight-Import':'1',Origin:new URL(page.url()).origin};
+ const post=async(path,data)=>{const r=await page.request.post(path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json()};
+ const old=await(await page.request.get('/api/chronicle/settings',{headers})).json();
+ const shared=await post('/api/chronicle/settings',{revision:old.revision,settings:{recent:8,budget:24000,recapsPerVolume:40,autoPrepare:true,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,profile:'@current',context:100000,maxOutput:8192,prompt:'',livingEnabled:true,stableEnabled:false}});
+ try{
+  const c=await post('/api/identity',{kind:'character',payload:{name:'Early branch '+randomUUID(),first_mes:'Greeting'}});
+  let s=await post('/api/stories',{title:'Original '+randomUUID(),text:'Greeting',binding:{character:c.id}});
+  for(let i=2;i<=7;i++)s=await post('/api/stories/'+s.id,{op:'append',revision:s.revision,text:'Scene '+i,role:i%2?'assistant':'user'});
+  await page.evaluate(id=>import('/narrative.js').then(n=>n.openStory(id,4)),s.id);
+  const fifth=page.locator('.message[data-id="4"]');await expect(fifth.locator('.body')).toHaveText('Scene 5');
+  await fifth.getByRole('button',{name:'Действия сообщения'}).click();await fifth.getByRole('button',{name:'Ветка',exact:true}).click();
+  const title='Early fork '+randomUUID();await page.locator('#narrative-name').fill(title);await page.locator('#narrative-confirm').click();await expect(page.locator('#story-title')).toHaveText(title);
+  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="memory"]').click();
+  await expect(page.getByRole('checkbox',{name:'Память включена',exact:true})).toBeChecked();
+  const state=await page.evaluate(async()=>{const {currentStory}=await import('/narrative.js');return (await(await fetch('/api/stories/'+currentStory().id+'/memory?view=review',{headers:{'X-Starlight-Import':'1'}})).json()).memory});
+  expect(state.mode).toBe('chronicle');expect(state.volumes).toHaveLength(0);expect(state.stableConfig.enabled).toBe(false);expect(state.stableConfig.living).toBe(true);
+ }finally{const now=await(await page.request.get('/api/chronicle/settings',{headers})).json();await post('/api/chronicle/settings',{revision:now.revision,settings:old.settings,checkpointRestore:old.settings===null})}
 });

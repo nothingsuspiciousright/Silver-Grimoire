@@ -222,6 +222,7 @@ test('character chat import icon creates a separate bound working story from JSO
  const chooser=page.waitForEvent('filechooser');await icon.click();await(await chooser).setFiles({name:name+'.jsonl',mimeType:'application/json',buffer:Buffer.from(raw)});
  await expect(page.locator('#story-title')).toHaveText(name);await expect(page.locator('.message .body')).toHaveText('Imported opening ✧');
  const stories=(await(await page.request.get('/api/stories')).json()).stories;expect(stories.find(x=>x.title===name)?.identity?.character).toBe(id);
+ const imported=stories.find(x=>x.title===name);const memory=await(await page.request.get('/api/stories/'+imported.id+'/memory?view=review',{headers:{'X-Starlight-Import':'1'}})).json();expect(memory.memory.mode).toBe('chronicle');
 });
 
  test('Assistant shares latest chat navigation and scoped chat library without defs',async({page})=>{

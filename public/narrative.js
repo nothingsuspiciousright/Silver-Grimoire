@@ -441,7 +441,7 @@ async function adoptRevision(a,revision,ticket,identityChanged=false,{revealNons
 async function operation(payload,anchor,position=null){
  if(!active||busy)return false;const preservePosition=payload.op==='edit'&&(position||anchor<active.messages-1)?(position??readerPosition()):null;if(payload.op!=='recover-partial')discardLive(!!preservePosition);
  const a=active,ticket=serial;busy=true;sync();
- try{const v=await(await api('/'+a.id,{revision:a.revision,...payload})).json();
+ try{const v=await(await api('/'+a.id,{revision:a.revision,...payload,...(['branch','clone'].includes(payload.op)&&!a.assistant?{roleplay:true}:{})})).json();
   void revisionEvents.committed(a,v,payload);
   if(ticket!==serial||active?.id!==a.id)return false;
   if(v.id===a.id){const adopted=await adoptRevision(a,v.revision,ticket,payload.op==='identity'||payload.op==='undo'||payload.op==='redo',{preservePosition});if(adopted!==null)return adopted}const latest=preservePosition&&readerPosition();return await openStory(v.id,preservePosition?(latest.intent===preservePosition.intent?preservePosition:latest):anchor,()=>active?.id===a.id)
@@ -814,10 +814,10 @@ $('narrative-clone').onclick=async()=>{const a=active;if(!a)return;const v=await
 $('brand-title').onclick=()=>$('narrative-rename').click();
 $('narrative-rename').onclick=async()=>{const a=active;if(!a)return;const v=await ask('Название истории',{name:a.title});if(v&&active===a)await operation({op:'rename',title:v.title},Math.max(0,Number($('number').value)-1))};
 $('narrative-refresh').onclick=async()=>{if(!active||busy)return;try{await openStory(active.id,Math.max(0,Number($('number').value)-1))}catch(e){showStatus(e.message,{ttl:12000})}};
-export async function createFromImport(entry,guard,close){const existing=(await(await api('')).json()).stories.find(s=>s.source===entry.id&&!s.parent);const v=existing??await(await api('',{source:entry.id,title:entry.displayTitle.replace(/\.jsonl$/i,'')})).json();if(guard()&&await openStory(v.id,0,guard))close()}
+export async function createFromImport(entry,guard,close){const existing=(await(await api('')).json()).stories.find(s=>s.source===entry.id&&!s.parent);const v=existing??await(await api('',{source:entry.id,title:entry.displayTitle.replace(/\.jsonl$/i,''),roleplay:true})).json();if(guard()&&await openStory(v.id,0,guard))close()}
 export function mountStories(parent,close,{query='',sort='recent'}={}){
  const root=el('section','working-list'),status=el('p','library-status','Загрузка историй…'),list=el('div','working-list');
- const create=button('＋ Новая история',async()=>{const v=await ask('Новая история',{name:'Новая история',value:'',note:'Введи первое сообщение рассказчика.'});if(!v||!root.isConnected)return;try{const binding=await newStoryPersona();const created=await(await api('',{...v,role:'assistant',...(binding.persona?{binding}:{})})).json();if(root.isConnected&&await openStory(created.id,0,()=>root.isConnected&&parent.closest('dialog')?.open,{newStory:true}))close()}catch(e){status.textContent=e.message}});create.className='arcana-primary';root.append(el('h3','panel-section','✧ Истории'),create,status,list);
+ const create=button('＋ Новая история',async()=>{const v=await ask('Новая история',{name:'Новая история',value:'',note:'Введи первое сообщение рассказчика.'});if(!v||!root.isConnected)return;try{const binding=await newStoryPersona();const created=await(await api('',{...v,role:'assistant',roleplay:true,...(binding.persona?{binding}:{})})).json();if(root.isConnected&&await openStory(created.id,0,()=>root.isConnected&&parent.closest('dialog')?.open,{newStory:true}))close()}catch(e){status.textContent=e.message}});create.className='arcana-primary';root.append(el('h3','panel-section','✧ Истории'),create,status,list);
  parent.append(root);const pager=el('div','library-bar');root.append(pager);let pageSeq=0;status.setAttribute('role','status');status.setAttribute('aria-atomic','true');status.dataset.state='loading';
  async function loadPage(offset=0){const seq=++pageSeq;status.dataset.state='loading';status.textContent='Загрузка историй…';try{const [data,cards]=await Promise.all([api('/page?'+new URLSearchParams({query,sort,offset:String(offset),limit:'24'})).then(r=>r.json()),fetch('/api/identity').then(r=>r.ok?r.json():{items:[]}).catch(()=>({items:[]}))]);if(!root.isConnected||seq!==pageSeq)return;const stories=data.stories;list.replaceChildren();pager.replaceChildren();status.textContent=data.total+' игровых историй'+(data.warnings?' · ошибок: '+data.warnings:'');status.dataset.state=data.warnings?'warning':'ready';if(!stories.length)list.append(el('p','panel-empty',query.trim()?'Ничего не найдено.':'Здесь появятся твои истории. Создай новую или импортируй JSONL.'));
  list.classList.add('grimoire-grid');const byId=new Map((cards.items??[]).map(x=>[x.id,x]));if(!root.isConnected||seq!==pageSeq)return;
@@ -888,7 +888,7 @@ export function mountCharacterChats(parent,characterId,close){
   try{
    if(file.size>64*1048576)throw Error('Файл превышает 64 MiB');
    await flushIdentityEdits();if(!guard())return;
-   const target=characterId===ASSISTANT_SCOPE?{assistant:true}:{binding:{character:characterId,...await newStoryPersona()}};if(!guard())return;
+   const target=characterId===ASSISTANT_SCOPE?{assistant:true}:{roleplay:true,binding:{character:characterId,...await newStoryPersona()}};if(!guard())return;
    const response=await fetch('/api/library/import',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Starlight-Import':'1','X-Starlight-Filename':encodeURIComponent(file.name)},body:file});
    if(!response.ok){let message='Ошибка '+response.status;try{message=(await response.json()).error||message}catch{}throw Error(message)}
    const data=await response.json();if(!guard())return;
