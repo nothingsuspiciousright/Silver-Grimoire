@@ -18,17 +18,20 @@ const SENTINEL='A distinctive navigation equipment loan';
 const PUBLIC='Basil loaned Ariadne the brass compass.';
 const PRIVATE='Ada whispered to Ben that the key was under the floor.';
 const NORMAL='The porter closed the iron gate.';
-async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,failOnce=false,unknown=false,missing=false,empty=false,revised=false,maxOutput=8192}={}){
+async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,failOnce=false,unknown=false,missing=false,empty=false,revised=false,maxOutput=8192,extraCount=0}={}){
  const root=await mkdtemp(join(tmpdir(),'shadow-keys-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const n=createNarrative(root,createLibrary(root));let v=await n.create({title:'Shadow fixture',text:PUBLIC});
  v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'assistant',text:PRIVATE});
  v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'user',text:NORMAL});
+ const extra=Array.from({length:extraCount},(_,i)=>'The harbour register records the delivery of crate number '+(i+101)+'.');
+ if(extra.length)v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'assistant',text:extra.join('\n')});
  v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
  if(enabled)v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'shadow-recall-keys',enabled:true}});
- v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'evidence-batch',origin:'model',from:1,to:3,items:[
+ v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'evidence-batch',origin:'model',from:1,to:extra.length?4:3,items:[
   {kind:'genesis',category:'event',scope:'current',message:1,text:PUBLIC,quote:PUBLIC,hidden:false,knows:[]},
   {kind:'genesis',category:'knowledge',scope:'current',message:2,text:PRIVATE,quote:PRIVATE,hidden:true,knows:['Ada','Ben']},
-  {kind:'genesis',category:'event',scope:'current',message:3,text:NORMAL,quote:NORMAL,hidden:false,knows:[]}
+  {kind:'genesis',category:'event',scope:'current',message:3,text:NORMAL,quote:NORMAL,hidden:false,knows:[]},
+  ...extra.map(text=>({kind:'genesis',category:'event',scope:'current',message:4,text,quote:text,hidden:false,knows:[]}))
  ]}});
  const body={story:v.id,revision:v.revision,auditOnly:true,context:100000,maxOutput,connection:{endpoint:'https://example.test/v1',key:'fixture-key',model:'gpt-5',stream:false}};
  let calls=0,request,offeredIds=[];
@@ -94,6 +97,35 @@ for(const [name,opts] of [['disabled',{enabled:false}],['malformed label',{bad:t
    else if(name==='truncated optional tail')assert.equal(d.response,'output-limited');
    else if(name==='malformed optional tail with stop')assert.equal(d.response,'malformed-optional-tail');
   }
+ });
+}
+// Replicate the real 50-candidate/16k case with an entirely synthetic story.
+for(const [name,opts] of [['returned',{ }],['missing',{missing:true}],['truncated',{limited:true}]]){
+ test('large 16k audit offers one optional key, '+name+' tail retains all 50 verdicts',async t=>{
+  const x=await fixture(t,{...opts,extraCount:47,maxOutput:16000});
+  const record=await x.n.memory(x.v.id,x.v.revision);
+  assert.equal(record.memory.candidates.length,50);
+  const counter={model:'mock',method:'mock',measure:async messages=>Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/4)};
+  const baseline=await buildAuditInput(x.n,x.body,counter,{...record,memory:{...record.memory,shadowRecallKeysEnabled:false}});
+  const offered=await buildAuditInput(x.n,x.body,counter,record);
+  assert.equal(offered.candidates.length,50);
+  assert.equal(offered.budget.output,16000);
+  assert.equal(offered.budget.shadowKeysOffered,1);
+  assert.equal(offered.budget.shadowKeysOfferStatus,'offered');
+  assert.equal(offered.messages[1].content,baseline.messages[1].content);
+  assert(offered.messages[0].content.startsWith(baseline.messages[0].content));
+  assert.match(offered.messages[0].content,/Do not reserve answer tokens for labels/);
+  const result=await x.service(x.body,signal()),m=(await x.n.memory(x.v.id,result.revision)).memory;
+  assert.equal(x.calls(),1);
+  assert.equal(x.request().max_tokens,16000);
+  assert.equal(x.offered().length,1);
+  assert.equal(result.auditSent,50);
+  assert.equal(result.auditVerdicts,50);
+  assert.equal(m.facts.length,50,JSON.stringify(m.evidenceReport));
+  assert.equal(m.candidates.length,0);
+  assert.equal(m.evidenceAuditLog.filter(r=>r.shadowRecallKey).length,name==='returned'?1:0);
+  const journal=(await createObservatory(x.root).list(x.v.id)).latest;
+  assert.equal(journal.shadowKeyDiagnostics.stored,name==='returned'?1:0);
  });
 }
 test('paid verdict replay retains optional label atomically without a second paid request',async t=>{
