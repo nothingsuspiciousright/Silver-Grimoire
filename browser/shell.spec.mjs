@@ -621,3 +621,33 @@ test('experimental unified memory switch is opt-in, survives reopening and does 
  await reveal();await expect(toggle).toBeChecked();await expect(chest).toBeChecked();await chest.uncheck();await expect(memory.getByText('✧ Шкатулка выключена',{exact:true})).toBeVisible();await expect(toggle).toBeChecked();
  await toggle.uncheck();await expect(memory.getByText('✧ Прежний отбор восстановлен для этой истории',{exact:true})).toBeVisible();
 });
+
+test('shadow search keys opt-in is story-local and diagnostic export triggers no generation',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);
+ await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Shadow keys fixture');
+ await page.locator('#narrative-text').fill('A quiet scene.');await page.locator('#narrative-confirm').click();
+ let paid=0;
+ await page.route('**/api/generate',route=>{paid++;return route.abort()});
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ const memory=page.locator('#panel-content .memory-view'),drawer=memory.locator('details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();
+ const reveal=async()=>{await drawer.locator(':scope > summary').click();await drawer.getByText('✧ Eternal Memory',{exact:true}).click()};
+ await reveal();
+ const toggle=memory.getByRole('checkbox',{name:'✧ Теневые ключи · проверка',exact:true});
+ const unified=memory.getByRole('checkbox',{name:'✧ Единый отбор памяти · эксперимент',exact:true});
+ await expect(toggle).not.toBeChecked();await toggle.check();
+ await expect(memory.getByText('✧ Теневой сбор включён',{exact:true})).toBeVisible();
+ await expect(unified).not.toBeChecked();
+ const save=page.waitForEvent('download');await memory.getByRole('button',{name:'Скачать теневые ключи',exact:true}).click();
+ const download=await save;
+ expect(download.suggestedFilename()).toBe('starlight-shadow-keys.json');
+ const {readFile}=await import('node:fs/promises');
+ const file=JSON.parse(await readFile(await download.path(),'utf8'));
+ expect(file.version).toBe(1);expect(file.records).toEqual([]);
+ await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ await reveal();await expect(toggle).toBeChecked();
+ await toggle.uncheck();await expect(memory.getByText('✧ Теневой сбор выключен',{exact:true})).toBeVisible();
+ await expect(unified).not.toBeChecked();expect(paid).toBe(0);
+});

@@ -42,7 +42,7 @@ const recapReasons={
  'malformed-psyche-annotation':'Ошибка формата Psyche'
 };
 function lazyNote(host,t){let loaded=false;const render=()=>{if(!loaded&&host.open){loaded=true;note(host,t);host.removeEventListener('toggle',render)}};host.addEventListener('toggle',render);render()}
-function download(data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='starlight-memory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function download(data,filename='starlight-memory.json'){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 let sharedSettingsQueue=Promise.resolve();
 const offeredEvidence=new Set();
 const offeredMemoryJobs=new Set();
@@ -432,6 +432,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const living=field(switches,'Умный контекст',global?.livingEnabled??(s.stableConfig?.living===true),'checkbox');
    note(switches,'Подбирает воспоминания для текущей сцены. В спокойных сценах бюджет памяти может снижаться, а при необходимости автоматически растёт до заданного лимита в Memory Foundation, если хватает контекста модели.');
    const unified=field(eternal,'✧ Единый отбор памяти · эксперимент',s.sharedAllocatorEnabled===true,'checkbox');
+   const shadowKeys=field(eternal,'✧ Теневые ключи · проверка',s.shadowRecallKeysEnabled===true,'checkbox');
+   note(eternal,'Только для этой истории. Обычный аудит может вернуть до двух коротких двуязычных поисковых ключей при свободном бюджете. Они сохраняются отдельно в журнале, не участвуют в поиске и не попадают в отыгрыш. Новых API-запросов нет.');
+   button(eternal,'Скачать теневые ключи',async()=>{
+    try{const full=await fullExport(data),facts=new Map((full.memory?.facts??[]).map(f=>[f.id,f]));const records=(full.memory?.evidenceAuditLog??[]).filter(x=>x.status==='approve'&&x.shadowRecallKey?.version===1).map(x=>{const key=x.shadowRecallKey,f=facts.get(x.id);return {id:x.id,at:x.at,...key,sourceMatchesCurrentPublicFact:!!(f&&f.hidden===false&&!f.knows?.length&&f.source?.id===key.source?.id&&f.source?.hash===key.source?.hash)}});download({version:1,story:full.story,revision:full.revision,records},'starlight-shadow-keys.json');}
+    catch(e){status.textContent='Экспорт теневых ключей: '+e.message;}
+   });
    const chest=field(eternal,'✧ Шкатулка аннотаций · эксперимент',s.prevolumeNotesEnabled===true,'checkbox');
    note(eternal,'Только для этой истории. Технические аннотации из старых рекапов остаются в сохранённых сообщениях и доступны тому и аудиту. В запрос входят выбранные исходные наблюдения. До первого утверждённого тома небольшой ограниченный раздел удерживает устойчивые сведения о персонажах; свежие и неоднозначные блоки сохраняют прежний путь. Можно выключить без переаудита.');
    note(eternal,'Только для этой истории, при включённом Умном контексте. Все слои памяти конкурируют за общий остаток бюджета, а обязательные факты и границы знаний защищены. Не заполняет бюджет нерелевантными записями. Можно выключить и вернуться к прежнему отбору без переаудита. Без дополнительных API-запросов.');
@@ -550,7 +556,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const collectSettings=()=>({psycheEnabled:psycheEnabled.checked,psycheMotifsEnabled:psycheMotifs.checked,psycheResonanceEnabled:psycheResonance.checked,auditorMode:auditor.value,autoExtractEvidence:autoEvidence.checked,genesisEnabled:gEnabled.checked,animaEnabled:aEnabled.checked,worldPulseEnabled:worldPulse.checked,autoGenerate:autoGen.checked,askBeforeGeneration:askGen.checked,autoApplyVolumes:applyGen.checked,includePreset:includePreset.checked,brailleVolumes:brailleVolumes.checked,originalVolumes:originalVolumes.checked,autoGenerateEpochs:autoEpochGen.checked,autoApplyEpochs:applyEpochGen.checked,stableEnabled:stable.checked,livingEnabled:living.checked,awakeningEnabled:awakening.checked,epochEnabled:epochEnabled.checked,epochTarget:Number(epochTarget.value),recallBudget:Number(recallBudget.value),maxRecall:Number(maxRecall.value),recent:Number(recent.value),budget:Number(budget.value),autoPrepare:auto.checked,recapsPerVolume:Number(recaps.value),autoEpoch:autoEpoch.checked,volumesPerEpoch:Number(perEpoch.value),reservePercent:Number(reserve.value),...shared.collect()});
    button(foundation,'Применить профиль 100k / 20k памяти',()=>{if(!confirm('Включить автоматическую подготовку, API-сжатие и применение новых томов без дополнительных подтверждений для всех историй? Запросы расходуют квоту выбранного API. Архивы не изменятся. Лимит RP-модели настраивается отдельно.'))return;budget.value='20000';auto.checked=true;stable.checked=true;living.checked=true;autoGen.checked=true;askGen.checked=false;applyGen.checked=true;applyEpochGen.checked=true;budget.dispatchEvent(new Event('change'));});
    const editFields=[recaps,recent,shared.profile,shared.maxOutput,shared.context,shared.prompt,...Object.values(shared.effortFields),budget,reserve,auto,autoEpoch,perEpoch,recallBudget,maxRecall,epochEnabled,epochTarget,stable,living,awakening,includePreset,originalVolumes,brailleVolumes,autoGen,askGen,applyGen,autoEpochGen,applyEpochGen,gEnabled,aEnabled,worldPulse,autoEvidence,auditor,psycheEnabled,psycheMotifs,psycheResonance];
-   chronicleFields=[enabled,temporalTravel,unified,...editFields];
+   chronicleFields=[enabled,temporalTravel,unified,shadowKeys,...editFields];
    let revision=settingsScope.revision,saved=global?JSON.stringify(collectSettings()):null,timer=null;
    const initial=JSON.stringify(collectSettings());
    // Serialize writes, keep the current DOM intact and guard against stale panels.
@@ -593,6 +599,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     let committed=false;
     await run(async()=>{story=await saveMemory(story,{type:'shared-allocator',enabled:desired});committed=true;if(same()){await load();status.textContent=desired?'✧ Единый отбор включён для этой истории':'✧ Прежний отбор восстановлен для этой истории'}})();
     if(!committed)unified.checked=previous;
+   };
+   shadowKeys.onchange=async()=>{
+    const desired=shadowKeys.checked,previous=s.shadowRecallKeysEnabled===true;if(busy||!same()){shadowKeys.checked=previous;return}
+    let committed=false;
+    await run(async()=>{story=await saveMemory(story,{type:'shadow-recall-keys',enabled:desired});committed=true;if(same()){await load();status.textContent=desired?'✧ Теневой сбор включён':'✧ Теневой сбор выключен'}})();
+    if(!committed)shadowKeys.checked=previous;
    };
    chest.onchange=async()=>{
     const desired=chest.checked,previous=s.prevolumeNotesEnabled===true;if(busy||!same()){chest.checked=previous;return}
