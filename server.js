@@ -713,6 +713,7 @@ const server=createServer(async(req,res)=>{
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Regex store unavailable'})}return;
     }
     if(url.pathname.startsWith('/api/spectrum')){
+     let presetPhase=null;
      try{
       const path=url.pathname.split('/'),id=path[3],valid=/^[a-f0-9]{32}$/.test(id||'');
       if(req.method==='GET'&&url.pathname==='/api/spectrum'){json(res,200,await spectrum.list({trash:url.searchParams.get('trash')==='1'}));return}
@@ -721,9 +722,11 @@ const server=createServer(async(req,res)=>{
       if(req.method==='GET'&&valid&&path.length===4){json(res,200,await spectrum.get(id));return}
       if(req.method==='POST'&&(url.pathname==='/api/spectrum'||url.pathname==='/api/spectrum/preview'||url.pathname==='/api/spectrum/tokens'||url.pathname==='/api/spectrum/shared'||url.pathname==='/api/spectrum/format'||url.pathname==='/api/spectrum/bulk'||url.pathname==='/api/spectrum/duplicate'||valid&&path.length===4)){
        if(req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
+       if(url.pathname==='/api/spectrum'||valid&&path.length===4){const started=performance.now();let waitBudget=120;presetPhase=async(phase,outcome)=>{const t=performance.now();try{return await runtimeWatch.presetPhase(phase,t-started,outcome,Math.max(0,waitBudget))}catch{return false}finally{waitBudget=Math.max(0,waitBudget-(performance.now()-t))}};await presetPhase('accepted');}
        let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8*1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
        let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
        if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid body');
+       if(presetPhase)await presetPhase('parsed');
        if(id==='format'){json(res,200,await spectrum.saveFormat(body));return}
        if(id==='tokens'){
         const {model,texts}=body;
@@ -743,10 +746,10 @@ const server=createServer(async(req,res)=>{
         finally{res.removeListener('close',closed)}
         return;
        }
-       json(res,200,id==='shared'?{settings:await spectrum.saveShared(body)}:id==='bulk'?await spectrum.bulk(body):id==='duplicate'?await spectrum.duplicate(body):await spectrum.save(body,valid?id:null));return;
+       json(res,200,id==='shared'?{settings:await spectrum.saveShared(body)}:id==='bulk'?await spectrum.bulk(body):id==='duplicate'?await spectrum.duplicate(body):await spectrum.save(body,valid?id:null,{phase:presetPhase}));if(presetPhase)void presetPhase('finished','ok');return;
       }
       json(res,404,{error:'Not found'});
-     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Spectrum failed',e.code||e.name);json(res,500,{error:'Local compiler error'})}}return;
+     }catch(e){if(presetPhase)void presetPhase('finished','error');if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Spectrum failed',e.code||e.name);json(res,500,{error:'Local compiler error'})}}return;
     }
     if(url.pathname==='/api/demo/seed'){
       if(process.env.STARLIGHT_TEST_FIXTURES!=='1'){json(res,404,{error:'Not found'});return}

@@ -183,9 +183,10 @@ export function mountSpectrum(parent){
    const saved=await api('/format',{...data,revision:formatState.revision});
    formatState.revision=saved.revision;
   }});
-  let editorEpoch=0;
+  let editorEpoch=0,displayEdit=0;
   const markSettings=()=>settingsSave?.changed();
-  const markPreset=()=>presetSave?.changed();
+  const markPreset=()=>{if(presetSave){displayEdit++;presetSave.changed()}};
+  const markGeneration=()=>presetSave?.changed();
   async function loadEditor(reveal=true){
    const n=++editorEpoch;record=null;presetSave=null;defaultGenerationEditor=null;const id=choose.value;rememberInspectedPreset(id);editor.inert=true;editor.setAttribute('aria-busy','true');order.disabled=true;
    if(!editor.childElementCount)editor.append(el('p','panel-note','Загрузка пресета…'));
@@ -196,7 +197,7 @@ export function mountSpectrum(parent){
    const preset=structuredClone(v.preset),orders=Array.isArray(preset.prompt_order)?preset.prompt_order:[];
    const wanted=common?.orderKey||order.value||state.orderKey||'100001';order.replaceChildren();for(const key of (orders.length?orders.map(x=>String(x.character_id)):['100001'])){const o=el('option','',key);o.value=key;order.append(o)}order.value=[...order.options].some(o=>o.value===wanted)?wanted:[...order.options].some(o=>o.value==='100001')?'100001':order.options[0]?.value;
    const name=minimal?null:field(editor,'Название пресета',v.name);
-   const generationEditor=mountGenerationEditor(editor,minimal?null:preset,selectedConnection(story?.id),minimal?markSettings:markPreset,{stored:minimal?common?.generationOptions??null:null,showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay});
+   const generationEditor=mountGenerationEditor(editor,minimal?null:preset,selectedConnection(story?.id),minimal?markSettings:markGeneration,{stored:minimal?common?.generationOptions??null:null,showReasoning:reasoningDisplayEnabled(),onDisplay:setReasoningDisplay});
    if(minimal)defaultGenerationEditor=generationEditor;
    const search=field(editor,'Поиск модулей','','search'),overview=el('span','grimoire-token-total'),list=el('div','spectrum-blocks');const heading=el('div','grimoire-heading');heading.append(el('span','','✧ Prompts'),overview);editor.append(heading);search.placeholder='Название или текст модуля';search.title='Поиск по названию, содержимому, идентификатору и роли — включая отключённые модули';search.oninput=filterRows;
    const normalizeSearch=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[\s\u2800]+/gu,' ').trim();
@@ -423,8 +424,20 @@ export function mountSpectrum(parent){
    editor.append(format);
    const collectUtilities=mountUtilityPrompts(editor,minimal?null:preset,minimal,markPreset);
    if(minimal){ready();return}
-   const snapshot=()=>{commitOrder();collectUtilities();if(generationEditor.touched||generationEditor.stored)preset.extensions={...preset.extensions,[generationKey]:generationEditor.snapshot()};return {name:name.value,preset}};
-   presetSave=createIdentityAutosave({snapshot,initial:JSON.stringify(snapshot()),onState:notice,write:async value=>{const saved=await api('/'+v.id,{...value,revision:v.revision});v=saved;record=saved;const entry=catalog.find(x=>x.id===saved.id);if(entry){entry.name=saved.name;entry.revision=saved.revision;fillChoices(choose.value)}document.dispatchEvent(new Event('starlight:display-rules'))}});
+   const reportPreset=(phase,ms=0,outcome)=>globalThis.starlightRuntimeWatch?.('browser-preset-phase',ms,outcome,phase);
+   const snapshot=()=>{const t=performance.now(),tracked=!!presetSave;if(tracked)reportPreset('snapshot-start');try{commitOrder();collectUtilities();if(generationEditor.touched||generationEditor.stored)preset.extensions={...preset.extensions,[generationKey]:generationEditor.snapshot()};if(tracked)reportPreset('snapshot-ready',performance.now()-t,'ok');return {name:name.value,preset}}catch(e){if(tracked)reportPreset('snapshot-ready',performance.now()-t,'error');throw e}};
+   // Generation-only settings do not change display regex, catalog names,
+   // or the active preset. Do not fetch the complete preset again and reset
+   // the reader worker for XHigh/Auto, temperature, or other sampling edits.
+   // A concurrent ordinary edit is tracked independently and still refreshes
+   // after its own successful save, not after a stale generation-only write.
+   let savedDisplayEdit=displayEdit;
+   presetSave=createIdentityAutosave({snapshot,initial:JSON.stringify(snapshot()),onState:notice,write:async value=>{
+    const target=displayEdit,t=performance.now();reportPreset('request-start');let saved;
+    try{saved=await api('/'+v.id,{...value,revision:v.revision});reportPreset('request-finish',performance.now()-t,'ok')}catch(e){reportPreset('request-finish',performance.now()-t,'error');throw e}
+    v=saved;record=saved;const entry=catalog.find(x=>x.id===saved.id);if(entry){const renamed=entry.name!==saved.name;entry.name=saved.name;entry.revision=saved.revision;if(renamed)fillChoices(choose.value)}
+    if(target!==savedDisplayEdit){savedDisplayEdit=target;document.dispatchEvent(new CustomEvent('starlight:display-rules',{detail:{source:'preset-save'}}))}
+   }});
    name.oninput=markPreset;
    ready();
   }

@@ -18,12 +18,12 @@
  // text, stack traces or provider bodies. Report only uncommon stalls and
  // explicit model-catalog phases. Background/suspended tabs are not stalls.
  let lastVisible=performance.now(),lastReport=-Infinity;
- const report=(kind,ms,outcome)=>{
+ const report=(kind,ms,outcome,phase)=>{
   if(!Number.isFinite(ms)||ms<0)return;
   const gap=kind==='browser-gap'||kind==='browser-long-task';
   if(gap&&(document.visibilityState!=='visible'||performance.now()-lastReport<1200))return;
   if(gap)lastReport=performance.now();
-  try{void original('/api/runtime-watch',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','X-Starlight-Instance':instance??'unavailable'},body:JSON.stringify({kind,ms:Math.round(ms),...(outcome?{outcome}:{})}),signal:AbortSignal.timeout(3000)}).catch(()=>{})}catch{}
+  try{void original('/api/runtime-watch',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','X-Starlight-Instance':instance??'unavailable'},body:JSON.stringify({kind,ms:Math.round(ms),...(outcome?{outcome}:{}),...(phase?{phase}:{})}),signal:AbortSignal.timeout(3000)}).catch(()=>{})}catch{}
  };
  globalThis.starlightRuntimeWatch=report;
  document.addEventListener('visibilitychange',()=>{lastVisible=performance.now()});
