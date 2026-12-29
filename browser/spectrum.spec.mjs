@@ -1,8 +1,8 @@
-import {openLegacyArchive} from './fixtures.mjs';
+import {closePanels,openLegacyArchive} from './fixtures.mjs';
 import {isolatedTest} from './isolated-server.mjs';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-test('import preset, save story settings and preview actual payload',async({page})=>{
+isolatedTest('import preset, save story settings and preview actual payload',async({page})=>{
  await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill('Spectrum '+randomUUID());await page.locator('#narrative-text').fill('Opening');await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('Opening');
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
@@ -25,10 +25,33 @@ test('import preset, save story settings and preview actual payload',async({page
  await page.getByLabel('Контекст',{exact:true}).fill('52000');await expect(page.getByLabel('Сценарий этой истории',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Сохранить настройки истории'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(52000);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');await page.getByLabel('Контекст',{exact:true}).fill('48000');
  await page.locator('.spectrum-inspector > summary').click();await page.getByRole('button',{name:'Собрать запрос'}).click();await expect(page.locator('.spectrum-result')).toContainText('Снимок собран');
  const native=page.locator('.native-injections');
+ const rows=native.locator(':scope > details > summary');
+ const sources=async()=> (await rows.allTextContents()).map(text=>text.split(' · ')[0]);
+ // Fresh RP stories now have Chronicle enabled. Keep verifying the exact
+ // built-in utility blocks, and check its actual memory instructions separately.
+ const utilities=['utility:story-format','utility:final-output-reminder'];
+ await native.locator(':scope > summary').click();
+ const active=await sources();
+ expect(active.filter(source=>source.startsWith('utility:'))).toEqual(utilities);
+ expect(active.filter(source=>source.startsWith('memory:')).sort()).toEqual([
+  'memory:divergence-instruction','memory:echoes-instruction','memory:layer-identity-instruction',
+  'memory:narrative-instruction','memory:nomina-instruction','memory:profile-instruction',
+  'memory:psyche-instruction','memory:recap-instruction','memory:world-pulse'
+ ]);
+ await expect(native.locator(':scope > summary')).toHaveText('Native Injections · '+active.length);
+ await expect(native).toContainText('Локальный снимок до преобразования ролей');await expect(native).toContainText('Observatory');await page.locator('.spectrum-result summary').filter({hasText:'JSON запроса'}).click();await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Hello You/);await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Opening/);
+ // Explicitly turn memory off for this chat and recompile. No memory
+ // annotations may remain, but the standard story-format contract stays.
+ await closePanels(page);await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel="memory"]').click();
+ const enabled=page.getByRole('checkbox',{name:'Память включена',exact:true});await expect(enabled).toBeChecked();
+ await enabled.uncheck();await expect(page.getByText('Вся память отключена · 0 токенов памяти в новых запросах.',{exact:true})).toBeVisible();
+ await closePanels(page);await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
+ const inspector=page.locator('.spectrum-inspector');if(!await inspector.evaluate(e=>e.open))await inspector.locator(':scope > summary').click();
+ await page.getByRole('button',{name:'Собрать запрос'}).click();await expect(page.locator('.spectrum-result')).toContainText('Снимок собран');
  await expect(native.locator(':scope > summary')).toHaveText('Native Injections · 2');
  await native.locator(':scope > summary').click();
- await expect(native.locator(':scope > details > summary')).toHaveText([/^utility:story-format · system/,/^utility:final-output-reminder · system/]);
- await expect(native).toContainText('Локальный снимок до преобразования ролей');await expect(native).toContainText('Observatory');await page.locator('.spectrum-result summary').filter({hasText:'JSON запроса'}).click();await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Hello You/);await expect(page.locator('.spectrum-result textarea')).toHaveValue(/Opening/);
+ await expect(rows).toHaveText([/^utility:story-format · system/,/^utility:final-output-reminder · system/]);
+ expect(await sources()).toEqual(utilities);
 });
 
 test('prompt rows reorder using pointer drag and keyboard, then persist',async({page})=>{
