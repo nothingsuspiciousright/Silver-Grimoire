@@ -66,3 +66,20 @@ test('a supersession in an alternate timeline does not demote the main timeline 
  assert.equal(line(p,moved).length,0);
  assert.notEqual(p.memory.evidence.objectSupersession?.historical,1);
 });
+
+test('public cross-slot historical custody is recalled with the exact later state, not left as a quiet-scene orphan',async()=>{
+ const former='At the public inventory, Ada placed the jade flute behind the cedar screen.';
+ const current='At the public inventory, Lark received the very same jade flute from Ada and put it on the piano.';
+ const rows=Array.from({length:20},(_,i)=>row(i,i===0?former:i===1?current:'Rain fell outside the station.'));
+ const r=refs(rows),reader=read(rows);let s={...emptyMemory(),mode:'chronicle',recent:2,budget:24000,sharedAllocatorEnabled:true,prevolumeNotesEnabled:true,stableConfig:{enabled:true,living:true}};
+ for(const [from,to] of [[1,6],[7,12],[13,18]]){s=await memoryAction(s,{type:'volume-draft',from,to},r,reader);s=await memoryAction(s,{type:'draft-edit',id:s.draft.id,text:'# Narrative Chronicle\nOrdinary work and conversation.'},r,reader);s=await memoryAction(s,{type:'volume-apply',id:s.draft.id},r,reader)}
+ for(const [message,text,stateKey] of [[1,former,'object:jade-flute:location'],[2,current,'object:inventory-flute:custody']]){
+  await evidenceAction(s,{type:'evidence-batch',origin:'model',kind:'both',from:message,to:message,items:[{kind:'anima',category:'object',scope:'current',message,quote:text,text,slot:stateKey,hidden:false,knows:[]}]},r,reader);
+  const c=s.candidates.at(-1),d={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Exact original',privacy:'public'};if(message===2)d.objectSupersession={from:s.facts[0].id,fromFingerprint:auditFingerprint(s.facts[0]),proof:{message,quote:text}};await evidenceAction(s,{type:'evidence-audit',items:[d]},r,reader);
+ }
+ assert(s.facts[1].objectSupersession);const before=JSON.stringify(s),wire=q=>{const c=compile({rows,memory:s,preset:defaultPreset(),persona:{name:'Reader'},settings:{context:64000,output:8000},draft:q});assert(!c.blocked);assert(c.budget.memoryBudget.delivered<=24000);return c.messages.map(m=>m.content).join('\n')};
+ const quiet=wire('Ada sits with tea.');assert(!quiet.includes(former));assert(!quiet.includes(current));
+ const past=wire('Where originally was the jade flute behind the cedar screen?');assert(past.includes(former));assert(past.includes(current));assert.match(past,/HISTORICAL ANIMA[^\n]*LATER VERIFIED PUBLIC STATE/);
+ const hint=wire('Where was the jade flute behind the cedar screen?');assert(hint.includes(former));assert(hint.includes('ANIMA · object · STATE KEY: object:inventory-flute:custody · '+current));
+ assert.equal(JSON.stringify(s),before);
+});

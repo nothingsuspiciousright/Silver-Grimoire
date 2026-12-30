@@ -75,3 +75,28 @@ test('exact repeated observed arc text does not acquire extra weight through rel
  const changed=linkMetamorphosis(psycheHistory([episode('a','belief',1,{readerVisibility:'revealed'}),episode('b','belief',2,{readerVisibility:'revealed',declaredChange:'changed'})]));
  assert.equal((selectPsyche(changed,'Ada letter',{measure,budget:4000}).content.match(/Letter interpretation changed\./g)||[]).length,2);
 });
+
+test('explicit private withdrawal of a preceding belief stays one attributed sequence, without widening knowledge',async()=>{
+ const observed=episode('doubt','belief',1,{text:'Ada suspected the copper compass was stolen.'});
+ const withdrawal=episode('shame','private',3,{text:'Ada regretted the accusation and no longer suspected Bea.',declaredChange:'withdrawn'});
+ const h=linkMetamorphosis(psycheHistory([observed,withdrawal]));assert.equal(h.metamorphosis.linked,2);assert.equal(h.metamorphosis.reviewedTransitions,0);
+ const {assess}=await import('../lib/shared-memory-relevance.js');const query='Ada thinks about the copper compass.';const p=selectPsyche(h,query,{measure,budget:3000,sceneText:query,sceneCues:[query],sharedAllocator:true});
+ const admitted=assess([p.offer],{primary:query,scene:query,entities:[],discontinuity:false})[0].items.find(c=>c.id==='psy:doubt'&&c.eligible);assert(admitted);
+ const wire=p.offer.render(new Set([admitted.id]));assert.match(wire,/"kind":"private","change":"withdrawn"/);assert(wire.includes(withdrawal.text));assert.match(wire,/"confirmedKnows":\[\]/);
+ for(const change of [{declaredChange:'observed'},{owner:'Bea'},{declaredAudience:['Ada','Bea']},{scope:'dream'},{kind:'residue'}]){
+  const z=linkMetamorphosis(psycheHistory([observed,{...withdrawal,...change}]));assert.equal(z.metamorphosis.linked,0);assert.equal(z.metamorphosis.ambiguous,1);
+ }
+ assert.equal(linkMetamorphosis(psycheHistory([observed,withdrawal]),{segments:[0,0,1]}).metamorphosis.linked,0);
+});
+test('parallel scenes of one timeline can preserve a declared correction; flashback, dream and branch transition remain barriers',async()=>{
+ const {psycheTemporalSegments}=await import('../lib/psyche-marker-hints.js');
+ const a={mes:'<ru>Ada doubted the letter.\n[MEANWHILE - village]\nBea read quietly.\n[MEANWHILE - END]</ru>'};
+ const b={mes:'<ru>Ada reconsidered her doubt.</ru>'};
+ const options={meanwhileSameTimeline:true,transitionRowsUnknown:true};
+ const segments=psycheTemporalSegments([a,b],options);assert.deepEqual(segments,[0,0]);
+ const first=episode('earlier','belief',1),latest=episode('later','belief',2,{declaredChange:'withdrawn'});
+ assert.equal(linkMetamorphosis(psycheHistory([first,latest]),{segments}).metamorphosis.linked,2);
+ for(const marker of ['FLASHBACK','DREAM','ALTERNATE']){const bad={mes:a.mes.replace('MEANWHILE',marker)};assert.equal(linkMetamorphosis(psycheHistory([first,latest]),{segments:psycheTemporalSegments([bad,b],options)}).metamorphosis.linked,0)}
+ const branch={mes:'<ru>New timeline.</ru><!--SC_WORLD_DELTA [{"op":"BRANCH","id":"other"}]-->'};
+ assert.equal(linkMetamorphosis(psycheHistory([first,latest]),{segments:psycheTemporalSegments([a,branch],options)}).metamorphosis.linked,0);
+});

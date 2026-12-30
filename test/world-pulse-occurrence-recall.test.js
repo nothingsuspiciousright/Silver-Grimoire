@@ -230,3 +230,35 @@ test('shared journal cannot deliver an earlier historical request without its ex
  const firstOutcome=first.split('\n').find(l=>l.includes(done));const secondOutcome=latest.split('\n').find(l=>l.includes(done2));
  assert(firstOutcome.includes('["Ada","Bea"]'));assert(secondOutcome.includes('["Ada"]')&&!secondOutcome.includes('["Ada","Bea"]'));assert.equal(JSON.stringify(rows),before);
 });
+
+test('literal Russian independent archive request carries only its source-bound journal outcome',()=>{
+ const {rows,add,view}=fixture(),id='ada_amber_compass_request';
+ add('Monday.',[{op:'DAY',date:'2012-10-07'}]);
+ const request='Ада попросила Беа передать янтарный компас.';
+ const n=add(request+'\n\nНа столе лежали свежие письма.',[{op:'ADD',id,kind:'task',text:'Ada asked Bea to pass the amber compass.',scope:'HIDDEN',known:['Ada','Bea']}]);
+ const result='Bea handed Ada the amber compass.';
+ add(result,[{op:'DONE',id,outcome:result}]);
+ add('Tuesday.',[{op:'DAY',date:'2012-10-08'}]);
+ const catalog=view().lifecycleCatalog;
+ const c={archiveCard:true,archiveFragment:true,independentOriginal:true,originalExcerpt:true,originalMessage:n,originalSource:rows[n-1]._memoryRef,sourceRanges:[[n,n]],f:{kind:'archive',text:request},line:'Exact original.'};
+ assert.match(archiveObligationCompanion(c,catalog).line,/Bea handed Ada the amber compass/);
+ assert.match(archiveObligationCompanion(c,catalog).line,/"known":\["Ada","Bea"\]/);
+ const wrong={...c,originalSource:{...c.originalSource,hash:'changed'}};
+ assert.equal(archiveObligationCompanion(wrong,catalog),wrong);
+ const unrelated={...c,f:{...c.f,text:'На столе лежали свежие письма.'}};
+ assert.equal(archiveObligationCompanion(unrelated,catalog),unrelated);
+});
+
+test('literal multilingual companions decline ambiguous same-source requests and speculative prose',()=>{
+ for(const ambiguous of [true,false]){
+  const {rows,add,view}=fixture(),id='ada_amber_compass_request';
+  add('Monday.',[{op:'DAY',date:'2012-10-07'}]);
+  const request=ambiguous?'Ада попросила Беа передать янтарный компас.':'Ада не попросила Беа передать янтарный компас.';
+  const op={op:'ADD',id,kind:'task',text:'Ada asked Bea to pass the amber compass.',scope:'HIDDEN',known:['Ada','Bea']};
+  const n=add(request,ambiguous?[op,{...op,id:'ada_silver_map_request',text:'Ada asked Bea for a map.'}]:[op]);
+  add('Bea handed Ada the amber compass.',[{op:'DONE',id,outcome:'Bea handed Ada the amber compass.'}]);
+  add('Tuesday.',[{op:'DAY',date:'2012-10-08'}]);
+  const c={archiveCard:true,archiveFragment:true,independentOriginal:true,originalExcerpt:true,originalMessage:n,originalSource:rows[n-1]._memoryRef,sourceRanges:[[n,n]],f:{kind:'archive',text:request},line:'Exact original.'};
+  assert.equal(archiveObligationCompanion(c,view().lifecycleCatalog),c);
+ }
+});
