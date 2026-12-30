@@ -1,3 +1,4 @@
+import {postTokenTexts} from './reader-token-counts.js';
 import {readingText} from './manuscript-core.js';
 import {safeReferences} from './provider-options.js';
 export function prefixHeights(heights){const p=new Float64Array(heights.length+1);for(let i=0;i<heights.length;i++)p[i+1]=p[i]+heights[i];return p}
@@ -58,7 +59,7 @@ function timing(source){
 export function messageMeta(m,chosen,overridden,text){
  const info=m.swipe_info?.[chosen],extra=overridden?(info?.extra||{}):{...(m.extra||{}),...(info?.extra||{})};
  const model=typeof extra.model==='string'?extra.model.slice(0,160):'';
- const recap=text.length<=256000?[...text.matchAll(/<en(?:\s[^>]*)?>([\s\S]*?)<\/en>/gi)].map(x=>x[1]).join('\n').replace(/<[^>]*>/g,''):'';
+ const {recap}=postTokenTexts(text);
  const estimate=s=>Math.ceil(s.length/3.5);
  const generationMs=m.is_user||m.is_system?null:timing(info)??(overridden?null:timing(m));
  const p=extra.generation_preset;const generationPreset=!m.is_user&&!m.is_system&&p&&typeof p.name==='string'&&p.name.trim()?{name:p.name.slice(0,200),revision:Number.isSafeInteger(p.revision)&&p.revision>=0?p.revision:null,mode:extra.generation_mode==='continue'?'continue':null}:null;

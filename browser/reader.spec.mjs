@@ -128,3 +128,32 @@ for(const mode of ['story','book'])test('reverse scrolling through mixed-length 
  }
  expect(await page.locator('.message').count()).toBeLessThanOrEqual(40);
 });
+
+test('post token labels use bounded local model counts and preserve each swipe provider usage',async({page})=>{
+ const requests=[],errors=[];
+ page.on('pageerror',e=>errors.push(String(e)));
+ await page.route('**/api/spectrum/tokens',async route=>{
+  const q=route.request().postDataJSON();requests.push(q);
+  await route.fulfill({json:{status:'local-text',engine:'Gemma / SentencePiece',approximate:true,counts:q.texts.map(t=>t.length*2)}});
+ });
+ await page.goto('/');
+ const raw='<ru>Слова⠀вот. '+('Снежное⠀утро. '.repeat(30))+'</ru><en>Recap A.</en>',alt='<ru>Новая⠀сцена.</ru>';
+ const rows=[{name:'Narrator',mes:raw,extra:{model:'gemini-4-carbon',usage:{completion_tokens:8058,reasoning_tokens:75}},swipes:[raw,alt],swipe_id:0,swipe_info:[{}, {extra:{model:'gemini-4-neon',usage:{completion_tokens:2222,reasoning_tokens:0}}}]}];
+ for(let i=1;i<100;i++)rows.push({name:'Narrator',mes:'<ru>Scene '+i+'</ru>',extra:{model:'gemini-4-carbon'}});
+ await open(page,Buffer.from(rows.map(r=>JSON.stringify(r)).join('\n')));
+ const post=row(page,1),original='≈'+raw.length*2+'t (recap: ≈'+('Recap A.'.length*2)+'t)';
+ await expect(post.locator('.post-tokens')).toHaveText(original);
+ await expect(post.locator('.post-tokens')).toHaveAttribute('title',/Gemma/);
+ await expect(post.locator('.post-provider-tokens')).toHaveText('API: 8058t');
+ await post.getByRole('button',{name:'Следующий вариант'}).click();
+ await expect(post.locator('.post-tokens')).toHaveText('≈'+alt.length*2+'t');
+ await expect(post.locator('.post-provider-tokens')).toHaveText('API: 2222t');
+ await post.getByRole('button',{name:'Предыдущий вариант'}).click();
+ await expect(post.locator('.post-tokens')).toHaveText(original);
+ await expect(post.locator('.post-provider-tokens')).toHaveText('API: 8058t');
+ expect(requests.filter(q=>q.texts.includes(raw))).toHaveLength(1);
+ expect(requests.filter(q=>q.texts.includes(alt))).toHaveLength(1);
+ expect(requests.every(q=>q.texts.length<=8)).toBeTruthy();
+ expect(requests.flatMap(q=>q.texts)).not.toContain('<ru>Scene 99</ru>');
+ expect(errors).toEqual([]);
+});

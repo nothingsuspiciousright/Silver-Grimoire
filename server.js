@@ -739,7 +739,10 @@ const server=createServer(async(req,res)=>{
         if(!Array.isArray(texts)||texts.length>512||texts.some(t=>typeof t!=='string')||texts.reduce((n,t)=>n+Buffer.byteLength(t),0)>4*1024*1024)throw new LibraryError('Invalid token-count batch',400);
         if(promptCounting||typeof model!=='string'||model.length>200){json(res,200,{status:'fallback'});return}
         promptCounting=true;
-        try{const measured=await promptTokenizer.measure(model,texts.map(content=>({role:'system',content})));json(res,200,measured.status==='local-text'?{status:'local-text',engine:measured.engine,approximate:measured.approximate,counts:measured.blocks.map(x=>x.tokens)}:{status:'fallback'})}finally{promptCounting=false}
+        const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort(new Error('Token count observer detached'))};
+        res.once('close',closed);
+        try{if(res.destroyed)closed();const measured=await promptTokenizer.measure(model,texts.map(content=>({role:'system',content})),[],{signal:controller.signal});if(!res.destroyed)json(res,200,measured.status==='local-text'?{status:'local-text',engine:measured.engine,approximate:measured.approximate,counts:measured.blocks.map(x=>x.tokens)}:{status:'fallback'})}
+        catch(e){if(!controller.signal.aborted)throw e}finally{res.removeListener('close',closed);promptCounting=false}
         return;
        }
        if(id==='preview'){
