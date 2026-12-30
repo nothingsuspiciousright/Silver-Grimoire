@@ -12,7 +12,7 @@ import {armChime,playChime} from './atmosphere.js';
 import {switchMagic,prepareMagic,finishMagic} from './narrative-magic.js';
 import {luminanceRequest,mountLuminance} from './luminance.js';
 import {beginLoading,settleContent,restorePanelPosition} from './loading.js';
-import {selectedConnection,narrativeConnection,directGenerationEnabled} from './connections.js';
+import {selectedConnection,narrativeConnection} from './connections.js';
 import {observeStory,openPromptView,openMessageItemization,openMemoryDelivery} from './observatory.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
@@ -76,7 +76,7 @@ async function stopGeneration(){
  if(g.preflight){g.controller.abort();clearStatus(g);generation=null;busy=false;sync();commandStatus('Подготовка отменена · запрос модели не отправлен.');return}
  g.stopping=true;setHiddenStreamActive(false);setLiveStopping(true);stop.disabled=true;stop.classList.add('orbit-stopping');
  commandStatus('✧ Остановка генерации…',{owner:g,ttl:null});
- // In the compatibility path the response socket owns cancellation. Release
+ // For ordinary generation the response socket owns cancellation. Release
  // the UI even if an observer or local request never resolves. No Stop POST.
  if(g.direct&&!g.background){g.explicitStop=true;g.releaseLocalStream?.();g.controller.abort();g.directStop?.();return}
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
@@ -578,7 +578,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  if(!beginLive(mode,value,config.model,displayStreaming,targetRow)){commandStatus('История ещё не готова к генерации.');return}
  armChime();const magic=targetRow?{}:prepareMagic(a,mode);
  const controller=new AbortController(),ticket=serial;
- const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false,direct:directGenerationEnabled()};clearStatus();generation=g;busy=true;sync();
+ const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false,direct:true};clearStatus();generation=g;busy=true;sync();
  const lifecycle=createGenerationLifecycle({story:a.id,revision:a.revision,mode,model:config.model,stream:config.stream,swipe});
  let saved=null,partial='',model=config.model,vaultId=null,runAfterAnswer=false,commitNotice=null;failedVault=null;
  const reducedMotion=()=>document.body.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -611,7 +611,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   saveDraft(true);
   if(mode==='send'&&draftState.impersonate){const transfer=draftTransfers.get(a.id);if(transfer&&!await transfer)throw Error('Не удалось сохранить метку черновика');controller.signal.throwIfAborted();}
   g.submitted=true;
-   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,...(g.direct?{directGeneration:true}:{}),draftAt:draftState.updatedAt,...(mode==='send'&&draftState.impersonate?{draftImpersonateId:draftState.impersonate.id}:{}),...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
+   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,draftAt:draftState.updatedAt,...(mode==='send'&&draftState.impersonate?{draftImpersonateId:draftState.impersonate.id}:{}),...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
   if(!response.ok||!response.body){let detail='';try{const v=await response.json();if(typeof v.error==='string')detail=v.error.slice(0,600)}catch{}throw Error('Локальный HTTP '+response.status+(detail?' · '+detail:''))}
   // Older local callers and browser fixtures may still return NDJSON.
   // Production uses SSE directly, with the original upstream transform.

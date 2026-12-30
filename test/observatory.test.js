@@ -242,17 +242,3 @@ test('shadow audit view survives follow-up recovery, other chats, and the 60-row
  assert(result.shadowAuditRows.every(r=>r.story===story&&r.budget.shadowKeysOfferStatus==='no-eligible-source'));
  assert.equal(result.shadowAuditRows[0].id.startsWith('1700000000013-'),true);
 });
-
-test('diagnostic pause cancels optional precision and leaves actual provider receipts and cache metadata intact',async t=>{
- const root=await mkdtemp(join(tmpdir(),'starlight-obs-pause-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const calls=[],tokenizer={measure(model,messages,trace,{signal}={}){calls.push(signal);return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))}};
- const o=createObservatory(root,{tokenizer}),ctx={config:{url:new URL('https://proxy.invalid/v1/chat/completions'),model:'fixture',key:'fixture'},story:'a'.repeat(32),revision:0,mode:'send',preview:{budget:{estimated:20}},mediaCount:0};
- const payload=JSON.stringify({messages:[{role:'system',content:'Stable fixture'}]});
- await o.finish(await o.begin(ctx,payload),'saved',{cached_tokens:9});
- const running=await o.begin(ctx,payload);assert.equal(calls.length,1);
- o.pausePrecision(true);assert(calls[0].aborted);await o.finish(running,'saved',{cached_tokens:9});
- const next=await o.begin(ctx,payload);await o.finish(next,'saved',{cached_tokens:9});
- assert.equal(calls.length,1);assert.equal((await o.record(next.id)).usage.cached_tokens,9);assert.equal(next.prefix.matched,1);
- o.pausePrecision(false);const resumed=await o.begin(ctx,payload);assert.equal(calls.length,2);
- o.pausePrecision(true);await o.finish(resumed,'stopped',{});assert(calls[1].aborted);
-});

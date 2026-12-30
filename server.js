@@ -50,8 +50,7 @@ import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {createLibrary,LibraryError,MAX_BYTES} from './lib/library-store.js';
 import {routes,assertPublicAssets} from './lib/public-assets.js';
-import {createRuntimeWatch} from './lib/runtime-watch.js';
-import {writeDiagnosticConsole,diagnosticConsoleStats} from './lib/console-output.js';
+import {writeDiagnosticConsole} from './lib/console-output.js';
 import {createRequestActivity,activeOperationMessage} from './lib/request-activity.js';
 // Fail before listening, including during an isolated Updater candidate check.
 await assertPublicAssets();
@@ -67,12 +66,12 @@ const drafts=createDraftStore(root),draftScope=createHash('sha256').update(root)
 const library=createLibrary(root),identity=createIdentity(root),narrative=createNarrative(root,library,identity);
 let archiveBusy=false,archiveProgress=null;
 let tavernTransfer=null;
-let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false,sceneIndexRequests=0,sceneIndexReady=false,backgroundPaused=false,backgroundPauseChangedAt=null;
-const sceneFinder=createSceneFinder(narrative,root,{canRun:()=>!backgroundPaused&&sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting}),luminance=createLuminance(root,narrative);
+let activeRequests=0,updating=false,checking=false,restarting=false,literaryRunning=false,sceneIndexRequests=0,sceneIndexReady=false;
+const sceneFinder=createSceneFinder(narrative,root,{canRun:()=>sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting}),luminance=createLuminance(root,narrative);
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
 // Local model services follow the persisted shared switch, not story revisions.
 const awakeningReadiness=createAwakeningStatus();
-let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve(),runtimeWatch=null,spectrum=null;
+let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve(),spectrum=null;
 function syncAwakening(settings){
  const desired=settings?.awakeningEnabled??(process.env.STARLIGHT_AWAKENING==='1');
  const task=awakeningQueue.catch(()=>{}).then(async()=>{
@@ -87,22 +86,16 @@ process.once('exit',()=>awakeningModels?.stop());
 for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{
  sceneIndexReady=false;awakeningModels?.stop();spectrum?.closeOriginalIndex?.();
  const deadline=setTimeout(()=>process.exit(code),1500);deadline.unref();
- Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close(),runtimeWatch?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
+ Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
 });
 try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
-spectrum=createRoleplaySpectrum(root,narrative,identity,{canWarmOriginal:()=>!backgroundPaused&&awakeningDesired&&sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting});
+spectrum=createRoleplaySpectrum(root,narrative,identity,{canWarmOriginal:()=>awakeningDesired&&sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting});
 const scriptDialogs=createScriptDialogs();
 const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variableStore,quickReplies,runScriptPreview,spectrum);
 const promptTokenizer=createIsolatedTokenizer();let promptCounting=false;
 const linguisticInstaller=createLinguisticInstaller({onInstalled:()=>spectrum.resetLinguistics()});
 const observatory=createObservatory(root);
-function resumeOptionalIndexes(){if(!backgroundPaused){sceneFinder.resumeBackground?.();spectrum.resumeOriginalIndex?.();}}
-function setBackgroundPaused(paused){
- backgroundPaused=paused;backgroundPauseChangedAt=new Date().toISOString();
- observatory.pausePrecision(paused);
- if(paused){sceneFinder.pauseBackground?.();spectrum.pauseOriginalIndex?.();}
- else if(!sceneIndexRequests)resumeOptionalIndexes();
-}
+function resumeOptionalIndexes(){sceneFinder.resumeBackground?.();spectrum.resumeOriginalIndex?.();}
 const generationJobs=createGenerationJobs(),generationReceipts=createGenerationReceipts(selection.base);
 const recoveryVault=createRecoveryVault(root,narrative,{reserveRestore:generationJobs.reserveRestore,onWarning:()=>console.error('[Starlight · Recovery Vault] Checkpoint write failed')});
 const generate=createGeneration(narrative,spectrum,identity,waitForProvider,observatory,writeDiagnosticConsole,recoveryVault);
@@ -131,11 +124,10 @@ const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
 const starbridge=createStarbridge(selection.base,{version});
-const requestActivity=createRequestActivity({onFinish:x=>runtimeWatch?.request(x)});
-runtimeWatch=createRuntimeWatch({root,active:()=>requestActivity.summary()});
+const requestActivity=createRequestActivity();
 await cleanTavernTransfers(selection.base).catch(()=>{});
 tavernTransfer=createTavernTransfer(selection.base,{allowLoopback:process.env.STARLIGHT_TEST_FIXTURES==='1',canReceive:()=>!updating&&!checking&&!restarting,beginActivity:()=>{activeRequests++;const activity=requestActivity.begin('POST','/api/migration/tavern/transfer');return {finish(){activeRequests--;activity.finish()}}}});
-function restartUpdatedServer(){if(restarting)return;restarting=true;spectrum?.closeOriginalIndex?.();server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close(),runtimeWatch?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
+function restartUpdatedServer(){if(restarting)return;restarting=true;spectrum?.closeOriginalIndex?.();server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
     // Foreground HTTP work always wins over optional derived index maintenance.
@@ -236,8 +228,6 @@ const server=createServer(async(req,res)=>{
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError||e.public?e.status:500,{error:e instanceof LibraryError||e.public?e.message:'Library switch unavailable; originals unchanged'})}return;
     }
     if(url.pathname==='/api/update/status'||url.pathname==='/api/update/check'||url.pathname==='/api/update/apply'){
-     const updateStarted=performance.now();let observedUpdate=false;
-     const updatePhase=(name,progress)=>{try{runtimeWatch.updaterPhase(name,performance.now()-updateStarted,progress)}catch{}};
      try{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
       if(url.pathname.endsWith('/status')){
@@ -247,9 +237,6 @@ const server=createServer(async(req,res)=>{
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>4096)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
-      // Log the admitted local request before waiting for an interrupted
-      // derived index write. The updater is not a tracked blocking request.
-      observedUpdate=true;updatePhase(url.pathname.endsWith('/check')?'check-accepted':'apply-accepted');
       if(url.pathname.endsWith('/check')){
        if(updating||checking)throw new LibraryError('Update operation already running',409);
        const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort()};
@@ -258,12 +245,12 @@ const server=createServer(async(req,res)=>{
        try{
         if(res.destroyed)closed();signal.throwIfAborted();
         const interrupted=new Promise((_,reject)=>{abortWait=()=>reject(new LibraryError('Проверка обновлений остановлена; код не изменён',409));signal.addEventListener('abort',abortWait,{once:true})});
-        await Promise.race([sceneFinder.waitForBackground?.(),interrupted]);updatePhase('background-drained');
-        const checked=await inspectUpdate(project,{fetchRemote:true,onPhase:updatePhase,signal});
-        signal.throwIfAborted();updatePhase('check-finished',{outcome:'ok'});if(!res.destroyed)json(res,200,{...checked,version,instance,supervised,operations:requestActivity.summary()});
+        await Promise.race([sceneFinder.waitForBackground?.(),interrupted]);
+        const checked=await inspectUpdate(project,{fetchRemote:true,signal});
+        signal.throwIfAborted();if(!res.destroyed)json(res,200,{...checked,version,instance,supervised,operations:requestActivity.summary()});
        }finally{if(abortWait)signal.removeEventListener('abort',abortWait);res.removeListener('close',closed);checking=false}return;
       }
-      await sceneFinder.waitForBackground?.();updatePhase('background-drained');
+      await sceneFinder.waitForBackground?.();
       if(updating||checking)throw new LibraryError('Update operation already running',409);
       if(!supervised)throw new LibraryError('Start Starlight using npm start or the updated BAT launcher',409);
       if(b?.consent!==true)throw new LibraryError('Explicit update confirmation required');
@@ -274,13 +261,12 @@ const server=createServer(async(req,res)=>{
       updating=true;
       try{
        if(!await requestActivity.cancelSearches())throw new LibraryError('Останавливаю поиск по историям. Повтори обновление через несколько секунд.',409);
-       const value=await applyUpdate(project,{expected:b.expected,target:b.target,session:supervisorSession,pid:supervisorPid},{onPhase:updatePhase});
-       updatePhase('apply-finished',{outcome:'ok'});
-       const restart=()=>{if(!restarting){updatePhase('restart');restartUpdatedServer()}};
+       const value=await applyUpdate(project,{expected:b.expected,target:b.target,session:supervisorSession,pid:supervisorPid});
+       const restart=()=>{if(!restarting)restartUpdatedServer()};
        res.once('finish',restart);res.once('close',restart);
        if(!res.destroyed)json(res,200,{...value,instance,restarting:true});else restart();
       }catch(e){updating=false;throw e}
-     }catch(e){if(observedUpdate)updatePhase('finished-error',{outcome:'error'});if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:e.public?e.status:500,{error:e instanceof LibraryError||e.public?e.message:'Update unavailable; no forced reset performed'})}return;
+     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:e.public?e.status:500,{error:e instanceof LibraryError||e.public?e.message:'Update unavailable; no forced reset performed'})}return;
     }
     if(updating){json(res,503,{error:'Starlight is updating; retry after restart'});return}
     activeRequests++;
@@ -496,20 +482,6 @@ const server=createServer(async(req,res)=>{
      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
      json(res,200,await awakeningReadiness.read({refresh:url.searchParams.get('refresh')==='1'}));return;
     }
-    if(url.pathname==='/api/runtime-watch'){
-     try{
-      if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
-      if(req.method==='GET'){json(res,200,{...await runtimeWatch.snapshot(),consoleTraceOutput:diagnosticConsoleStats(),backgroundPaused,backgroundPauseChangedAt});return}
-      if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
-      let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
-      let value;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
-      if(value?.action==='background-pause'){
-       if(typeof value.paused!=='boolean'||Object.keys(value).some(k=>!['action','paused'].includes(k)))throw new LibraryError('Invalid diagnostic mode');
-       setBackgroundPaused(value.paused);json(res,200,{backgroundPaused,backgroundPauseChangedAt});return;
-      }
-      json(res,200,{recorded:runtimeWatch.browser(value)});
-     }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:400,{error:'Runtime Watch unavailable'})}return;
-    }
     if(url.pathname==='/api/models/health'){
      try{
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
@@ -649,7 +621,7 @@ const server=createServer(async(req,res)=>{
       }
       job=generationJobs.start(body);
       const controller=job.controller;
-      // Opt-in legacy connection ownership: disconnect cancels only this job.
+      // Ordinary RP/Assistant generation is connection-bound; disconnect cancels only this job.
       // Install before any async receipt/credential work, and never cancel a
       // committed revision when the browser releases its completed SSE reader.
       if(job.receipt.direct){
@@ -658,8 +630,7 @@ const server=createServer(async(req,res)=>{
       }
       await generationReceipts.assertUnused(job.receipt.id);
       controller.signal.throwIfAborted();
-      // By default a closed tab only removes the observer. The opt-in direct
-      // mode above restores the old connection-bound cancellation.
+      // Impersonate retains its separately recoverable draft on disconnect.
       res.setTimeout(0);
       const useSse=String(req.headers.accept??'').includes('text/event-stream');
       res.on('error',()=>{});res.socket?.setNoDelay(true);
@@ -751,7 +722,6 @@ const server=createServer(async(req,res)=>{
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Regex store unavailable'})}return;
     }
     if(url.pathname.startsWith('/api/spectrum')){
-     let presetPhase=null;
      try{
       const path=url.pathname.split('/'),id=path[3],valid=/^[a-f0-9]{32}$/.test(id||'');
       if(req.method==='GET'&&url.pathname==='/api/spectrum'){json(res,200,await spectrum.list({trash:url.searchParams.get('trash')==='1'}));return}
@@ -760,11 +730,9 @@ const server=createServer(async(req,res)=>{
       if(req.method==='GET'&&valid&&path.length===4){json(res,200,await spectrum.get(id));return}
       if(req.method==='POST'&&(url.pathname==='/api/spectrum'||url.pathname==='/api/spectrum/preview'||url.pathname==='/api/spectrum/tokens'||url.pathname==='/api/spectrum/shared'||url.pathname==='/api/spectrum/format'||url.pathname==='/api/spectrum/bulk'||url.pathname==='/api/spectrum/duplicate'||valid&&path.length===4)){
        if(req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
-       if(url.pathname==='/api/spectrum'||valid&&path.length===4){const started=performance.now();let waitBudget=120;presetPhase=async(phase,outcome)=>{const t=performance.now();try{return await runtimeWatch.presetPhase(phase,t-started,outcome,Math.max(0,waitBudget))}catch{return false}finally{waitBudget=Math.max(0,waitBudget-(performance.now()-t))}};await presetPhase('accepted');}
        let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8*1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
        let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
        if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid body');
-       if(presetPhase)await presetPhase('parsed');
        if(id==='format'){json(res,200,await spectrum.saveFormat(body));return}
        if(id==='tokens'){
         const {model,texts}=body;
@@ -784,10 +752,10 @@ const server=createServer(async(req,res)=>{
         finally{res.removeListener('close',closed)}
         return;
        }
-       json(res,200,id==='shared'?{settings:await spectrum.saveShared(body)}:id==='bulk'?await spectrum.bulk(body):id==='duplicate'?await spectrum.duplicate(body):await spectrum.save(body,valid?id:null,{phase:presetPhase}));if(presetPhase)void presetPhase('finished','ok');return;
+       json(res,200,id==='shared'?{settings:await spectrum.saveShared(body)}:id==='bulk'?await spectrum.bulk(body):id==='duplicate'?await spectrum.duplicate(body):await spectrum.save(body,valid?id:null));return;
       }
       json(res,404,{error:'Not found'});
-     }catch(e){if(presetPhase)void presetPhase('finished','error');if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Spectrum failed',e.code||e.name);json(res,500,{error:'Local compiler error'})}}return;
+     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Spectrum failed',e.code||e.name);json(res,500,{error:'Local compiler error'})}}return;
     }
     if(url.pathname==='/api/demo/seed'){
       if(process.env.STARLIGHT_TEST_FIXTURES!=='1'){json(res,404,{error:'Not found'});return}

@@ -14,26 +14,6 @@
   };
   if(document.body)show();else document.addEventListener('DOMContentLoaded',show,{once:true});
  }
- // Local-only performance metadata; never capture URLs, story IDs, keys,
- // text, stack traces or provider bodies. Report only uncommon stalls and
- // explicit model-catalog phases. Background/suspended tabs are not stalls.
- let lastVisible=performance.now(),lastReport=-Infinity;
- const report=(kind,ms,outcome,phase)=>{
-  if(!Number.isFinite(ms)||ms<0)return;
-  const gap=kind==='browser-gap'||kind==='browser-long-task';
-  if(gap&&(document.visibilityState!=='visible'||performance.now()-lastReport<1200))return;
-  if(gap)lastReport=performance.now();
-  try{void original('/api/runtime-watch',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','X-Starlight-Instance':instance??'unavailable'},body:JSON.stringify({kind,ms:Math.round(ms),...(outcome?{outcome}:{}),...(phase?{phase}:{})}),signal:AbortSignal.timeout(3000)}).catch(()=>{})}catch{}
- };
- globalThis.starlightRuntimeWatch=report;
- document.addEventListener('visibilitychange',()=>{lastVisible=performance.now()});
- setInterval(()=>{const t=performance.now(),gap=t-lastVisible-1000;lastVisible=t;if(document.visibilityState==='visible'&&gap>1500)report('browser-gap',gap)},1000);
- try{
-  if(typeof PerformanceObserver==='function'&&PerformanceObserver.supportedEntryTypes?.includes('longtask')){
-   const watcher=new PerformanceObserver(list=>{for(const e of list.getEntries())if(e.duration>=500)report('browser-long-task',e.duration)});
-   watcher.observe({type:'longtask',buffered:false});
-  }
- }catch{}
  window.fetch=async(input,init)=>{
   const url=new URL(input instanceof Request?input.url:input,location.href);
   if(url.origin!==location.origin||!url.pathname.startsWith('/api/'))return original(input,init);

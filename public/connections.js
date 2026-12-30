@@ -13,17 +13,13 @@ let state=read();
 function applyReasoningDisplay(){if(typeof document!=='undefined')document.documentElement.dataset.reasoningDisplay=state.showReasoning===false?'off':'on'}
 applyReasoningDisplay();
 const catalogKey='starlight-model-catalog-v1';let catalogs=null;
-function loadCatalogs(){if(catalogs)return;catalogs={};const started=performance.now();try{const x=JSON.parse(localStorage.getItem(catalogKey)||'{}');if(x&&typeof x==='object'&&!Array.isArray(x))catalogs=x}catch{}finally{if(performance.now()-started>250)globalThis.starlightRuntimeWatch?.('browser-catalog-paint',performance.now()-started,'ok')}}
-function saveCatalogs(){const started=performance.now();let outcome='ok';try{while(Object.keys(catalogs).length>12)delete catalogs[Object.keys(catalogs)[0]];localStorage.setItem(catalogKey,JSON.stringify(catalogs))}catch{outcome='error'}finally{globalThis.starlightRuntimeWatch?.('browser-catalog-save',performance.now()-started,outcome)}}
+function loadCatalogs(){if(catalogs)return;catalogs={};try{const x=JSON.parse(localStorage.getItem(catalogKey)||'{}');if(x&&typeof x==='object'&&!Array.isArray(x))catalogs=x}catch{}}
+function saveCatalogs(){try{while(Object.keys(catalogs).length>12)delete catalogs[Object.keys(catalogs)[0]];localStorage.setItem(catalogKey,JSON.stringify(catalogs))}catch{}}
 function catalogScope(value,mode){try{const u=new URL(value);let p=u.pathname.replace(/\/+$/,'').replace(/\/(?:chat\/completions|models)$/,'');if(mode==='proxy'||mode==='auto'&&(!p||/\/proxy(?:\/|$)/.test(p)))p=p.replace(/\/proxy(?:\/.*)?$/,'');return JSON.stringify([u.origin+p,mode])}catch{return ''}}
 function persist(next=state){try{localStorage.setItem(KEY,JSON.stringify(next))}catch{throw Error('Не удалось записать профиль в хранилище браузера. Настройки не сохранены.')}state=next;applyReasoningDisplay();document.dispatchEvent(new Event('starlight:connections'))}
 export function auxiliaryProfiles(){return state.profiles.map(({id,name,model})=>({id,name,model}))}
 export function auxiliaryConnection(id){const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:'',media:false,webSearch:false,requestReasoning:false,saveReasoning:false,verbosity:''}:null}
 export function selectedConnection(story){const id=state.selected;const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,promptPostProcessing:profilePromptMode(p.promptPostProcessing),inheritPresetSettings:p.inheritPresetSettings??(profilePromptMode(p.promptPostProcessing)==='preset'),geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:''}:null}
-// Browser-local compatibility mode, captured once for each ordinary request.
-const directGenerationKey='starlight-direct-generation-v1';
-export function directGenerationEnabled(){try{return localStorage.getItem(directGenerationKey)==='on'}catch{return false}}
-export function setDirectGeneration(enabled){localStorage.setItem(directGenerationKey,enabled===true?'on':'off')}
 export function consoleTraceEnabled(){return state.consoleTrace===true}
 export function setConsoleTrace(enabled){persist({...state,consoleTrace:enabled===true})}
 export function reasoningDisplayEnabled(){return state.showReasoning!==false}
@@ -202,8 +198,8 @@ export function mountConnections(parent,story){
   }
   async function refreshHealth(force=false){
    if(!root.isConnected||endpointEditing||!endpoint.value||(!stored&&!key.value&&!keyless.checked))return;
-   const scope=catalogScope(endpoint.value,discovery.value),ticket=++healthTicket;if(!scope)return;const inputKey=key.value;pulse.disabled=true;const started=performance.now();let outcome='error';
-   try{const r=await fetch('/api/models/health',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:inputKey,profileId:stored?draftId:undefined,keyless:keyless.checked,force:force===true}),signal:AbortSignal.timeout(15000)});const v=await r.json();outcome=r.ok?'ok':'error';if(ticket!==healthTicket||scope!==catalogScope(endpoint.value,discovery.value)||inputKey!==key.value||!picker.isConnected)return;health=r.ok?v:{status:'unavailable',rows:[],local:[]};paint()}catch(e){if(e?.name==='TimeoutError')outcome='timeout';if(ticket===healthTicket&&picker.isConnected){health={status:'unavailable',rows:[],local:[]};paint()}}finally{if(ticket===healthTicket)pulse.disabled=false;globalThis.starlightRuntimeWatch?.('browser-model-health',performance.now()-started,outcome)}
+   const scope=catalogScope(endpoint.value,discovery.value),ticket=++healthTicket;if(!scope)return;const inputKey=key.value;pulse.disabled=true;
+   try{const r=await fetch('/api/models/health',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:inputKey,profileId:stored?draftId:undefined,keyless:keyless.checked,force:force===true}),signal:AbortSignal.timeout(15000)});const v=await r.json();if(ticket!==healthTicket||scope!==catalogScope(endpoint.value,discovery.value)||inputKey!==key.value||!picker.isConnected)return;health=r.ok?v:{status:'unavailable',rows:[],local:[]};paint()}catch(e){if(ticket===healthTicket&&picker.isConnected){health={status:'unavailable',rows:[],local:[]};paint()}}finally{if(ticket===healthTicket)pulse.disabled=false}
   }
   const entry=()=>catalogs[catalogScope(endpoint.value,discovery.value)]??{models:[],pins:[],errors:[]};
   function routeProtocol(m){return m?.protocol==='gemini'?'Native Gemini':m?.protocol==='anthropic'?'Native Anthropic':'OpenAI-compatible'}
@@ -248,7 +244,7 @@ export function mountConnections(parent,story){
   async function syncCatalog(){
    if(syncing)return;const scope=catalogScope(endpoint.value,discovery.value);if(!scope){say('Укажи корректный адрес прокси');return}
    if(!key.value&&!stored&&!keyless.checked){say('Введи API-ключ или включи режим без ключа');return}
-   syncing=true;sync.disabled=true;paint();const started=performance.now();let outcome='error';
+   syncing=true;sync.disabled=true;paint();let outcome='error';
    try{
     const response=await fetch('/api/models/sync',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:key.value,profileId:stored?draftId:undefined,keyless:keyless.checked,mode:discovery.value}),signal:AbortSignal.timeout(35000)});
     const result=await response.json();if(!response.ok)throw Error(result.error||'Не удалось синхронизировать');
@@ -258,7 +254,7 @@ export function mountConnections(parent,story){
     if(result.models.length){const fresh=new Map(result.models.map(m=>[m.key,m]));for(const m of old.models??[])if(pins.includes(m.key)&&!fresh.has(m.key))fresh.set(m.key,{...m,stale:true});catalogs[scope]={...result,models:[...fresh.values()].slice(0,2500),pins}}
     else catalogs[scope]={...old,errors:result.errors??[],pins,updatedAt:result.updatedAt};
     saveCatalogs();if(root.isConnected){say(result.models.length?'Найдено моделей: '+result.models.length:'Ни один каталог не ответил. Сохранённые модели не удалены.');group='all';limit=60}
-   }catch(e){if(e?.name==='TimeoutError')outcome='timeout';if(root.isConnected)say(outcome==='timeout'?'Синхронизация превысила время ожидания. Старый каталог сохранён.':e.message)}finally{globalThis.starlightRuntimeWatch?.('browser-model-sync',performance.now()-started,outcome);syncing=false;sync.disabled=false;if(picker.isConnected){const paintStart=performance.now();paint();globalThis.starlightRuntimeWatch?.('browser-catalog-paint',performance.now()-paintStart,'ok');if(outcome==='ok')void refreshHealth(true)}}
+   }catch(e){if(e?.name==='TimeoutError')outcome='timeout';if(root.isConnected)say(outcome==='timeout'?'Синхронизация превысила время ожидания. Старый каталог сохранён.':e.message)}finally{syncing=false;sync.disabled=false;if(picker.isConnected){paint();if(outcome==='ok')void refreshHealth(true)}}
   }
   showSelection();paint();if(profile.keyless)void refreshHealth();
   for(const input of [name,endpoint,model])input.addEventListener('input',()=>changed());

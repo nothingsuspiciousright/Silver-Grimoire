@@ -424,8 +424,7 @@ export function mountSpectrum(parent){
    editor.append(format);
    const collectUtilities=mountUtilityPrompts(editor,minimal?null:preset,minimal,markPreset);
    if(minimal){ready();return}
-   const reportPreset=(phase,ms=0,outcome)=>globalThis.starlightRuntimeWatch?.('browser-preset-phase',ms,outcome,phase);
-   const snapshot=()=>{const t=performance.now(),tracked=!!presetSave;if(tracked)reportPreset('snapshot-start');try{commitOrder();collectUtilities();if(generationEditor.touched||generationEditor.stored)preset.extensions={...preset.extensions,[generationKey]:generationEditor.snapshot()};if(tracked)reportPreset('snapshot-ready',performance.now()-t,'ok');return {name:name.value,preset}}catch(e){if(tracked)reportPreset('snapshot-ready',performance.now()-t,'error');throw e}};
+   const snapshot=()=>{commitOrder();collectUtilities();if(generationEditor.touched||generationEditor.stored)preset.extensions={...preset.extensions,[generationKey]:generationEditor.snapshot()};return {name:name.value,preset}};
    // Generation-only settings do not change display regex, catalog names,
    // or the active preset. Do not fetch the complete preset again and reset
    // the reader worker for XHigh/Auto, temperature, or other sampling edits.
@@ -433,8 +432,7 @@ export function mountSpectrum(parent){
    // after its own successful save, not after a stale generation-only write.
    let savedDisplayEdit=displayEdit;
    presetSave=createIdentityAutosave({snapshot,initial:JSON.stringify(snapshot()),onState:notice,write:async value=>{
-    const target=displayEdit,t=performance.now();reportPreset('request-start');let saved;
-    try{saved=await api('/'+v.id,{...value,revision:v.revision});reportPreset('request-finish',performance.now()-t,'ok')}catch(e){reportPreset('request-finish',performance.now()-t,'error');throw e}
+    const target=displayEdit,saved=await api('/'+v.id,{...value,revision:v.revision});
     v=saved;record=saved;const entry=catalog.find(x=>x.id===saved.id);if(entry){const renamed=entry.name!==saved.name;entry.name=saved.name;entry.revision=saved.revision;if(renamed)fillChoices(choose.value)}
     if(target!==savedDisplayEdit){savedDisplayEdit=target;document.dispatchEvent(new CustomEvent('starlight:display-rules',{detail:{source:'preset-save'}}))}
    }});
