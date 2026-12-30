@@ -51,6 +51,7 @@ import {fileURLToPath} from 'node:url';
 import {createLibrary,LibraryError,MAX_BYTES} from './lib/library-store.js';
 import {routes,assertPublicAssets} from './lib/public-assets.js';
 import {createRuntimeWatch} from './lib/runtime-watch.js';
+import {writeDiagnosticConsole,diagnosticConsoleStats} from './lib/console-output.js';
 import {createRequestActivity,activeOperationMessage} from './lib/request-activity.js';
 // Fail before listening, including during an isolated Updater candidate check.
 await assertPublicAssets();
@@ -97,7 +98,7 @@ const linguisticInstaller=createLinguisticInstaller({onInstalled:()=>spectrum.re
 const observatory=createObservatory(root);
 const generationJobs=createGenerationJobs(),generationReceipts=createGenerationReceipts(selection.base);
 const recoveryVault=createRecoveryVault(root,narrative,{reserveRestore:generationJobs.reserveRestore,onWarning:()=>console.error('[Starlight · Recovery Vault] Checkpoint write failed')});
-const generate=createGeneration(narrative,spectrum,identity,waitForProvider,observatory,console.log,recoveryVault);
+const generate=createGeneration(narrative,spectrum,identity,waitForProvider,observatory,writeDiagnosticConsole,recoveryVault);
 const replyToLetter=createCorrespondence(waitForProvider);
 const generateMemory=createMemoryAuxiliary(narrative,observatory);
 const summaries=createSummaryService(root,narrative,identity,observatory);
@@ -481,7 +482,7 @@ const server=createServer(async(req,res)=>{
     if(url.pathname==='/api/runtime-watch'){
      try{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
-      if(req.method==='GET'){json(res,200,await runtimeWatch.snapshot());return}
+      if(req.method==='GET'){json(res,200,{...await runtimeWatch.snapshot(),consoleTraceOutput:diagnosticConsoleStats()});return}
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let value;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
