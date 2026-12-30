@@ -28,13 +28,15 @@ export function mountUpdater(host){
  check.onclick=async()=>{
   if(busy)return;busy=true;info=null;apply.disabled=check.disabled=true;status.textContent='Проверяю текущую ветку…';
   const loader=beginLoading('✧ Starlight Updater',{sky:'updater',detail:'Проверка обновлений в Git…'});
+  const controller=new AbortController(),deadline=AbortSignal.timeout(45000),signal=AbortSignal.any([controller.signal,deadline]);
+  const cancel=el('button','','Отменить проверку');cancel.type='button';cancel.onclick=()=>controller.abort();document.getElementById('starlight-loading')?.append(cancel);
   try{
-   const v=await api('check',{});info=v;
+   const v=await api('check',{},signal);info=v;
    version.textContent='Версия '+v.version+' · '+v.branch+' · '+v.head.slice(0,7);
    status.textContent=v.blocked?v.blocked:v.available?('Доступно обновление · '+v.behind+' коммит(ов) · '+v.target.slice(0,7)):'Ты на актуальной версии';
    if(!v.supervised)status.textContent+=' · Запусти новый launcher для автообновления.';const hint=operationHint(v.operations);if(hint)status.textContent+=' · '+hint;
-  }catch(e){status.textContent=e.message}
-  finally{loader.end();busy=false;check.disabled=false;apply.disabled=!(info?.available&&!info.blocked&&info.supervised)}
+  }catch(e){status.textContent=controller.signal.aborted?'Проверка отменена. Код не изменён.':deadline.aborted?'Локальный сервер или Git не ответил за 45 секунд. Код не изменён, можно повторить.':e.message}
+  finally{cancel.remove();loader.end();busy=false;check.disabled=false;apply.disabled=!(info?.available&&!info.blocked&&info.supervised)}
  };
  apply.onclick=async()=>{
   if(busy||!info?.available||info.blocked||!info.supervised)return;

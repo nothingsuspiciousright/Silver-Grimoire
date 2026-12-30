@@ -33,3 +33,11 @@ test('Awakening readiness verifies the two actual loopback inference contracts a
  const disabled=createAwakeningStatus({fetcher,bgeEnabled:()=>false});const d=await disabled.read();assert.equal(d.bge,'disabled');
  const offline=createAwakeningStatus({fetcher:async()=>{throw Error('offline')}});assert.equal((await offline.read()).e5,'unavailable');
 });
+
+test('explicit readiness recheck bypasses the settled cache while parallel requests coalesce',async()=>{
+ const {createAwakeningStatus}=await import('../lib/awakening-models.js');let calls=0;
+ const svc=createAwakeningStatus({bgeEnabled:()=>false,fetcher:async(url)=>{calls++;return url.endsWith('/health')?new Response('{}'):Response.json({data:[{index:0,embedding:[1,...Array(383).fill(0)]}]})}});
+ assert.equal((await svc.read()).e5,'ready');assert.equal(calls,2);
+ await svc.read();assert.equal(calls,2);
+ await Promise.all([svc.read({refresh:true}),svc.read({refresh:true})]);assert.equal(calls,4);
+});

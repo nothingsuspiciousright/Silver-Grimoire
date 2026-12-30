@@ -44,6 +44,17 @@ const recapReasons={
 function lazyNote(host,t){let loaded=false;const render=()=>{if(!loaded&&host.open){loaded=true;note(host,t);host.removeEventListener('toggle',render)}};host.addEventListener('toggle',render);render()}
 function download(data,filename='starlight-memory.json'){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 let sharedSettingsQueue=Promise.resolve();
+// The last verified readiness belongs to the running app, not to an
+// individual Chronicle panel. Probe again when explicitly requested or
+// while a model is loading; no recurring inference after readiness settles.
+let awakeningSnapshot=null,awakeningFlight=null,awakeningEpoch=0,awakeningSetting=null;
+function invalidateAwakeningView(){awakeningEpoch++;awakeningSnapshot=null;awakeningFlight=null}
+function readAwakeningView(force=false){
+ if(awakeningFlight)return awakeningFlight;
+ if(!force&&awakeningSnapshot)return Promise.resolve(awakeningSnapshot);
+ const epoch=awakeningEpoch,task=fetch('/api/awakening/status'+(force?'?refresh=1':''),{headers:{'X-Starlight-Import':'1'},signal:AbortSignal.timeout(5000)}).then(async r=>{if(!r.ok)throw Error('status');const value=await r.json();if(epoch===awakeningEpoch)awakeningSnapshot=value;return value}).finally(()=>{if(awakeningFlight===task)awakeningFlight=null});
+ awakeningFlight=task;return task;
+}
 const offeredEvidence=new Set();
 const offeredMemoryJobs=new Set();
 const offeredRecoveryJobs=new Set();
@@ -108,21 +119,25 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
  function remotePoll(){clearTimeout(remoteTimer);remoteTimer=null;if(remoteStatus?.busy&&!busy&&same())remoteTimer=setTimeout(()=>{remoteTimer=null;if(!busy&&same())run(()=>load(true))()},2000)}
  if(!story||story.assistant){note(body,'Открой рабочую RP-историю. Для Assistant сюжетная память не используется.');return}
  const same=()=>!disposed&&root.isConnected&&currentStory()?.id===story.id;
- let awakeningStatus=null,awakeningStatusNode=null,awakeningTimer=null,awakeningPending=false;
+ let awakeningStatus=awakeningSnapshot,awakeningStatusNode=null,awakeningRefreshButton=null,awakeningTimer=null,awakeningPending=false;
  const readinessLabels={ready:'готов',loading:'загрузка',unavailable:'недоступен',timeout:'не отвечает',incompatible:'ошибка модели',disabled:'отключён',checking:'проверка…',unknown:'нет данных'};
- function drawAwakeningStatus(){if(awakeningStatusNode?.isConnected){const v=awakeningStatus??{e5:'checking',bge:'checking'};awakeningStatusNode.textContent='E5 · '+(readinessLabels[v.e5]??readinessLabels.unknown)+'   /   BGE · '+(readinessLabels[v.bge]??readinessLabels.unknown);}}
- async function refreshAwakeningStatus(){
+ function drawAwakeningStatus(){if(awakeningStatusNode?.isConnected){const v=awakeningStatus??{e5:'checking',bge:'checking'};awakeningStatusNode.textContent='E5 · '+(readinessLabels[v.e5]??readinessLabels.unknown)+'   /   BGE · '+(readinessLabels[v.bge]??readinessLabels.unknown);if(v.checkedAt)awakeningStatusNode.title='Последняя проверка: '+new Date(v.checkedAt).toLocaleTimeString();if(awakeningRefreshButton)awakeningRefreshButton.disabled=awakeningPending;}}
+ function pollIfLoading(){if(['loading','checking'].includes(awakeningStatus?.e5)||['loading','checking'].includes(awakeningStatus?.bge))awakeningTimer=setTimeout(()=>void refreshAwakeningStatus(true),8000)}
+ async function refreshAwakeningStatus(force=false){
   clearTimeout(awakeningTimer);awakeningTimer=null;
   if(background||!same()||!awakeningStatusNode?.isConnected||awakeningPending)return;
-  awakeningPending=true;
-  try{const r=await fetch('/api/awakening/status',{headers:{'X-Starlight-Import':'1'},signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('status');awakeningStatus=await r.json();}
-  catch{awakeningStatus={e5:'unknown',bge:'unknown'};}
-  finally{awakeningPending=false;if(same()&&awakeningStatusNode?.isConnected){drawAwakeningStatus();const settled=awakeningStatus?.e5==='ready'&&['ready','disabled'].includes(awakeningStatus?.bge);awakeningTimer=setTimeout(refreshAwakeningStatus,settled?30000:8000);}}
+  awakeningPending=true;drawAwakeningStatus();const epoch=awakeningEpoch;
+  try{const value=await readAwakeningView(force);if(epoch===awakeningEpoch)awakeningStatus=value;}
+  catch{if(epoch===awakeningEpoch)awakeningStatus={e5:'unknown',bge:'unknown'};}
+  finally{awakeningPending=false;if(same()&&awakeningStatusNode?.isConnected){drawAwakeningStatus();if(epoch!==awakeningEpoch)void refreshAwakeningStatus(true);else pollIfLoading()}}
  }
- function showAwakeningStatus(host){
+ function showAwakeningStatus(host,setting){
   if(background)return;
-  awakeningStatusNode=el('p','panel-note awakening-readiness');awakeningStatusNode.setAttribute('role','status');awakeningStatusNode.setAttribute('aria-live','polite');host.append(awakeningStatusNode);drawAwakeningStatus();
-  if(!awakeningPending&&!awakeningTimer)void refreshAwakeningStatus();
+  if(awakeningSetting!==null&&awakeningSetting!==setting){invalidateAwakeningView();awakeningStatus=null;}
+  awakeningSetting=setting;awakeningStatus=awakeningSnapshot??awakeningStatus;
+  awakeningStatusNode=el('p','panel-note awakening-readiness');awakeningStatusNode.setAttribute('role','status');awakeningStatusNode.setAttribute('aria-live','polite');host.append(awakeningStatusNode);
+  awakeningRefreshButton=button(host,'Проверить модели',()=>void refreshAwakeningStatus(true));drawAwakeningStatus();
+  if(!awakeningPending&&!awakeningTimer){if(!awakeningStatus)void refreshAwakeningStatus();else pollIfLoading()}
  }
  const dialog=parent.closest('dialog'),observer=new MutationObserver(()=>{if(!root.isConnected||dialog&&!dialog.open){closeChronicleSettings?.();disposed=true;seq++;clearTimeout(remoteTimer);clearTimeout(autoTimer);clearTimeout(simpleTimer);clearTimeout(awakeningTimer);if(!chronicleRun)streamController?.abort();live?.dispose();observer.disconnect()}});observer.observe(parent,{childList:true});if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
  async function reviseVolume(op,draftId,extra={}){
@@ -442,8 +457,8 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    note(eternal,'Только для этой истории. Технические аннотации из старых рекапов остаются в сохранённых сообщениях и доступны тому и аудиту. В запрос входят выбранные исходные наблюдения. До первого утверждённого тома небольшой ограниченный раздел удерживает устойчивые сведения о персонажах; свежие и неоднозначные блоки сохраняют прежний путь. Можно выключить без переаудита.');
    note(eternal,'Только для этой истории, при включённом Умном контексте. Все слои памяти конкурируют за общий остаток бюджета, а обязательные факты и границы знаний защищены. Не заполняет бюджет нерелевантными записями. Можно выключить и вернуться к прежнему отбору без переаудита. Без дополнительных API-запросов.');
    const awakening=field(switches,'✧ Astral Awakening',global?.awakeningEnabled??(s.stableConfig?.awakening===true),'checkbox');
-   showAwakeningStatus(switches);
-   awakening.addEventListener('change',()=>{if(!background){clearTimeout(awakeningTimer);awakeningStatus=null;drawAwakeningStatus();awakeningTimer=setTimeout(()=>{void sharedSettingsQueue.catch(()=>{}).then(refreshAwakeningStatus)},900)}});
+   showAwakeningStatus(switches,awakening.checked);
+   awakening.addEventListener('change',()=>{if(!background){clearTimeout(awakeningTimer);awakeningTimer=null;awakeningSetting=awakening.checked;invalidateAwakeningView();awakeningStatus=null;drawAwakeningStatus();awakeningTimer=setTimeout(()=>{void sharedSettingsQueue.catch(()=>{}).then(()=>refreshAwakeningStatus(true))},900)}});
 
    note(switches,'Экспериментальный смысловой поиск через локальные модели E5 и BGE. Требует включённого Умного контекста. При недоступности моделей работает обычная память. При едином отборе локальный индекс оригиналов постепенно готовится в свободное время после генерации; пока он не готов, работает прежний поиск. Без дополнительных API-запросов.');
    const temporalTravel=field(switches,'✧ Путешествия во времени',s.temporalTravelEnabled===true,'checkbox');

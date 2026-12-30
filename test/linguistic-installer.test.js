@@ -26,3 +26,18 @@ test('local source works without network, cancellation preserves existing pack',
 });
 
  test('bundled resources are preferred and bypass network installation',async()=>{const p=await mkdtemp(join(tmpdir(),'starlight-bundle-'));try{const root=join(p,'linguistic-bundled'),index={commit:'a',files:[file('manifest.json','x')]};await mkdir(root);await writeFile(join(root,'manifest.json'),'x');await writeFile(join(root,'.constellations-pack.json'),JSON.stringify({commit:'a',files:1,bytes:1}));const svc=createLinguisticInstaller({project:p,index,fetchSource:async()=>{throw Error('network must not be used')}});assert.equal((await svc.status()).origin,'bundled');assert.equal((await svc.install()).state,'ready');const {preferredLinguisticRoot,verifyPack}=await import('../lib/linguistic-bundle.js');assert.equal(preferredLinguisticRoot(p,index),root);assert.equal((await verifyPack(root,index)).files,1);await writeFile(join(root,'manifest.json'),'y');await assert.rejects(verifyPack(root,index),/mismatch/)}finally{await rm(p,{recursive:true,force:true})}});
+
+test('dictionary inventory remains cached across panel reads until explicit refresh, including missing and restored packs',async()=>{
+ const p=await mkdtemp(join(tmpdir(),'starlight-dict-status-')),root=join(p,'linguistic-bundled'),index={commit:'a',files:[file('manifest.json','x')]};
+ try{
+  const svc=createLinguisticInstaller({project:p,index});
+  const first=await svc.status();assert.equal(first.state,'not installed');
+  await mkdir(root);await writeFile(join(root,'manifest.json'),'x');await writeFile(join(root,'.constellations-pack.json'),JSON.stringify({commit:'a',files:1,bytes:1}));
+  assert.equal((await svc.status()).state,'not installed');
+  const results=await Promise.all([svc.status({refresh:true}),svc.status({refresh:true}),svc.status()]);
+  assert(results.every(x=>x.state==='ready'&&x.origin==='bundled'));
+  await rm(join(root,'manifest.json'));
+  assert.equal((await svc.status()).state,'ready');
+  assert.equal((await svc.status({refresh:true})).state,'not installed');
+ }finally{await rm(p,{recursive:true,force:true})}
+});

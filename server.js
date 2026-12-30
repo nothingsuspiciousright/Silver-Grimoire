@@ -250,11 +250,21 @@ const server=createServer(async(req,res)=>{
       // Log the admitted local request before waiting for an interrupted
       // derived index write. The updater is not a tracked blocking request.
       observedUpdate=true;updatePhase(url.pathname.endsWith('/check')?'check-accepted':'apply-accepted');
+      if(url.pathname.endsWith('/check')){
+       if(updating||checking)throw new LibraryError('Update operation already running',409);
+       const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort()};
+       res.once('close',closed);const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(45000)]);
+       let abortWait;checking=true;
+       try{
+        if(res.destroyed)closed();signal.throwIfAborted();
+        const interrupted=new Promise((_,reject)=>{abortWait=()=>reject(new LibraryError('Проверка обновлений остановлена; код не изменён',409));signal.addEventListener('abort',abortWait,{once:true})});
+        await Promise.race([sceneFinder.waitForBackground?.(),interrupted]);updatePhase('background-drained');
+        const checked=await inspectUpdate(project,{fetchRemote:true,onPhase:updatePhase,signal});
+        signal.throwIfAborted();updatePhase('check-finished',{outcome:'ok'});if(!res.destroyed)json(res,200,{...checked,version,instance,supervised,operations:requestActivity.summary()});
+       }finally{if(abortWait)signal.removeEventListener('abort',abortWait);res.removeListener('close',closed);checking=false}return;
+      }
       await sceneFinder.waitForBackground?.();updatePhase('background-drained');
       if(updating||checking)throw new LibraryError('Update operation already running',409);
-      if(url.pathname.endsWith('/check')){
-       checking=true;try{const checked=await inspectUpdate(project,{fetchRemote:true,onPhase:updatePhase});updatePhase('check-finished',{outcome:'ok'});json(res,200,{...checked,version,instance,supervised,operations:requestActivity.summary()})}finally{checking=false}return;
-      }
       if(!supervised)throw new LibraryError('Start Starlight using npm start or the updated BAT launcher',409);
       if(b?.consent!==true)throw new LibraryError('Explicit update confirmation required');
       const blocked=requestActivity.summary().blocking;
@@ -344,7 +354,7 @@ const server=createServer(async(req,res)=>{
      const controller=new AbortController();let timer;
      try{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
-      if(req.method==='GET'){json(res,200,await linguisticInstaller.status());return}
+      if(req.method==='GET'){json(res,200,await linguisticInstaller.status({refresh:url.searchParams.get('refresh')==='1'}));return}
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8192)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
@@ -484,7 +494,7 @@ const server=createServer(async(req,res)=>{
     }
     if(url.pathname==='/api/awakening/status'){
      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
-     json(res,200,await awakeningReadiness.read());return;
+     json(res,200,await awakeningReadiness.read({refresh:url.searchParams.get('refresh')==='1'}));return;
     }
     if(url.pathname==='/api/runtime-watch'){
      try{

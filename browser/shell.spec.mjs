@@ -37,7 +37,7 @@ test('native updater checks configured branch and requires explicit confirmation
 
 test('settings utility cards stay miniature without affecting other sections',async({page})=>{
  await page.route('**/api/update/status',r=>r.fulfill({json:{version:'0.5.0-dev.10',instance:'old',supervised:true,updating:false}}));
- await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'ready',files:534,bytes:1000,running:false}}));
+ await page.route('**/api/linguistic-pack*',r=>r.fulfill({json:{state:'ready',files:534,bytes:1000,running:false}}));
  await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
  const updater=page.locator('#panel .updater-card'),ling=page.locator('#panel .linguistic-pack-card');
  await expect(updater).toBeVisible();await expect(ling).toHaveCount(0);
@@ -48,7 +48,7 @@ test('settings utility cards stay miniature without affecting other sections',as
 });
 
 test('settings service cards follow all workspace sections when dictionary setup is needed',async({page})=>{
- await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.route('**/api/linguistic-pack*',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
  const content=page.locator('#panel-content'),updater=content.locator('.updater-card'),ling=content.locator('.linguistic-pack-card');
  await expect(updater).toBeAttached();await expect(ling).toBeAttached();
  expect(await content.evaluate(e=>{const backup=e.querySelector('[data-section-key="backup"]');const u=e.querySelector('.updater-card'),l=e.querySelector('.linguistic-pack-card');return !!backup&&!!(backup.compareDocumentPosition(u)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(u.compareDocumentPosition(l)&Node.DOCUMENT_POSITION_FOLLOWING)&&e.lastElementChild===l})).toBeTruthy();
@@ -131,11 +131,11 @@ test('story-specific Arcana controls are disabled without an open RP story',asyn
 });
 
 test('dictionary status failure offers retry in settings',async({page})=>{
- let fail=true;await page.route('**/api/linguistic-pack',r=>r.fulfill(fail?{status:503,contentType:'application/json',body:'{}'}:{json:{state:'ready',files:3,bytes:100,running:false}}));await page.goto('/');await page.getByRole('button',{name:'Меню',exact:true}).click();
+ let fail=true;await page.route('**/api/linguistic-pack*',r=>r.fulfill(fail?{status:503,contentType:'application/json',body:'{}'}:{json:{state:'ready',files:3,bytes:100,running:false}}));await page.goto('/');await page.getByRole('button',{name:'Меню',exact:true}).click();
  const pack=page.locator('#panel .linguistic-pack-card');await expect(pack.getByRole('button',{name:'Повторить проверку'})).toBeVisible();fail=false;await pack.getByRole('button',{name:'Повторить проверку'}).click();await expect(pack).toHaveCount(0);
 });
 
-test('closing settings releases mounted panel DOM',async({page})=>{await page.route('**/api/linguistic-pack',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1);await page.locator('#panel-close').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(0);await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1)});
+test('closing settings releases mounted panel DOM',async({page})=>{await page.route('**/api/linguistic-pack*',r=>r.fulfill({json:{state:'missing',files:0,bytes:1000,running:false}}));await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1);await page.locator('#panel-close').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(0);await page.locator('.header-actions [data-panel="settings"]').click();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(1)});
 
 test('Velvet reduced motion and asynchronous scroll restoration',async({page})=>{
  await page.goto('/');await page.emulateMedia({reducedMotion:'reduce'});await page.locator('.header-actions [data-panel="settings"]').click();
@@ -410,7 +410,7 @@ test('Lyric of the Stars presentation preference is independent and persists',as
 test('Awakening displays independent local model readiness below its switch',async({page})=>{
  let calls=0,state={e5:'ready',bge:'loading'};
  const actual=await page.request.get('/api/awakening/status',{headers:{'X-Starlight-Import':'1'}});expect(actual.ok()).toBeTruthy();expect(await actual.json()).toEqual(expect.objectContaining({e5:expect.any(String),bge:expect.any(String)}));
- await page.route('**/api/awakening/status',r=>{calls++;return r.fulfill({json:state})});
+ await page.route('**/api/awakening/status*',r=>{calls++;return r.fulfill({json:state})});
  await page.goto('/');await openLegacyArchive(page);
  await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
  await page.locator('#narrative-name').fill('Awakening readiness fixture');
@@ -426,6 +426,14 @@ test('Awakening displays independent local model readiness below its switch',asy
  state={e5:'unavailable',bge:'ready'};
  await expect(line).toHaveText(/E5 · недоступен.*BGE · готов/,{timeout:15000});
  expect(calls).toBeGreaterThan(1);
+ const settledCalls=calls;await page.locator('#panel-close').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ await expect(line).toHaveText(/E5 · недоступен.*BGE · готов/);
+ expect(calls).toBe(settledCalls);
+ state={e5:'ready',bge:'ready'};
+ await page.locator('#panel-content').getByRole('button',{name:'Проверить модели',exact:true}).click();
+ await expect(line).toHaveText(/E5 · готов.*BGE · готов/);
+ expect(calls).toBe(settledCalls+1);
 });
 
 test('Scene Finder groups lineage across cursor pages and keeps alternate branch destinations',async({page})=>{
@@ -650,4 +658,31 @@ test('shadow search keys opt-in is story-local and diagnostic export triggers no
  await reveal();await expect(toggle).toBeChecked();
  await toggle.uncheck();await expect(memory.getByText('✧ Теневой сбор выключен',{exact:true})).toBeVisible();
  await expect(unified).not.toBeChecked();expect(paid).toBe(0);
+});
+
+test('installed dictionaries are checked once across home, settings and Chronicle mounts, with manual recheck',async({page})=>{
+ let checks=0,explicit=0;
+ await page.route('**/api/linguistic-pack*',r=>{checks++;if(new URL(r.request().url()).searchParams.get('refresh')==='1')explicit++;return r.fulfill({json:{state:'ready',files:534,bytes:1000,running:false}})});
+ await page.goto('/');await expect.poll(()=>checks).toBe(1);
+ const menu=page.locator('.header-actions [data-panel="settings"]');
+ for(let i=0;i<2;i++){await menu.click();await expect(page.locator('#panel .updater-card')).toBeVisible();await expect(page.locator('#panel .linguistic-pack-card')).toHaveCount(0);await page.locator('#panel-close').click();}
+ // The same component is mounted by the Chronicle and general settings.
+ await page.evaluate(async()=>{const {mountLinguisticInstall}=await import('/linguistic-install.js');const h=document.createElement('div');h.id='dictionary-fixture';document.body.append(h);await mountLinguisticInstall(h);await mountLinguisticInstall(h)});
+ const panels=page.locator('#dictionary-fixture .linguistic-pack-card');await expect(panels).toHaveCount(2);await expect(panels.first()).toContainText('Словари установлены');
+ expect(checks).toBe(1);
+ await panels.first().getByRole('button',{name:'Повторить проверку'}).click();await expect.poll(()=>explicit).toBe(1);expect(checks).toBe(2);
+});
+
+test('a stalled update check can be cancelled without waiting for the server or enabling apply',async({page})=>{
+ let release,seen;const entered=new Promise(r=>seen=r),hold=new Promise(r=>release=r);
+ await page.route('**/api/update/status',r=>r.fulfill({json:{version:'fixture',instance:'old',supervised:true,updating:false}}));
+ await page.route('**/api/update/check',async r=>{seen();await hold;await r.fulfill({json:{version:'fixture',instance:'old',supervised:true,branch:'dev',head:'a'.repeat(40),target:'b'.repeat(40),behind:1,available:true,blocked:null}}).catch(()=>{})});
+ try{
+  await page.goto('/');await page.locator('.header-actions [data-panel="settings"]').click();
+  const check=page.getByRole('button',{name:'Проверить обновления',exact:true});await check.click();await entered;
+  const cancel=page.getByRole('button',{name:'Отменить проверку',exact:true});await expect(cancel).toBeVisible();await cancel.click();
+  await expect(page.locator('#starlight-loading')).toBeHidden();
+  await expect(check).toBeEnabled();await expect(page.getByRole('button',{name:'Обновить и перезапустить',exact:true})).toBeDisabled();
+  await expect(page.getByText('Проверка отменена. Код не изменён.',{exact:true})).toBeVisible();
+ }finally{release()}
 });

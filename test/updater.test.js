@@ -210,3 +210,12 @@ test('updater accepts verified lock introduction, exact override and lock-only c
  await writeFile(join(writer,'package.json'),JSON.stringify(pkg));await rm(join(writer,'package-lock.json'));await publish('// removed lock');
  info=await inspectUpdate(client,{fetchRemote:true});await assert.rejects(applyUpdate(client,args(info),{installer}),/verifiable lockfile/);assert.equal(calls,2);
 });
+
+test('cancelled update check releases the fetch lock and leaves working tree unchanged',async t=>{
+ const {client,publish}=await fixture(t);await publish('// check cancellation fixture');
+ const head=await git(client,'rev-parse','HEAD'),c=new AbortController();
+ await assert.rejects(inspectUpdate(client,{fetchRemote:true,signal:c.signal,onPhase:name=>{if(name==='git-fetch')c.abort()}}),/Проверка обновлений остановлена/);
+ assert.equal(await git(client,'rev-parse','HEAD'),head);
+ const next=await inspectUpdate(client,{fetchRemote:true});assert.equal(next.available,true);
+ assert.equal(await git(client,'rev-parse','HEAD'),head);
+});
