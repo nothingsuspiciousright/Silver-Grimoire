@@ -362,3 +362,52 @@ test('a negated agreement cannot enter the historical plan lane; an explicit neg
  const negative=project('Алиса и Беатриса решили не бронировать латунный компас для выставки в пятницу [m5–m6].');
  assert.equal(negative.length,1);assert.match(negative[0].line,/earlier decision not to proceed, not a completed cancellation/);assert.match(negative[0].f.text,/решили не бронировать/);
 });
+
+test('dated epoch sections must not disable original member detail recall',async()=>{
+ const {archiveProjection,epochSnapshot}=await import('../lib/stable-memory.js');
+ const first={id:'first',title:'Early volume',from:1,to:5,source:refs.slice(0,5),text:'# Narrative Chronicle\n\n- '+('Alice walked down an ordinary road. '.repeat(180))+'[m1–m5].'};
+ const second={id:'second',title:'Later volume',from:6,to:10,source:refs.slice(5),text:'# Narrative Chronicle\n\n- **E1 (Thursday)**: '+original+'\n\n- '+('Alice watched the rain. '.repeat(180))+'[m6–m8].'};
+ const epoch={id:'epoch',title:'Epoch',volumes:[first.id,second.id],partitionVersion:2};
+ const state={...emptyMemory(),epochConfig:{enabled:true},stableConfig:{living:true},volumes:[first,second],epochs:[epoch]};
+ const snap=epochSnapshot(state,epoch.id);
+ epoch.distillation={signature:snap.signature,approvedAt:'reviewed',protectionVersion:2,text:'# Narrative Chronicle\n\n## Monday, 5 March\n\n- Alice took a walk [m1–m5].\n\n## Thursday, 8 March\n\n- Alice and Beatrice visited the Hart household [m9–m10].'};
+ const accepted=[{v:first,start:0,end:5},{v:second,start:5,end:10}];
+ const request=primary=>archiveProjection(state,accepted,primary,entities,null,[],estimate,null,{deckPressure:true,primary,sceneText:'Алиса и Беатриса разговаривают дома.'});
+ const p=request('Алиса спрашивает Беатрису про воротнички.');
+ assert.equal(p.diag.epochs,1);
+ const fragment=p.cards.find(x=>x.id.startsWith('archive-card:member:second:fragment:'));
+ assert(fragment,'compressed dated sections lost source member detail');
+ assert.equal(fragment.f.text,original);
+ assert.deepEqual(fragment.sourceRanges,[[9,10]]);
+ assert.deepEqual(fragment.f.knows,[]);
+ const parent=p.cards.find(x=>x.id===fragment.parentCard);
+ assert(parent?.f.text.includes('Thursday, 8 March'));
+ assert(!parent.f.text.includes('Monday, 5 March'));
+ const before=JSON.stringify(state);
+ const rows=refs.map(ref=>({mes:'Ordinary historical scene.',_memoryRef:ref}));
+ rows.push({mes:'<ru>Алиса и Беатриса разговаривают дома.</ru><en>They talk at home.</en>',_memoryRef:{id:'npc',hash:'npc'}});
+ const cue='Алиса спрашивает Беатрису про воротнички.';
+ const memory={...state,mode:'chronicle',recent:1,budget:16000,worldPulseEnabled:false,sharedAllocatorEnabled:true,entities};
+ const last={mes:cue,is_user:true,_memoryRef:{id:'cue',hash:'cue'}};
+ for(const generationType of ['send','swipe']){
+  const c=compile({rows:generationType==='send'?rows:[...rows,last],memory,preset:defaultPreset(),persona:{name:'Алиса'},settings:{context:64000,output:1500,recapOnly:true,recapDepth:2},draft:generationType==='send'?cue:'',generationType,replacementPending:generationType==='swipe'});
+  assert.equal(c.blocked,false);
+  assert(c.messages.some(m=>m.content.includes(original)),generationType+' lost the exact member fragment');
+  assert(c.budget.memoryBudget.delivered<=16000);
+ }
+ assert.equal(JSON.stringify(state),before);
+ // The synthesis is allowed to omit the old date entirely. The exact
+ // source still exists, but must not be assigned to an unrelated parent.
+ epoch.distillation.text=epoch.distillation.text.replace('[m9–m10]','[m6–m8]');
+ const orphan=request(cue).cards.find(x=>x.id.startsWith('archive-card:member:second:fragment:'));
+ assert(orphan);assert.equal(orphan.parentCard,undefined);
+ assert(!request('Алиса просит Беатрису налить чаю.').cards.some(x=>x.archiveFragment));
+});
+
+test('material alone does not establish an archive topic in a different scene',()=>{
+ const detail='Beatrice placed the photographic negative inside an archival plastic sleeve [m9–m10].';
+ const modified={...v,text:text.replace(original,detail)};
+ const pull=(primary,sceneText)=>archiveHandProjection({stableConfig:{living:true}},[{v:modified,start:0,end:10}],new Map(),estimate,{primary,sceneText,entities}).cards.filter(x=>x.archiveFragment);
+ assert(!pull('Beatrice, did you win the golden plastic onion prize for mitosis slides?','Alice and Beatrice talk about biology.').some(x=>x.f.text===detail));
+ assert(pull('Beatrice, did you put the negative in a plastic sleeve?','Alice and Beatrice discuss the photography archive.').some(x=>x.f.text===detail));
+});
