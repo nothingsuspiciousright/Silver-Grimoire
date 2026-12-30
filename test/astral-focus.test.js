@@ -234,3 +234,54 @@ test('archive NPC fallback only uses adjacent observed scene, never older cues o
  assert.equal(buildAstralFocus(rows,'[FLASHBACK - Yesterday]\nРасскажи подробнее.').archiveNpcCue,'');
  assert.equal(buildAstralFocus([...rows,row('older-user','First.',{is_user:true}),row('newer-user',reply,{is_user:true})],'').archiveNpcCue,'');
 });
+
+test('dictionary input prioritizes the current observed turn without expanding or reordering ordinary focus',async()=>{
+ const {memoryLinguisticQuery}=await import('../lib/spectrum-core.js');
+ const {recallWindows}=await import('../lib/linguistic-precision.js');
+ const now=row('now','<mobile_header location="Library"/><ru>'+('Raven inspected a shelf of old books. '.repeat(25))+'The brass compass was by the lamp.</ru>');
+ const rows=[row('old','<mobile_header location="Greenhouse"/><ru>Raven concealed the emerald cauldron.</ru>'),now];
+ const draft='Рейвен, кто выиграл приз за рисунок?';
+ for(const [rs,turn] of [[rows,draft],[[...rows,row('player',draft,{is_user:true})],'']]){
+  const normal=memoryRecallQuery(rs,turn),dict=memoryLinguisticQuery(rs,turn);
+  assert.equal(dict.length,normal.length);
+  assert(dict.endsWith(draft));
+  assert.equal(recallWindows(dict)[0].text,draft.slice(0,-1));
+  assert.deepEqual(dict.split('\n').sort(),normal.split('\n').sort());
+  assert.equal(memoryRecallQuery(rs,turn),buildAstralFocus(rs,turn).query);
+  assert.doesNotMatch(dict,/emerald cauldron/);
+ }
+ // Delegated turns should prioritize the immediately preceding NPC, with
+ // no metadata or a generated fact becoming the primary query.
+ for(const [rs,turn] of [[rows,'.'],[[...rows,row('player','.',{is_user:true})],'']]){
+  const normal=memoryRecallQuery(rs,turn),dict=memoryLinguisticQuery(rs,turn);
+  const primary=buildAstralFocus(rs,turn).denseCues.primary;
+  assert(primary.includes('brass compass'));assert(dict.endsWith(primary));
+  assert.equal(dict.length,normal.length);assert.deepEqual(dict.split('\n').sort(),normal.split('\n').sort());
+ }
+});
+
+test('dictionary still resolves the foreground at its fixed window budget with a long preceding scene',async()=>{
+ const {memoryLinguisticQuery}=await import('../lib/spectrum-core.js');
+ const {createLocalLinguistics,linguisticShard}=await import('../lib/linguistic-local.js');
+ const {archiveHandProjection}=await import('../lib/stable-memory.js');
+ const {estimate}=await import('../lib/spectrum-core.js');
+ const rows=[row('now','<mobile_header location="Library"/><ru>'+Array.from({length:11},(_,i)=>'Raven observes the window, shelf, curtains, table and floor in section '+i+'.').join(' ')+'</ru>')];
+ const cue='Рейвен, куда делась астролябия?';
+ const lex=()=>createLocalLinguistics({verifyInstall:false,readJSON:async path=>{
+  if(path==='manifest.json')return {schema:1,ruTerms:1,enTerms:0};
+  return path==='ru/'+linguisticShard('астролябия')+'.json'?{'астролябия':[1,[['1','n','navigation instrument',['астролябия'],['astrolabe']]]]}:{};
+ },morph:async()=>w=>[{lemma:w,pos:'N',score:1}]});
+ const previous=await lex().prepare(memoryRecallQuery(rows,cue)),fixed=await lex().prepare(memoryLinguisticQuery(rows,cue));
+ assert(!previous.anchors.some(a=>a.word==='астролябия'&&a.variants.some(v=>v.term==='astrolabe')));
+ assert(fixed.anchors.some(a=>a.word==='астролябия'&&a.variants.some(v=>v.term==='astrolabe')));
+ assert(fixed.windows.length<=6);assert(fixed.status.attemptsThisQuery<=96);
+ const detail='Raven placed the old brass astrolabe beside a ceramic bowl before leaving the library [m1].';
+ const text='# Narrative Chronicle\n\n- **E1 (Monday)**: '+detail+'\n\n# Hidden Knowledge\n\n- Raven privately concealed a coded note [m2].';
+ const v={id:'volume',title:'History',text,from:1,to:2,source:[{id:'m1',hash:'h1'},{id:'m2',hash:'h2'}]};
+ const entities=[{id:'r',en:'Raven',ru:'Рейвен'}];
+ const pull=(primary,linguistic)=>archiveHandProjection({stableConfig:{living:true}},[{v,start:0,end:2}],new Map(),estimate,{primary,sceneText:'Рейвен стоит в библиотеке.',entities,linguistic}).cards.filter(c=>c.archiveFragment);
+ assert(!pull(cue,previous).some(c=>c.f.text===detail));
+ const result=pull(cue,fixed);assert(result.some(c=>c.f.text===detail));
+ assert(result.every(c=>c.f.hidden&&c.f.knows.length===0));
+ assert(!pull('Рейвен, чай будешь?',fixed).some(c=>c.f.text===detail));
+});
