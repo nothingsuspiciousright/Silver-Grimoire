@@ -411,3 +411,44 @@ test('material alone does not establish an archive topic in a different scene',(
  assert(!pull('Beatrice, did you win the golden plastic onion prize for mitosis slides?','Alice and Beatrice talk about biology.').some(x=>x.f.text===detail));
  assert(pull('Beatrice, did you put the negative in a plastic sleeve?','Alice and Beatrice discuss the photography archive.').some(x=>x.f.text===detail));
 });
+
+test('calendar-labeled historical events are searchable without altering cooling or source permissions',async()=>{
+ const {livingVolumeProjection,archiveProjection,epochSnapshot}=await import('../lib/stable-memory.js');
+ const detail='In the workshop, Beatrice and Alice examined a cracked porcelain astrolabe with a missing brass needle [m9–m10].';
+ const cue='Beatrice, what happened to the cracked porcelain astrolabe?';
+ const sceneText='Alice and Beatrice are discussing the workshop.';
+ const project=t=>archiveHandProjection({stableConfig:{living:true}},[{v:{...v,text:t},start:0,end:10}],new Map(),estimate,{primary:cue,sceneText,entities}).cards.filter(x=>x.archiveFragment);
+ const chronicle=(label,body=detail,section='Narrative Chronicle')=>['### Entities','- Alice and Beatrice are residents [m1].','### '+section,'- Alice watched the weather from the window [m1].','- **'+label+'**: '+body,'- Beatrice walked to the river [m8].'].join('\n\n');
+ for(const label of ['March 8, 2005 (Tuesday, fourth period)','Tuesday afternoon, Mar 8, 2005 (E3)','March 8, 2005']){
+  const t=chronicle(label),cards=project(t);
+  const c=cards.find(x=>x.f.text===detail);
+  assert(c,label);assert.deepEqual(c.sourceRanges,[[9,10]]);assert(c.f.hidden);assert.deepEqual(c.f.knows,[]);
+  assert.equal(livingVolumeProjection({...v,text:t},0,10)?.deferred.some(p=>p.text.includes('astrolabe'))??false,false);
+  assert.equal(project(chronicle(label,detail.replace('m9–m10','m99'))).length,0);
+  assert.equal(project(chronicle(label,'Beatrice privately concealed the cracked porcelain astrolabe from Alice [m9–m10].')).length,0);
+  assert.equal(project(chronicle(label,detail,'Hidden Knowledge')).length,0);
+  assert.equal(project(chronicle(label,detail,'Unresolved Threads')).length,0);
+ }
+ for(const label of ['Workshop notes','March 8, 2005 (Tuesday, hypothetical outcome)','March 8, 2005 (Tuesday, private meeting)']){
+  assert.equal(project(chronicle(label)).length,0,label);
+ }
+ const first={id:'first',title:'Early volume',from:1,to:5,source:refs.slice(0,5),text:'# Narrative Chronicle\n\n- '+('Alice watched the rain. '.repeat(200))+'[m1–m5].'};
+ const second={id:'second',title:'Later volume',from:6,to:10,source:refs.slice(5),text:'### Narrative Chronicle\n\n- **March 8, 2005 (Tuesday, fourth period)**: '+detail};
+ const epoch={id:'epoch',title:'Epoch',volumes:[first.id,second.id],partitionVersion:2};
+ const state={...emptyMemory(),epochConfig:{enabled:true},stableConfig:{living:true},volumes:[first,second],epochs:[epoch]};
+ epoch.distillation={signature:epochSnapshot(state,epoch.id).signature,approvedAt:'reviewed',protectionVersion:2,text:'# Narrative Chronicle\n\n## Monday, 7 March\n\n- Alice took a walk [m1–m5].\n\n## Tuesday, 8 March\n\n- Alice and Beatrice visited the workshop [m9–m10].'};
+ const memory={...state,mode:'chronicle',recent:1,budget:16000,worldPulseEnabled:false,sharedAllocatorEnabled:true,entities};
+ const accepted=[{v:first,start:0,end:5},{v:second,start:5,end:10}];
+ const a=archiveProjection(state,accepted,cue,entities,null,[],estimate,null,{deckPressure:true,primary:cue,sceneText});
+ assert.equal(a.diag.epochs,1);
+ assert(a.cards.some(c=>c.id.startsWith('archive-card:member:second:')&&c.f.text===detail));
+ const rows=refs.map(ref=>({mes:'Ordinary historical scene.',_memoryRef:ref}));
+ rows.push({mes:'<ru>'+sceneText+'</ru><en>'+sceneText+'</en>',_memoryRef:{id:'npc',hash:'npc'}});
+ const before=JSON.stringify(memory);
+ for(const generationType of ['send','swipe']){
+  const c=compile({rows:generationType==='send'?rows:[...rows,{mes:cue,is_user:true,_memoryRef:{id:'cue',hash:'cue'}}],memory,preset:defaultPreset(),persona:{name:'Alice'},settings:{context:64000,output:1500,recapOnly:true,recapDepth:2},draft:generationType==='send'?cue:'',generationType,replacementPending:generationType==='swipe'});
+  assert.equal(c.blocked,false);assert(c.messages.some(m=>m.content.includes(detail)),generationType);
+  assert(c.budget.memoryBudget.delivered<=16000);
+ }
+ assert.equal(JSON.stringify(memory),before);
+});
