@@ -649,10 +649,17 @@ const server=createServer(async(req,res)=>{
       }
       job=generationJobs.start(body);
       const controller=job.controller;
+      // Opt-in legacy connection ownership: disconnect cancels only this job.
+      // Install before any async receipt/credential work, and never cancel a
+      // committed revision when the browser releases its completed SSE reader.
+      if(job.receipt.direct){
+       const disconnected=()=>{if(!res.writableEnded&&job.receipt.state==='running'&&job.receipt.savedRevision===undefined)generationJobs.stop(job.receipt.story,job.receipt.id)};
+       res.once('close',disconnected);if(res.destroyed)disconnected();
+      }
       await generationReceipts.assertUnused(job.receipt.id);
       controller.signal.throwIfAborted();
-      // A closed tab only removes the observer. The server finishes the paid
-      // request and commits its revision; only the explicit Stop endpoint aborts.
+      // By default a closed tab only removes the observer. The opt-in direct
+      // mode above restores the old connection-bound cancellation.
       res.setTimeout(0);
       const useSse=String(req.headers.accept??'').includes('text/event-stream');
       res.on('error',()=>{});res.socket?.setNoDelay(true);

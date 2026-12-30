@@ -12,7 +12,7 @@ import {armChime,playChime} from './atmosphere.js';
 import {switchMagic,prepareMagic,finishMagic} from './narrative-magic.js';
 import {luminanceRequest,mountLuminance} from './luminance.js';
 import {beginLoading,settleContent,restorePanelPosition} from './loading.js';
-import {selectedConnection,narrativeConnection} from './connections.js';
+import {selectedConnection,narrativeConnection,directGenerationEnabled} from './connections.js';
 import {observeStory,openPromptView,openMessageItemization,openMemoryDelivery} from './observatory.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
@@ -59,7 +59,7 @@ async function jobStatus(story,id=null){
 function detachGeneration(){
  const g=generation;if(!g)return;
  generation=null;busy=false;g.detached=true;clearStatus(g);
- // Abort only the local reader, never the server-owned provider request.
+ // A direct request also aborts its server-side provider on disconnect.
  g.controller.abort();discardLive(false);
 }
 async function requestStop(g){
@@ -76,6 +76,9 @@ async function stopGeneration(){
  if(g.preflight){g.controller.abort();clearStatus(g);generation=null;busy=false;sync();commandStatus('Подготовка отменена · запрос модели не отправлен.');return}
  g.stopping=true;setHiddenStreamActive(false);setLiveStopping(true);stop.disabled=true;stop.classList.add('orbit-stopping');
  commandStatus('✧ Остановка генерации…',{owner:g,ttl:null});
+ // In the compatibility path the response socket owns cancellation. Release
+ // the UI even if an observer or local request never resolves. No Stop POST.
+ if(g.direct&&!g.background){g.explicitStop=true;g.releaseLocalStream?.();g.controller.abort();g.directStop?.();return}
  if(!g.submitted){g.explicitStop=true;g.controller.abort();return}
  // Match the old immediate local cancellation, freeing the browser's SSE
  // connection before sending the idempotent control request for this job.
@@ -161,6 +164,7 @@ async function checkBackground(a){
  try{
   const job=await jobStatus(a.id);
   if(active!==a||generation||busy||opening||!job)return;
+  if(jobRunning(job)&&job.direct)return; // direct jobs cannot be reattached
   if(jobRunning(job)||job.state==='saved'&&job.savedRevision>a.revision)void followBackground(job,a);
   else if(job.state==='saved')await clearSubmittedDraft(job);
   else if(job.state==='draft-ready'&&job.mode==='impersonate'&&job.revision===a.revision)await adoptImpersonateDraft(a);
@@ -574,7 +578,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  if(!beginLive(mode,value,config.model,displayStreaming,targetRow)){commandStatus('История ещё не готова к генерации.');return}
  armChime();const magic=targetRow?{}:prepareMagic(a,mode);
  const controller=new AbortController(),ticket=serial;
- const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false};clearStatus();generation=g;busy=true;sync();
+ const jobId=crypto.randomUUID().replaceAll('-',''),g={controller,id:a.id,jobId,submitted:false,stopping:false,direct:directGenerationEnabled()};clearStatus();generation=g;busy=true;sync();
  const lifecycle=createGenerationLifecycle({story:a.id,revision:a.revision,mode,model:config.model,stream:config.stream,swipe});
  let saved=null,partial='',model=config.model,vaultId=null,runAfterAnswer=false,commitNotice=null;failedVault=null;
  const reducedMotion=()=>document.body.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -583,9 +587,15 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  const sw=new Stopwatch(1000/power_user.streaming_fps),started=performance.now();
  let firstDelta=null,lastDelta=null,deltaCount=0;
  const paint=()=>{if(valid()&&!g.stopping)updateLive(partial,model)};
- const valid=()=>active?.id===a.id&&serial===ticket;
+ const valid=()=>generation===g&&active?.id===a.id&&serial===ticket;
  const presenter=smooth?createSmoothPresenter({paint:text=>{if(valid()&&!g.stopping)updateLive(text,model)},frameMs:1000/power_user.streaming_fps}):null;
  g.renderPending=()=>{if(displayStreaming&&valid()){if(presenter){presenter.offer(partial);presenter.flush()}else paint()}};
+ if(g.direct)g.directStop=()=>{
+  if(!valid()||saved)return;
+  presenter?.dispose();if(vaultId)failedVault={id:vaultId,story:a.id,revision:a.revision,mode,draft:mode==='send'?value:''};
+  updateLive(partial,model,'Остановлено локально · при сомнении проверь историю / Recovery Vault',!targetRow&&!!partial.trim());
+  clearStatus(g);generation=null;busy=false;sync();void refreshVaultNotice();setTimeout(()=>void refreshVaultNotice(),1200);
+ };
  let recoveryTicket=ticket;
  async function recoverSaved(){
   if(!valid())return false;
@@ -601,7 +611,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   saveDraft(true);
   if(mode==='send'&&draftState.impersonate){const transfer=draftTransfers.get(a.id);if(transfer&&!await transfer)throw Error('Не удалось сохранить метку черновика');controller.signal.throwIfAborted();}
   g.submitted=true;
-   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,draftAt:draftState.updatedAt,...(mode==='send'&&draftState.impersonate?{draftImpersonateId:draftState.impersonate.id}:{}),...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
+   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,...(g.direct?{directGeneration:true}:{}),draftAt:draftState.updatedAt,...(mode==='send'&&draftState.impersonate?{draftImpersonateId:draftState.impersonate.id}:{}),...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
   if(!response.ok||!response.body){let detail='';try{const v=await response.json();if(typeof v.error==='string')detail=v.error.slice(0,600)}catch{}throw Error('Локальный HTTP '+response.status+(detail?' · '+detail:''))}
   // Older local callers and browser fixtures may still return NDJSON.
   // Production uses SSE directly, with the original upstream transform.
@@ -657,7 +667,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
  }catch(e){presenter?.dispose();if(valid()){
    setHiddenStreamActive(false);
    let failureMessage=e.message,recoverable=e.recoverable===true;
-   if(!saved&&g.submitted&&(!controller.signal.aborted||g.stopReconcile)&&!e.serverReported){
+   if(!saved&&!g.direct&&g.submitted&&(!controller.signal.aborted||g.stopReconcile)&&!e.serverReported){
     let receipt=null;if(g.stopReconcile)receipt=await g.stopTask;
     if(!receipt)try{receipt=await jobStatus(a.id,jobId)}catch{}
     if(jobRunning(receipt))receipt=await waitForJob(g,receipt);

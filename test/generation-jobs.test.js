@@ -53,3 +53,11 @@ test('restore reserves the story before any asynchronous mutation; other story i
  assert.equal(jobs.hasActiveStory(b.story),false);
  const next=jobs.start(b);assert.equal(next.receipt.state,'running');jobs.finish(next,'saved');
 });
+
+test('direct compatibility is opt-in per generation, not a global job policy',()=>{
+ const jobs=createGenerationJobs(),b={...input(),directGeneration:true};
+ const direct=jobs.start(b);assert.equal(direct.receipt.direct,true);assert.equal(jobs.status(b.story).direct,true);
+ assert.throws(()=>jobs.start(input()),/already running/);jobs.stop(b.story,b.jobId);jobs.finish(direct,'stopped');
+ const next=jobs.start({...input(b.story),directGeneration:false});assert.equal(next.receipt.direct,undefined);jobs.finish(next,'saved');
+ const impersonate=jobs.start({...input(b.story),mode:'impersonate',directGeneration:true});assert.equal(impersonate.receipt.direct,undefined);jobs.finish(impersonate,'draft-ready');
+});

@@ -20,6 +20,10 @@ function persist(next=state){try{localStorage.setItem(KEY,JSON.stringify(next))}
 export function auxiliaryProfiles(){return state.profiles.map(({id,name,model})=>({id,name,model}))}
 export function auxiliaryConnection(id){const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:'',media:false,webSearch:false,requestReasoning:false,saveReasoning:false,verbosity:''}:null}
 export function selectedConnection(story){const id=state.selected;const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,promptPostProcessing:profilePromptMode(p.promptPostProcessing),inheritPresetSettings:p.inheritPresetSettings??(profilePromptMode(p.promptPostProcessing)==='preset'),geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:''}:null}
+// Browser-local compatibility mode, captured once for each ordinary request.
+const directGenerationKey='starlight-direct-generation-v1';
+export function directGenerationEnabled(){try{return localStorage.getItem(directGenerationKey)==='on'}catch{return false}}
+export function setDirectGeneration(enabled){localStorage.setItem(directGenerationKey,enabled===true?'on':'off')}
 export function consoleTraceEnabled(){return state.consoleTrace===true}
 export function setConsoleTrace(enabled){persist({...state,consoleTrace:enabled===true})}
 export function reasoningDisplayEnabled(){return state.showReasoning!==false}

@@ -1483,3 +1483,52 @@ isolatedTest('Impersonate model label also survives adding the suggestion manual
   const current=await(await page.request.get('/api/stories/'+story.id)).json();expect(current.messages).toBe(story.messages+1);
  }finally{await provider.close()}
 });
+
+async function setDirectCompatibility(page,enabled){
+ // The Orbit preview is unrelated to the mode switch and must not compete
+ // with the test's real generation request.
+ await page.route('**/api/spectrum/preview',route=>route.abort());
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
+ await page.locator('.obs-exports > summary').click();
+ const toggle=page.getByRole('checkbox',{name:'Прямая генерация · совместимость'});
+ await toggle.setChecked(enabled);await page.locator('#panel-close').click();await page.unroute('**/api/spectrum/preview');
+}
+isolatedTest('direct compatibility Stop aborts through the socket, without polling or losing draft, and next swipe saves',async({page})=>{
+ const provider=await backgroundProvider(true);
+ try{
+  const {story}=await setupBackgroundStory(page,provider,true);
+  await setDirectCompatibility(page,true);
+  let stopRequests=0,statusRequests=0;page.on('request',r=>{const p=new URL(r.url()).pathname;if(p==='/api/generation-job/stop')stopRequests++;if(p==='/api/generation-job')statusRequests++});
+  await page.getByLabel('Черновик сообщения').fill('Direct draft');await page.getByRole('button',{name:'Отправить модели',exact:true}).click();
+  await expect.poll(()=>provider.calls).toBe(1);await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');
+  expect((await backgroundReceipt(page,story)).direct).toBe(true);
+  await page.locator('#generation-stop').click();
+  await expect(page.locator('#generation-stop')).toBeHidden({timeout:2000});
+  await expect(page.getByLabel('Черновик сообщения')).toBeEnabled();await expect(page.getByLabel('Черновик сообщения')).toHaveValue('Direct draft');
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('stopped');await expect.poll(()=>provider.closed).toBe(true);
+  await expect(page.locator('#recovery-vault-notice')).toBeVisible();expect(stopRequests).toBe(0);expect(statusRequests).toBe(0);
+  await page.getByLabel('Черновик сообщения').fill('');
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();await expect.poll(()=>provider.calls).toBe(2);provider.finish();
+  await expect(page.locator('.message[data-id="0"] .body')).toHaveText('Background first finished');
+  await expect.poll(async()=> (await backgroundReceipt(page,story))?.state).toBe('saved');
+  await expect(page.locator('.message[data-id="0"] .swipes span')).toHaveText('2 / 2');expect(stopRequests).toBe(0);
+ }finally{await provider.close()}
+});
+isolatedTest('direct compatibility tab close cancels, turning it off restores background save',async({page,context})=>{
+ const directProvider=await backgroundProvider(true),background=await backgroundProvider(true);
+ try{
+  const {title,story}=await setupBackgroundStory(page,directProvider,true);await setDirectCompatibility(page,true);
+  await page.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();await expect.poll(()=>directProvider.calls).toBe(1);
+  await expect(page.locator('.live-message.assistant .body')).toHaveText('Background first');await page.close();
+  const resumed=await context.newPage();await reopenBackgroundStory(resumed,title);
+  await expect.poll(async()=> (await backgroundReceipt(resumed,story))?.state).toBe('stopped');await expect.poll(()=>directProvider.closed).toBe(true);
+  await expect(resumed.locator('#generation-stop')).toBeHidden();await expect(resumed.locator('.message[data-id="0"] .body')).toHaveText('Original opening');
+  await expect(resumed.locator('#recovery-vault-notice')).toBeVisible();
+  await setDirectCompatibility(resumed,false);
+  await resumed.evaluate(endpoint=>{const s=JSON.parse(localStorage.getItem('starlight-connections-v1'));s.profiles[0].endpoint=endpoint;localStorage.setItem('starlight-connections-v1',JSON.stringify(s))},background.endpoint);
+  await reopenBackgroundStory(resumed,title);await resumed.locator('.message[data-id="0"]').getByRole('button',{name:'Сгенерировать новый вариант'}).click();await expect.poll(()=>background.calls).toBe(1);
+  expect((await backgroundReceipt(resumed,story)).direct).toBeUndefined();await resumed.close();expect(background.closed).toBe(false);background.finish();
+  const final=await context.newPage();await reopenBackgroundStory(final,title);await expect(final.locator('.message[data-id="0"] .body')).toHaveText('Background first finished');
+  await expect.poll(async()=> (await backgroundReceipt(final,story))?.state).toBe('saved');expect(background.calls).toBe(1);
+ }finally{await directProvider.close();await background.close()}
+});

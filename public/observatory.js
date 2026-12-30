@@ -1,7 +1,7 @@
 import {previewSwipeMagic} from './narrative-magic.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
-import {selectedConnection,narrativeConnection,consoleTraceEnabled,setConsoleTrace} from './connections.js';
+import {selectedConnection,narrativeConnection,consoleTraceEnabled,setConsoleTrace,directGenerationEnabled,setDirectGeneration} from './connections.js';
 import {contextSavings,contextLayerTotals,archiveOverviewRows,orbitTokenLayers,memoryHandLabel} from './context-meter-core.js';
 // Local diagnostics, no background polling or inference.
 const $=id=>document.getElementById(id);
@@ -314,6 +314,9 @@ export function mountObservatory(parent,story){
  });
  exports.append(el('h3','','✧ Диагностика фоновых задач'),el('p','panel-note','Временный тест: остановить прединдексацию источников, индекс библиотеки и необязательный подсчёт точности кеша. Существующие индексы, Хроника, аудит и обычная генерация не отключаются. Холодный поиск может стать медленнее; после перезапуска режим выключается.'),pauseButton,pauseStatus);
  exports.addEventListener('toggle',()=>{if(exports.open&&paused===null&&!pauseBusy)void pauseButton.click()});
+ const directLabel=el('label','setting-toggle','Прямая генерация · совместимость'),directToggle=el('input'),directStatus=el('p','panel-note');directToggle.type='checkbox';directToggle.checked=directGenerationEnabled();directToggle.setAttribute('aria-label','Прямая генерация · совместимость');directLabel.append(directToggle);directStatus.setAttribute('role','status');
+ directToggle.onchange=()=>{try{setDirectGeneration(directToggle.checked);directStatus.textContent=directToggle.checked?'✧ Прямой режим для следующих запросов.':'✧ Фоновая генерация восстановлена.'}catch(e){directToggle.checked=directGenerationEnabled();directStatus.textContent='Не удалось сохранить режим.'}};
+ exports.append(directLabel,el('p','panel-note','Временный тест старого режима обычных ответов и свайпов. Stop сразу обрывает локальный запрос без ожидания подтверждения; закрытие вкладки или потеря связи может прервать оплаченный ответ. Хроника, память, Recovery Vault, защита от дублей и Имперсонейт не меняются. Действует со следующего запроса; можно выключить в любой момент.'),directStatus);
  exports.append(button('Скачать диагностику зависаний',async()=>{
   try{const r=await fetch('/api/runtime-watch',{headers:{'X-Starlight-Import':'1'},signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP '+r.status);download(await r.json(),'starlight-runtime-watch.json');runtimeStatus.textContent='Локальная диагностика сохранена.'}catch{runtimeStatus.textContent='Сервер не ответил. Повтори после восстановления.'}
  }),el('p','panel-note','Последние задержки интерфейса, сервера и синхронизации моделей. Только числовые метаданные и тип операции; без истории и ключей.'),runtimeStatus);
