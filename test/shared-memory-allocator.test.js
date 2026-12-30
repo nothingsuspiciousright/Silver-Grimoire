@@ -153,3 +153,36 @@ test('bounded verified seed has low priority, never admits an archive or overrid
  const shifted=assess([offer('verified','',[fact])],{...query,discontinuity:true});assert.equal(shifted[0].items[0].eligible,false);
  assert.equal(assess([offer('verified','',[{...fact,eligible:false}])],query)[0].items[0].eligible,false);
 });
+
+test('a fulfilled exact receipt defers only redundant broad archive offers for a direct status question',()=>{
+ const entities=[{id:'a',en:'Alice',ru:'Алиса'},{id:'b',en:'Beatrice',ru:'Беатриса'}];
+ const closure={id:'closed',kind:'anima',category:'obligation',scope:'current',historyOnly:true,lifecycle:'fulfilled',slot:'obligation:original',source:{id:'m20',hash:'h20'},quote:'Beatrice took the brass railway compass from Alice.',text:'Alice fulfilled delivering the brass railway compass for Beatrice.',hidden:true,knows:['Beatrice','Alice']};
+ const broad={id:'verified:archive-card:pin:book:100',text:'Beatrice and Alice considered the brass railway compass. '+('Unrelated historic details from old events. ').repeat(40),score:10,tier:2,wideArchive:true};
+ const compact={id:'verified:archive-card:member:book:fragment:23',validatedFragment:true,text:'Beatrice took the brass railway compass from Alice [m20].',score:12,tier:3};
+ const other={...broad,id:'verified:archive-card:pin:other:1',text:broad.text+'Beatrice still needs a replacement needle.'};
+ const q='Beatrice, did you receive the brass railway compass?';
+ const check=(primary,closed=[closure],candidate=broad,discontinuity=false,otherObligations=[])=>assess([offer('verified','',[candidate,compact])],{primary,scene:'Beatrice and Alice talk about railway instruments.',entities,closed,discontinuity,otherObligations})[0].items;
+ const result=check(q);
+ assert.equal(result[0].eligible,false);assert.equal(result[0].answeredArchiveDeferred,true);
+ assert.equal(result[1].eligible,true);
+ // No second occurrence may be inferred or a different question treated
+ // as answered. A known sender is not necessarily the recipient.
+ for(const [primary,closed] of [
+  ['Beatrice, did you receive the second brass railway compass?', [closure]],
+  ['Beatrice, did you receive the brass railway compass and the needle?', [closure]],
+  ['Beatrice, why did you receive the brass railway compass?', [closure]],
+  ['Alice, did you receive the brass railway compass?', [closure]],
+  [q,[{...closure,knows:['Alice']}]],
+  [q,[{...closure,source:{id:'m20'}}]],
+  [q,[{...closure,lifecycle:'cancelled'}]],
+  [q,[closure,{...closure,id:'another',source:{id:'m30',hash:'h30'}}]],
+  [q,[]]
+ ])assert.notEqual(check(primary,closed)[0].answeredArchiveDeferred,true,primary+JSON.stringify(closed));
+ assert.notEqual(check(q,[closure],{...broad,dependencyOnly:true})[0].answeredArchiveDeferred,true);
+ assert.notEqual(check(q,[closure],{...broad,compactEpochSeed:true})[0].answeredArchiveDeferred,true);
+ assert.notEqual(check(q,[closure],broad,true)[0].answeredArchiveDeferred,true);
+ assert.notEqual(check(q,[closure],broad,false,[{...closure,id:'reopened',historyOnly:false,lifecycle:undefined,text:'Beatrice awaits the brass railway compass again.'}])[0].answeredArchiveDeferred,true);
+ assert.notEqual(check(q,[closure],broad,false,[{...closure,id:'pending',slot:'obligation:another',historyOnly:false,lifecycle:undefined,text:'Beatrice awaits a brass railway compass from a different shop.'}])[0].answeredArchiveDeferred,true);
+ assert.equal(check(q,[closure],broad,false,[{...closure,id:'pending-other',slot:'obligation:another',historyOnly:false,lifecycle:undefined,text:'Beatrice awaits a leather notebook.'}])[0].answeredArchiveDeferred,true);
+ assert.notEqual(check('Beatrice, did you receive the brass railway compass needle?',[closure],other)[0].answeredArchiveDeferred,true);
+});
