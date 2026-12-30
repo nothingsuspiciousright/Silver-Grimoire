@@ -158,7 +158,7 @@ function tokenizerAudit(host,t,last){
 function completionDiagnostic(row){
  const p=row.shape?.parameters??{};
  const limits={};for(const k of ['max_tokens','max_completion_tokens','maxOutputTokens'])if(typeof p[k]==='number')limits[k]=p[k];
- return {requestId:row.id??null,model:row.model,preset:row.preset??null,transport:row.transport??null,promptPostProcessing:row.promptPostProcessing??null,httpStatus:row.httpStatus??null,durationMs:row.durationMs??null,payloadBytes:row.payloadBytes??null,usage:row.usage??{},requestShape:row.shape??null,integrity:row.integrity??null,cacheUsageAudit:row.cacheUsageAudit??null,proxyCache:row.proxyCache??null,structure:{gateway:row.integrity?.provider?.structure??null,stored:row.integrity?.stored?.structure??null,fragment:row.integrity?.fragment??null},protocol:row.protocol,mode:row.mode,startedAt:row.startedAt,status:row.status,finish:row.finish??null,explicitFinish:row.integrity?.transport?.explicitFinish??null,endSignal:row.integrity?.transport?.endSignal??null,stopFields:row.shape?.stopFields??null,legacyStopCount:p.stopSequenceCount??null,outputLimits:limits,reasoningEffort:p.reasoning_effort??p.thinkingLevel??null,promptTokens:row.usage?.prompt_tokens??null,completionTokens:row.usage?.completion_tokens??null,reasoningTokens:row.usage?.reasoning_tokens??null,providerOutcome:row.providerOutcome??null,providerDiagnostic:row.providerDiagnostic??null,...(row.budget?.shadowKeysOfferStatus?{shadowKeysOfferStatus:row.budget.shadowKeysOfferStatus,shadowKeysOffered:row.budget.shadowKeysOffered??0}:{}),...(row.shadowKeyDiagnostics?{shadowKeyDiagnostics:row.shadowKeyDiagnostics}:{})};
+ return {requestId:row.id??null,model:row.model,preset:row.preset??null,transport:row.transport??null,promptPostProcessing:row.promptPostProcessing??null,httpStatus:row.httpStatus??null,durationMs:row.durationMs??null,payloadBytes:row.payloadBytes??null,usage:row.usage??{},requestShape:row.shape??null,integrity:row.integrity??null,cacheUsageAudit:row.cacheUsageAudit??null,proxyCache:row.proxyCache??null,structure:{gateway:row.integrity?.provider?.structure??null,stored:row.integrity?.stored?.structure??null,fragment:row.integrity?.fragment??null},protocol:row.protocol,mode:row.mode,startedAt:row.startedAt,status:row.status,finish:row.finish??null,explicitFinish:row.integrity?.transport?.explicitFinish??null,endSignal:row.integrity?.transport?.endSignal??null,stopFields:row.shape?.stopFields??null,legacyStopCount:p.stopSequenceCount??null,outputLimits:limits,reasoningEffort:p.reasoning_effort??p.thinkingLevel??null,promptTokens:row.usage?.prompt_tokens??null,completionTokens:row.usage?.completion_tokens??null,reasoningTokens:row.usage?.reasoning_tokens??null,providerOutcome:row.providerOutcome??null,providerDiagnostic:row.providerDiagnostic??null,...(row.budget?.shadowKeysOfferStatus?{shadowKeysOfferStatus:row.budget.shadowKeysOfferStatus,shadowKeysOffered:row.budget.shadowKeysOffered??0}:{}),...(row.budget?.shadowKeyEligibility?{shadowKeyEligibility:row.budget.shadowKeyEligibility}:{}),...(row.shadowKeyDiagnostics?{shadowKeyDiagnostics:row.shadowKeyDiagnostics}:{})};
 }
 // Share the stored, content-free diagnostic, not the request or reply text.
 function diagnosticHeading(tag,title,value,{label='Копировать диагностику',plain=false}={}){
@@ -202,6 +202,7 @@ function rowCard(row,host,{label=''}={}){
  if(row.budget?.shadowKeysOfferStatus){
   const q=row.shadowKeyDiagnostics,status=({offered:'предложено', 'output-budget':'недостаточно резерва ответа','input-budget':'недостаточно места во входе','no-eligible-source':'нет подходящих источников','excluded-audit-type':'неподходящий вид аудита','preparation-error':'ошибка подготовки'})[row.budget.shadowKeysOfferStatus]??'неизвестно';
   line(d,'Теневые ключи · предложение',status+' · '+fmt(row.budget.shadowKeysOffered??0));
+  const e=row.budget.shadowKeyEligibility;if(e){line(d,'Теневые ключи · подходят / проверено',fmt(e.eligible)+' / '+fmt(e.considered));line(d,'Не подошли · доступ или тип / источник',fmt(e.notPublicOrKind)+' / '+fmt(e.sourceShape));line(d,'Не подошли · цитата / дубль / оригинал',[e.recapOrRepair,e.covered,e.originalMismatch].map(fmt).join(' / '));}
   if(q){line(d,'Теневые ключи · получено / принято / сохранено',[q.returned,q.accepted,q.stored].map(v=>v==null?'—':fmt(v)).join(' / '));line(d,'Теневые ключи · состояние ответа',({missing:'поле отсутствует',empty:'пустой список',received:'получен список','invalid-type':'неверный тип',oversized:'слишком много ключей','output-limited':'ответ ограничен','malformed-optional-tail':'повреждён хвост ответа'})[q.response]??'неизвестно');}
  }
  if(row.budget)budgetCard(d,row.budget,row.savings,'Контекст и экономия',{collapsed:true});
@@ -364,13 +365,22 @@ export function mountObservatory(parent,story){
 
  const latestNarrative=data.rows.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode));
  const latestAudit=data.rows.find(r=>r.mode==='memory-auditor');
+ const shadowAudits=data.shadowAuditRows??data.rows.filter(r=>r.mode==='memory-auditor'&&r.budget?.shadowKeysOfferStatus&&r.budget.shadowKeysOfferStatus!=='excluded-audit-type').slice(0,12);
+ const latestShadowAudit=shadowAudits[0];
  contextHost=null;if(story&&!all){contextHost=el('div','obs-local-context');body.append(contextHost);paintLocalContext();}
  if(latestNarrative)rowCard(latestNarrative,body,{label:'Последний ответ'});
  if(latestAudit&&latestAudit.id!==latestNarrative?.id)rowCard(latestAudit,body,{label:'Последний аудит памяти'});
+ if(latestShadowAudit){
+  const card=el('section','panel-card');card.append(el('h3','','✧ Теневые ключи · диагностика аудита'));
+  card.append(el('p','panel-note','Обычные аудиты отдельно от разбора карантина. Только сохранённые технические отчёты, без новых запросов и текста истории.'));
+  if(latestShadowAudit.id!==latestAudit?.id)rowCard(latestShadowAudit,card,{label:'Последний обычный аудит с экспериментом'});
+  card.append(button('Скачать диагностику теневых ключей',()=>download({format:'Starlight Shadow Key Diagnostics v1',rows:shadowAudits.map(completionDiagnostic)},'starlight-shadow-key-diagnostics.json')));
+  body.append(card);
+ }
  const totals=el('details','panel-card');totals.append(el('summary','','Расход токенов · '+data.retained+' записей'));
  for(const [schema,t] of Object.entries(data.totals)){totals.append(el('h4','',schema+' · '+t.requests+' запросов'));line(totals,'Сохранено / вспом. / ошибки / прочие',t.saved+' / '+(t.completed??0)+' / '+t.errors+' / '+t.unfinished);for(const [k,v] of Object.entries(fields)){const a=t.fields[k];line(totals,v,a.known?fmt(a.sum)+' ('+a.known+'/'+t.requests+')':'—')}}body.append(totals);
 
- const history=el('details','panel-card obs-history'),seen=new Set([latestNarrative?.id,latestAudit?.id].filter(Boolean)),older=data.rows.filter(r=>!seen.has(r.id));history.append(el('summary','','Другие запросы · '+older.length));let historyMounted=false;history.ontoggle=()=>{if(!history.open||historyMounted)return;historyMounted=true;for(const row of older)rowCard(row,history)};body.append(history);
+ const history=el('details','panel-card obs-history'),seen=new Set([latestNarrative?.id,latestAudit?.id,latestShadowAudit?.id].filter(Boolean)),older=data.rows.filter(r=>!seen.has(r.id));history.append(el('summary','','Другие запросы · '+older.length));let historyMounted=false;history.ontoggle=()=>{if(!history.open||historyMounted)return;historyMounted=true;for(const row of older)rowCard(row,history)};body.append(history);
  const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)),reportHelp('journal'));body.append(tools);finish();
 
  }catch(e){if(n===seq)status.textContent=e.message}};

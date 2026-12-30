@@ -1001,7 +1001,8 @@ test('Observatory shadow audit diagnostics distinguish zero saved from no offer'
  const latest={...base,budget:{...base.budget,shadowKeysOfferStatus:'offered',shadowKeysOffered:2},shadowKeyDiagnostics:{version:1,offered:2,offeredPublicApprovals:2,response:'missing',returned:0,ordinaryComplete:true,accepted:0,stored:0}};
  const omitted={...base,id:'omitted',budget:{...base.budget,shadowKeysOfferStatus:'output-budget'}};
  const older={...base,id:'older'};
- await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:3,rows:[latest,omitted,older],totals:{}}}));
+ const recovery={...base,id:'recovery',budget:{...base.budget,shadowKeysOfferStatus:'excluded-audit-type'}};
+ await page.route('**/api/observatory?story=*',route=>route.fulfill({json:{retained:4,rows:[recovery,latest,omitted,older],shadowAuditRows:[latest,omitted],totals:{}}}));
  await page.evaluate(async ({story})=>{
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__shadowCopied=text}}});
   const {mountObservatory}=await import('/observatory.js');
@@ -1017,7 +1018,16 @@ test('Observatory shadow audit diagnostics distinguish zero saved from no offer'
  const copied=await page.evaluate(()=>JSON.parse(window.__shadowCopied));
  expect(copied.shadowKeyDiagnostics).toEqual(latest.shadowKeyDiagnostics);
  expect(copied.shadowKeysOffered).toBe(2);
+ await expect(card).toContainText('Последний обычный аудит с экспериментом');
+ const downloaded=page.waitForEvent('download');
+ await host.getByRole('button',{name:'Скачать диагностику теневых ключей',exact:true}).click();
+ const artifact=await downloaded;
+ expect(artifact.suggestedFilename()).toBe('starlight-shadow-key-diagnostics.json');
+ const report=JSON.parse(await readFile(await artifact.path(),'utf8'));
+ expect(report.rows.map(r=>r.requestId)).toEqual([latest.id,omitted.id]);
+ expect(report.rows[0].shadowKeyDiagnostics).toEqual(latest.shadowKeyDiagnostics);
  await host.locator('.obs-history > summary').click();
+ await expect(host.locator('[data-request-id="audit-fixture"]')).toHaveCount(1);
  const skipped=host.locator('[data-request-id="omitted"]'),legacy=host.locator('[data-request-id="older"]');
  await skipped.locator('summary > span').first().click();
  await expect(skipped).toContainText('недостаточно резерва ответа · 0');

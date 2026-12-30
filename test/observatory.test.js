@@ -224,3 +224,21 @@ test('slow optional cache measurement never holds a saved reply or a stopped req
  assert.equal((await o.record(second.id)).cachePrecision.systemTokens,77);
  const third=await o.begin(ctx,payload);await finishFast(third,'stopped');assert(calls.at(-1).aborted);assert.equal((await o.list(ctx.story)).latest.status,'stopped');
 });
+
+test('shadow audit view survives follow-up recovery, other chats, and the 60-row display window',async t=>{
+ const {mkdir,writeFile}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'starlight-obs-shadow-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const dir=join(root,'observatory');await mkdir(dir);
+ const story='a'.repeat(32),other='b'.repeat(32);
+ for(let i=0;i<80;i++){
+  const id=String(1700000000000+i)+'-00000000-0000-0000-0000-000000000000';
+  const shadowKeysOfferStatus=i<15?'no-eligible-source':'excluded-audit-type';
+  await writeFile(join(dir,id+'.json'),JSON.stringify({id,story:i===14?other:story,protocol:'openai',mode:'memory-auditor',status:'completed',budget:{shadowKeysOfferStatus},usage:{}}));
+ }
+ const result=await createObservatory(root).list(story);
+ assert.equal(result.rows.length,60);
+ assert(result.rows.every(r=>r.budget.shadowKeysOfferStatus==='excluded-audit-type'));
+ assert.equal(result.shadowAuditRows.length,12);
+ assert(result.shadowAuditRows.every(r=>r.story===story&&r.budget.shadowKeysOfferStatus==='no-eligible-source'));
+ assert.equal(result.shadowAuditRows[0].id.startsWith('1700000000013-'),true);
+});

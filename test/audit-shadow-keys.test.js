@@ -18,9 +18,9 @@ const SENTINEL='A distinctive navigation equipment loan';
 const PUBLIC='Basil loaned Ariadne the brass compass.';
 const PRIVATE='Ada whispered to Ben that the key was under the floor.';
 const NORMAL='The porter closed the iron gate.';
-async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,failOnce=false,unknown=false,missing=false,empty=false,revised=false,maxOutput=8192,extraCount=0}={}){
+async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,failOnce=false,unknown=false,missing=false,empty=false,revised=false,maxOutput=8192,extraCount=0,publicEcho=false}={}){
  const root=await mkdtemp(join(tmpdir(),'shadow-keys-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const n=createNarrative(root,createLibrary(root));let v=await n.create({title:'Shadow fixture',text:PUBLIC});
+ const n=createNarrative(root,createLibrary(root));let v=await n.create({title:'Shadow fixture',text:publicEcho?'Basil said, "'+PUBLIC+'"':PUBLIC});
  v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'assistant',text:PRIVATE});
  v=await n.mutate(v.id,{revision:v.revision,op:'append',role:'user',text:NORMAL});
  const extra=Array.from({length:extraCount},(_,i)=>'The harbour register records the delivery of crate number '+(i+101)+'.');
@@ -28,7 +28,7 @@ async function fixture(t,{enabled=true,limited=false,bad=false,brokenTail=false,
  v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
  if(enabled)v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'shadow-recall-keys',enabled:true}});
  v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'evidence-batch',origin:'model',from:1,to:extra.length?4:3,items:[
-  {kind:'genesis',category:'event',scope:'current',message:1,text:PUBLIC,quote:PUBLIC,hidden:false,knows:[]},
+  {kind:'genesis',category:publicEcho?'quote':'event',scope:'current',message:1,text:PUBLIC,quote:PUBLIC,hidden:false,knows:[]},
   {kind:'genesis',category:'knowledge',scope:'current',message:2,text:PRIVATE,quote:PRIVATE,hidden:true,knows:['Ada','Ben']},
   {kind:'genesis',category:'event',scope:'current',message:3,text:NORMAL,quote:NORMAL,hidden:false,knows:[]},
   ...extra.map(text=>({kind:'genesis',category:'event',scope:'current',message:4,text,quote:text,hidden:false,knows:[]}))
@@ -187,4 +187,29 @@ test('turning off shadow collection before a paid replay leaves ordinary verdict
  const r=await restarted({story:x.v.id,revision:v.revision,auditOnly:true,auditReplay:true},signal());
  const m=(await x.n.memory(x.v.id,r.revision)).memory;
  assert.equal(x.calls(),1);assert.equal(m.facts.length,3);assert.equal(m.evidenceAuditLog.filter(i=>i.shadowRecallKey).length,0);
+});
+
+test('a public original ECHO can produce a shadow label without widening the audience or affecting ordinary memory',async t=>{
+ const x=await fixture(t,{publicEcho:true});
+ const result=await x.service(x.body,signal()),m=(await x.n.memory(x.v.id,result.revision)).memory;
+ assert.equal(x.calls(),1);
+ assert.equal(m.facts.length,3,JSON.stringify(m.evidenceReport));
+ const quote=m.facts.find(f=>f.category==='quote');
+ assert.equal(quote.hidden,false);assert.deepEqual(quote.knows,[]);assert.equal(quote.quote,PUBLIC);
+ const ledger=m.evidenceAuditLog.filter(r=>r.shadowRecallKey);
+ assert.equal(ledger.length,1);assert.equal(ledger[0].id,quote.id);
+ const row=(await x.observatory.list(x.v.id)).latest;
+ assert.equal(row.shadowKeyDiagnostics.stored,1);
+ assert.deepEqual(row.budget.shadowKeyEligibility,{considered:3,notPublicOrKind:1,sourceShape:0,claimUnavailable:0,recapOrRepair:0,covered:0,originalMismatch:0,eligible:2});
+ assert.doesNotMatch(JSON.stringify(row),/Basil loaned|fixture-key/);
+});
+test('public quote eligibility excludes private, uncertain, documents and recap-only sources',async()=>{
+ const base={id:'a'.repeat(32),source:{id:'b'.repeat(32),hash:'c'.repeat(64)},kind:'genesis',scope:'current',category:'quote',hidden:false,knows:[],quote:PUBLIC};
+ const candidates=[base,...[{hidden:true},{knows:['Ada']},{echoDocument:{body:'private'}},{uncertainty:'uncertain'},{sourceBasis:'recap'},{category:'obligation',kind:'anima'},{support:[{}]},{quote:'not in the original document'}].map((p,i)=>({...base,...p,id:(i+1).toString(16).repeat(32)}))];
+ const diagnostic={};
+ const offer=await offerShadowKeys({enabled:true,candidates,messages:[{role:'system',content:'audit'},{role:'user',content:JSON.stringify({candidates:candidates.map(c=>({id:c.id,message:1}))})}],proofOriginals:new Map([[1,PUBLIC]]),measure:async()=>100,limit:1000,maxOutput:16000,diagnostic});
+ assert.deepEqual(offer.offered.map(c=>c.id),[base.id]);
+ assert.equal(diagnostic.eligibility.eligible,1);
+ assert.equal(diagnostic.eligibility.considered,candidates.length);
+ assert.equal(Object.entries(diagnostic.eligibility).filter(([k])=>k!=='considered').reduce((n,[,v])=>n+v,0),candidates.length);
 });
