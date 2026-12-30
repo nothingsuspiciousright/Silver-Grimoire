@@ -200,3 +200,33 @@ test('citation-looking original prose cannot override an independent excerpt sou
  const c={archiveCard:true,archiveFragment:true,independentOriginal:true,originalExcerpt:true,originalMessage:8,sourceRanges:[[8,8]],f:{kind:'archive',text:'Bea asked Ada for the amber compass instructions [m16].'},line:'Exact original.'};
  assert.equal(archiveObligationCompanion(c,[closure]),c);
 });
+
+test('shared journal cannot deliver an earlier historical request without its exact same-occurrence outcome',()=>{
+ const {rows,add,memory}=fixture(),id='ada_relabels_pressed_leaves';
+ add('Monday.',[{op:'DAY',date:'2012-10-07'}]);
+ const request='Ada promised Bea to label the pressed leaves.';
+ add(request,[{op:'ADD',id,kind:'task',text:request,scope:'HIDDEN',known:['Ada','Bea']}]);
+ const progress='Ada began labeling the pressed leaves by the lamp.';
+ add(progress,[{op:'UPDATE',id,text:progress}]);
+ const done='Ada handed the completed labels to Bea.';
+ add(done,[{op:'DONE',id,text:done}]);
+ add('Tuesday.',[{op:'DAY',date:'2012-10-08'}]);
+ const second='Bea requested a new set of labels for different flowers.';
+ const secondMsg=add(second,[{op:'REOPEN',id,text:second}]);
+ const proof='Ada alone knew the later replacement request.';
+ add(proof,[{op:'RESTRICT',id,scope:'HIDDEN',known:['Ada'],evidence:[{ref:secondMsg,quote:proof,sourceKind:'original'}]}]);
+ const progress2='Ada prepared the new labels for different flowers.';
+ add(progress2,[{op:'UPDATE',id,text:progress2}]);
+ const done2='Ada delivered the second set of labels.';
+ add(done2,[{op:'DONE',id,text:done2}]);
+ add('Wednesday.',[{op:'DAY',date:'2012-10-09'}]);
+ const before=JSON.stringify(rows),query='Ada pressed leaves and labels; Bea asked about flowers.';
+ const p=projectWorldPulse(rows,memory,{measure:s=>Math.ceil(s.length/3)+6,projectionBudget:24000,coveredSources:new Set(rows.map(r=>r._memoryRef.id)),query,primary:query,sceneText:query,sharedAllocator:true});
+ const offer=p.sharedOffer;assert(offer);const old=offer.items.find(c=>c.text===request),newer=offer.items.find(c=>c.text===second);assert(old&&newer,JSON.stringify(offer.items));
+ assert.equal(old.requires.length,1);assert.equal(newer.requires.length,1);assert.notEqual(old.requires[0],newer.requires[0]);
+ const required=new Set(offer.required);assert.throws(()=>offer.render(new Set([...required,old.id])),/lacks current version/);
+ const first=offer.render(new Set([...required,old.id,...old.requires]));assert(first.includes(done));assert(!first.includes(done2));assert(first.includes(request));
+ const latest=offer.render(new Set([...required,newer.id,...newer.requires]));assert(latest.includes(done2));assert(!latest.includes(done));assert(latest.includes(second));
+ const firstOutcome=first.split('\n').find(l=>l.includes(done));const secondOutcome=latest.split('\n').find(l=>l.includes(done2));
+ assert(firstOutcome.includes('["Ada","Bea"]'));assert(secondOutcome.includes('["Ada"]')&&!secondOutcome.includes('["Ada","Bea"]'));assert.equal(JSON.stringify(rows),before);
+});
