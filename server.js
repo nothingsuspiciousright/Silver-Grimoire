@@ -92,7 +92,7 @@ try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catc
 spectrum=createRoleplaySpectrum(root,narrative,identity,{canWarmOriginal:()=>awakeningDesired&&sceneIndexReady&&sceneIndexRequests===0&&activeRequests===0&&!updating&&!checking&&!archiveBusy&&!restarting});
 const scriptDialogs=createScriptDialogs();
 const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variableStore,quickReplies,runScriptPreview,spectrum);
-const promptTokenizer=createIsolatedTokenizer();let promptCounting=false;
+let promptCounting=false;
 const linguisticInstaller=createLinguisticInstaller({onInstalled:()=>spectrum.resetLinguistics()});
 const observatory=createObservatory(root);
 function resumeOptionalIndexes(){sceneFinder.resumeBackground?.();spectrum.resumeOriginalIndex?.();}
@@ -417,7 +417,13 @@ const server=createServer(async(req,res)=>{
        comparison.messageNumber=hit.messageNumber;comparison.swipeNumber=hit.swipeNumber;
        comparison.variants[0].diagnostic=Object.fromEntries(['id','model','protocol','mode','status','startedAt','finishedAt','durationMs','httpStatus','finish','promptPostProcessing','preset','transport','payloadBytes','usage','shape','integrity','cacheUsageAudit','proxyCache'].map(k=>[k,record[k]??null]));
        res.setHeader('Cache-Control','no-store');json(res,200,comparison);
-      }else json(res,200,await observatory.list(story));
+      }else{
+       const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort()};
+       res.once('close',closed);
+       try{if(res.destroyed)closed();const result=await observatory.list(story,{signal:controller.signal});if(!res.destroyed)json(res,200,result)}
+       catch(error){if(!controller.signal.aborted)throw error}
+       finally{res.removeListener('close',closed)}
+      }
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Observatory unavailable'})}return;
     }
     if(url.pathname==='/api/credentials'){
@@ -738,11 +744,11 @@ const server=createServer(async(req,res)=>{
         const {model,texts}=body;
         if(!Array.isArray(texts)||texts.length>512||texts.some(t=>typeof t!=='string')||texts.reduce((n,t)=>n+Buffer.byteLength(t),0)>4*1024*1024)throw new LibraryError('Invalid token-count batch',400);
         if(promptCounting||typeof model!=='string'||model.length>200){json(res,200,{status:'fallback'});return}
-        promptCounting=true;
+        promptCounting=true;const promptTokenizer=createIsolatedTokenizer();
         const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort(new Error('Token count observer detached'))};
         res.once('close',closed);
         try{if(res.destroyed)closed();const measured=await promptTokenizer.measure(model,texts.map(content=>({role:'system',content})),[],{signal:controller.signal});if(!res.destroyed)json(res,200,measured.status==='local-text'?{status:'local-text',engine:measured.engine,approximate:measured.approximate,counts:measured.blocks.map(x=>x.tokens)}:{status:'fallback'})}
-        catch(e){if(!controller.signal.aborted)throw e}finally{res.removeListener('close',closed);promptCounting=false}
+        catch(e){if(!controller.signal.aborted)throw e}finally{res.removeListener('close',closed);promptTokenizer.close();promptCounting=false}
         return;
        }
        if(id==='preview'){

@@ -193,11 +193,11 @@ function showPanelError(id,diagnostic){
 function show(id,remember=true,diagnostic=null){
  if(id==='memory'||id==='palimpest')stopBackgroundChronicle();
  const editing=content.querySelector('.identity-view,.spectrum-view,.regex-studio');if(editing?.starlightDirty?.()){void editing.starlightFlush().then(()=>{if(editing.isConnected)show(id,remember,diagnostic)}).catch(()=>{});return}
- editing?.starlightCleanup?.();finishPanelReorder();
+ editing?.starlightCleanup?.();content.querySelector('.obs-view')?.starlightCleanup?.();finishPanelReorder();
  if(id!=='appearance'&&!catalog[id])return;if(remember&&!panel.open)lastTrigger=document.activeElement;const switching=panel.open&&panel.dataset.section!==id,opening=!panel.open,previousScroll=!opening&&!switching?content.scrollTop:0;panelEpoch++;panelMotion?.cancel();panelMotion=null;
  if(!panel.open)panelTrail.length=0;else if(switching&&!returningPanel&&panelDescriptor){panelTrail.push({...panelDescriptor,scroll:content.scrollTop});if(panelTrail.length>12)panelTrail.shift()}panelDescriptor={id,diagnostic};
  delete content.dataset.velvetScroll;delete content.dataset.panelPending;content.removeAttribute('aria-busy');content.replaceChildren();panel.dataset.section=id;$('panel-kicker').textContent=id==='appearance'?'APPEARANCE STUDIO':'STARLIGHT CONSTELLATIONS';$('panel-title').textContent=id==='appearance'?'Appearance Studio':catalog[id];$('panel-title').title=$('panel-title').textContent;
- const staged=['regex','prompt','observatory','providers','migration'].includes(id);const ready=[];let placeholder=null;const stage=fn=>{try{ready.push(Promise.resolve(fn()))}catch(error){ready.push(Promise.reject(error))}};
+ const staged=['regex','prompt','providers','migration'].includes(id);const ready=[];let placeholder=null;const stage=fn=>{try{ready.push(Promise.resolve(fn()))}catch(error){ready.push(Promise.reject(error))}};
  if(staged){content.dataset.panelPending='true';content.setAttribute('aria-busy','true');placeholder=el('p','panel-note panel-loading-label','Загрузка…');placeholder.setAttribute('role','status');content.append(placeholder)}
  try{if(id==='appearance')appearance();else{
  
@@ -213,7 +213,7 @@ function show(id,remember=true,diagnostic=null){
  if(id==='memory'||id==='palimpest')mountMemory(content,id);
  if(id==='summary')mountSummary(content,()=>show('providers',false),()=>show('palimpest',false));
  if(id==='providers')stage(()=>mountConnections(content,currentStory()));
- if(id==='observatory'){stage(()=>mountObservatory(content,currentStory()));const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
+ if(id==='observatory'){void mountObservatory(content,currentStory());const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
  if(id==='migration')stage(()=>mountMigration(content));
  if(id==='starbridge')mountStarbridge(content,{currentStory,flushIdentityEdits});
  if(id==='backup'){mountSettingsCheckpoint(content,{currentStory,saveSpectrum,saveMemory,flushIdentityEdits});mountBackups(content,()=>show('migration',false))}
@@ -263,7 +263,7 @@ eventSource.on(nexus_events.STORY_VIEW_CHANGED,detail=>{if(backgroundChronicle&&
 eventSource.on(event_types.GENERATION_STARTED,()=>stopBackgroundChronicle());
 document.addEventListener('starlight:quick-reply-settings',()=>show('automation',false));
 document.addEventListener('starlight:regex-diagnostic',e=>show('regex',false,e.detail?.refs??[]));
-document.querySelectorAll('[data-panel]').forEach(n=>n.addEventListener('click',()=>show(n.dataset.panel)));$('panel-close').onclick=closeAssistantPanel;$('panel-orbit-close').onclick=backPanel;panel.addEventListener('cancel',e=>{e.preventDefault();backPanel()});panel.addEventListener('click',e=>{if(e.target===panel)backPanel()});panel.addEventListener('close',()=>{if(panel.open)return;delete content.dataset.panelPending;content.removeAttribute('aria-busy');content.replaceChildren();finishPanelReorder();panelTrail.length=0;panelDescriptor=null;panelEpoch++;panelMotion?.cancel();panelMotion=null;if(lastTrigger?.isConnected)lastTrigger.focus({preventScroll:true})});
+document.querySelectorAll('[data-panel]').forEach(n=>n.addEventListener('click',()=>show(n.dataset.panel)));$('panel-close').onclick=closeAssistantPanel;$('panel-orbit-close').onclick=backPanel;panel.addEventListener('cancel',e=>{e.preventDefault();backPanel()});panel.addEventListener('click',e=>{if(e.target===panel)backPanel()});panel.addEventListener('close',()=>{if(panel.open)return;content.querySelector('.obs-view')?.starlightCleanup?.();delete content.dataset.panelPending;content.removeAttribute('aria-busy');content.replaceChildren();finishPanelReorder();panelTrail.length=0;panelDescriptor=null;panelEpoch++;panelMotion?.cancel();panelMotion=null;if(lastTrigger?.isConnected)lastTrigger.focus({preventScroll:true})});
 function showHome(){
  if(document.body.dataset.reader==='open')return;selectedCharacter=null;$('character-defs').hidden=true;$('cancel').hidden=true;
  const canvas=$('canvas');canvas.style.height='auto';canvas.replaceChildren($('demo').content.cloneNode(true));

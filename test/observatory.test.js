@@ -242,3 +242,11 @@ test('shadow audit view survives follow-up recovery, other chats, and the 60-row
  assert(result.shadowAuditRows.every(r=>r.story===story&&r.budget.shadowKeysOfferStatus==='no-eligible-source'));
  assert.equal(result.shadowAuditRows[0].id.startsWith('1700000000013-'),true);
 });
+
+test('abandoned journal reads are cancelled without affecting later requests',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-obs-cancel-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const o=createObservatory(root),controller=new AbortController();
+ controller.abort();
+ await assert.rejects(o.list('',{signal:controller.signal}),{name:'AbortError'});
+ assert.equal((await o.list('')).retained,0);
+});

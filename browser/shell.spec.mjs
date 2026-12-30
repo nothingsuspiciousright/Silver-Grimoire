@@ -686,3 +686,42 @@ test('a stalled update check can be cancelled without waiting for the server or 
   await expect(page.getByText('Проверка отменена. Код не изменён.',{exact:true})).toBeVisible();
  }finally{release()}
 });
+
+test('Observatory controls appear while the journal is stalled and refresh recovers',async({page})=>{
+ await page.goto('/');
+ let causeReply,first=true;
+ const gate=new Promise(resolve=>{causeReply=resolve});
+ await page.route('**/api/observatory?story=*',async route=>{
+  if(first){first=false;await gate;}
+  try{await route.fulfill({json:{retained:0,rows:[],totals:{}}})}catch{}
+ });
+ await page.locator('#orbit-toggle').click();
+ await page.locator('#orbit-menu button.arcana-action[data-panel="observatory"]').click();
+ const obs=page.locator('.obs-view');
+ await expect(obs.getByRole('button',{name:'↻ Обновить',exact:true})).toBeVisible();
+ await expect(obs.getByText('Чтение локального журнала…',{exact:true})).toBeVisible();
+ await expect(obs.locator('.obs-exports > summary')).toBeVisible();
+ await obs.getByRole('button',{name:'↻ Обновить',exact:true}).click();
+ await expect(obs.locator('.obs-history')).toBeVisible();
+ causeReply();
+ await expect(obs.getByText('Чтение локального журнала…',{exact:true})).toHaveCount(0);
+});
+
+test('saved request usage is visible before a stalled historical snapshot returns',async({page})=>{
+ await page.goto('/');
+ let release;
+ const gate=new Promise(resolve=>{release=resolve});
+ await page.route('**/api/observatory/record?audit=*',async route=>{
+  await gate;try{await route.fulfill({json:{id:'fixture',status:'saved',usage:{completion_tokens:6354,reasoning_tokens:75}}})}catch{}
+ });
+ await page.evaluate(async()=>{
+  const {openMessageItemization}=await import('/observatory.js');
+  openMessageItemization({id:9,model:'gemini-4-carbon',auditId:'fixture',usage:{completion_tokens:6354,reasoning_tokens:75}});
+ });
+ const d=page.locator('#message-itemization');
+ await expect(d.getByText('Расход из сохранённого сообщения.',{exact:false})).toBeVisible();
+ await expect(d.getByText((6354).toLocaleString('ru-RU'),{exact:true})).toBeVisible();
+ await expect(d.getByText('75',{exact:true})).toBeVisible();
+ release();
+ await expect(d.getByText('Исторический снимок выбранного запроса.',{exact:false})).toBeVisible();
+});

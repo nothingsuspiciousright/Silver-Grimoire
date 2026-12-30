@@ -15,7 +15,7 @@ export function providerPostTokenUsage(row){
 }
 const keyFor=(row,model)=>typeof model==='string'&&model.trim()&&model.length<=200&&typeof row?.text==='string'&&row.text.length<=64000&&!row.temporary&&!row.error&&!row.assistantWelcome?model+'\0'+row.text:null;
 const validCount=n=>Number.isSafeInteger(n)&&n>=0;
-export function createPostTokenCounter({collect,measure,onUpdate=()=>{},delay=400,deadline=8000,maxRows=4,maxChars=64000,maxEntries=96,maxCacheBytes=2*1024*1024}={}){
+export function createPostTokenCounter({collect,measure,onUpdate=()=>{},onSettled=()=>{},delay=400,deadline=8000,maxRows=4,maxChars=64000,maxEntries=96,maxCacheBytes=2*1024*1024}={}){
  const cache=new Map(),failed=new Set();let bytes=0,failedBytes=0,timer=null,flight=null,revision=0;
  const read=(row,model)=>{const key=keyFor(row,model);if(key===null||!cache.has(key))return null;const item=cache.get(key);cache.delete(key);cache.set(key,item);return item};
  const save=(key,result)=>{
@@ -43,7 +43,7 @@ export function createPostTokenCounter({collect,measure,onUpdate=()=>{},delay=40
    let at=0;for(const x of batch)save(x.key,{total:r.counts[at++],recap:x.recap?r.counts[at++]:null,engine:r.engine,approximate:r.approximate===true});
    onUpdate();
   }catch{if(stamp===revision&&(!controller.signal.aborted||expired))for(const x of batch)fail(x.key)}
-  finally{clearTimeout(timeout);if(flight===job)flight=null;schedule()}
+  finally{clearTimeout(timeout);if(flight===job)flight=null;if(stamp===revision)onSettled();schedule()}
  }
  function cancel({retryFailures=false}={}){revision++;clearTimeout(timer);timer=null;if(retryFailures){failed.clear();failedBytes=0}flight?.controller.abort()}
  return {read,schedule,cancel};

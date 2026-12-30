@@ -129,7 +129,7 @@ for(const mode of ['story','book'])test('reverse scrolling through mixed-length 
  expect(await page.locator('.message').count()).toBeLessThanOrEqual(40);
 });
 
-test('post token labels use bounded local model counts and preserve each swipe provider usage',async({page})=>{
+test('post token labels count only on explicit click and preserve each swipe provider usage',async({page})=>{
  const requests=[],errors=[];
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/api/spectrum/tokens',async route=>{
@@ -142,10 +142,16 @@ test('post token labels use bounded local model counts and preserve each swipe p
  for(let i=1;i<100;i++)rows.push({name:'Narrator',mes:'<ru>Scene '+i+'</ru>',extra:{model:'gemini-4-carbon'}});
  await open(page,Buffer.from(rows.map(r=>JSON.stringify(r)).join('\n')));
  const post=row(page,1),original='≈'+raw.length*2+'t (recap: ≈'+('Recap A.'.length*2)+'t)';
+ await expect(post.locator('.post-provider-tokens')).toHaveText('API: 8058t');
+ await page.waitForTimeout(600);expect(requests).toHaveLength(0);
+ await post.locator('.post-tokens').click();
  await expect(post.locator('.post-tokens')).toHaveText(original);
  await expect(post.locator('.post-tokens')).toHaveAttribute('title',/Gemma/);
  await expect(post.locator('.post-provider-tokens')).toHaveText('API: 8058t');
  await post.getByRole('button',{name:'Следующий вариант'}).click();
+ await expect(post.locator('.post-provider-tokens')).toHaveText('API: 2222t');
+ await page.waitForTimeout(600);expect(requests).toHaveLength(1);
+ await post.locator('.post-tokens').click();
  await expect(post.locator('.post-tokens')).toHaveText('≈'+alt.length*2+'t');
  await expect(post.locator('.post-provider-tokens')).toHaveText('API: 2222t');
  await post.getByRole('button',{name:'Предыдущий вариант'}).click();

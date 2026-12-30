@@ -1,3 +1,4 @@
+import {fetchDiagnostic} from './observatory-fetch.js';
 import {previewSwipeMagic} from './narrative-magic.js';
 import {panelPaint} from './loading.js';
 import {reasoningBudgetNote} from './reasoning-capabilities.js';
@@ -9,7 +10,7 @@ const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cl
 const button=(t,fn)=>{const b=el('button','',t);b.type='button';b.onclick=fn;return b};
 const fmt=v=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('ru-RU'):'—';
 const fields={prompt_tokens:'Вход',completion_tokens:'Выход (по API)',total_tokens:'Всего',cached_tokens:'Кеш',cache_creation_tokens:'Создание кеша',reasoning_tokens:'Рассуждения',tool_input_tokens:'Входные данные инструмента'};
-async function get(path,story){const r=await fetch('/api/observatory'+path+'?story='+encodeURIComponent(story??''),{headers:{'X-Starlight-Import':'1'}});if(!r.ok)throw Error('Observatory · HTTP '+r.status);return r.json()}
+function get(path,story,signal){return fetchDiagnostic('/api/observatory'+path+'?story='+encodeURIComponent(story??''),{signal})}
 function line(host,key,value){const row=el('div','obs-line');row.append(el('span','',key),el('span','',value));host.append(row);return row}
 function download(data,filename='starlight-observatory.json'){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 // Explain what each existing export can diagnose, without opening it or making a request.
@@ -89,10 +90,10 @@ export function cancelOrbitContext(){
 }
 export async function observeStory(story,force=false){
  const same=current?.id===story?.id&&current?.revision===story?.revision;
- if(same&&(!force||observing?.story===story?.id&&observing?.revision===story?.revision))return;cancelOrbitContext();current=story;local=null;last=null;lastConfirmed=null;orbitState='';orbitRequest++;const n=++epoch;paintCounter();
+ if(same&&(!force||observing?.story===story?.id&&observing?.revision===story?.revision))return;observing?.controller.abort();cancelOrbitContext();current=story;local=null;last=null;lastConfirmed=null;orbitState='';orbitRequest++;const n=++epoch;paintCounter();
  if(!story)return;
- const request={story:story.id,revision:story.revision};observing=request;
- try{const data=await get('',story.id);if(n!==epoch)return;last=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode))??null;lastConfirmed=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)&&Number.isSafeInteger(r.usage?.cached_tokens)&&r.usage.cached_tokens>=0)??null;paintCounter()}catch{}finally{if(observing===request)observing=null}
+ const request={story:story.id,revision:story.revision,controller:new AbortController()};observing=request;
+ try{const data=await get('',story.id,request.controller.signal);if(n!==epoch)return;last=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode))??null;lastConfirmed=data.rows?.find(r=>['send','reply','regenerate','continue','opening'].includes(r.mode)&&Number.isSafeInteger(r.usage?.cached_tokens)&&r.usage.cached_tokens>=0)??null;paintCounter()}catch{}finally{if(observing===request)observing=null}
 }
 export function observePreview(v){
  if(!current||v.versions?.story!==current.id||v.versions?.revision!==current.revision)return;
@@ -300,7 +301,10 @@ export function mountObservatory(parent,story){
  const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'),el('p','panel-note','Экспорт локальный: отчёт сам никуда не отправляется. Перед передачей даже числового отчёта проверь названия, адреса и другие метаданные.'));root.append(bar,status,body,exports);parent.append(root);
  const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Включить Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Включить Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики. Медленный терминал не блокирует генерацию; при переполнении буфера часть вывода может быть пропущена.'),traceStatus);root.insertBefore(trace,body);
  toggle.onchange=()=>{try{setConsoleTrace(toggle.checked);traceStatus.textContent=toggle.checked?'✧ Console Trace включён для подключений':'Console Trace выключен'}catch(error){toggle.checked=consoleTraceEnabled();traceStatus.textContent=error.message}};
- let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false;
+ let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false,journalController=null;
+ status.setAttribute('role','status');
+ root.starlightCleanup=()=>{seq++;journalController?.abort();contextTicket++;if(contextBusy)cancelOrbitContext()};
+
  function paintLocalContext(){
   if(!contextHost?.isConnected||all||!story)return;
   const finish=panelPaint(contextHost);contextHost.replaceChildren();
@@ -309,8 +313,9 @@ export function mountObservatory(parent,story){
   else {const card=el('section','panel-card');card.append(el('h3','','Текущий локальный контекст'),el('p','panel-note',contextBusy?'Локальный расчёт…':'Нет снимка запроса. Нажми «Рассчитать контекст».'));contextHost.append(card)}
   finish();
  }
- const refresh=async()=>{const n=++seq;status.textContent='Чтение локального журнала…';try{
- const data=await get('',all?null:story?.id);if(!root.isConnected||n!==seq)return;
+ const refresh=async()=>{const n=++seq;journalController?.abort();const controller=new AbortController();journalController=controller;
+ status.textContent='Чтение локального журнала…';try{
+ const data=await get('',all?null:story?.id,controller.signal);if(!root.isConnected||n!==seq)return false;
  const finish=panelPaint(body);status.textContent='Последние '+data.retained+' записей · максимум 500 на сервере';body.replaceChildren();
  // Keep this control above the expanded context, including when the in-memory capture is absent.
  const group=el('section','panel-card obs-payload-inline'),area=el('textarea',''),note=el('p','panel-note','Содержит историю и может содержать изображения. Не публикуй без проверки. Ключ в тело не записан.'),result=el('div','obs-payload-result'),feedback=el('p','panel-note');
@@ -376,9 +381,10 @@ export function mountObservatory(parent,story){
  for(const [schema,t] of Object.entries(data.totals)){totals.append(el('h4','',schema+' · '+t.requests+' запросов'));line(totals,'Сохранено / вспом. / ошибки / прочие',t.saved+' / '+(t.completed??0)+' / '+t.errors+' / '+t.unfinished);for(const [k,v] of Object.entries(fields)){const a=t.fields[k];line(totals,v,a.known?fmt(a.sum)+' ('+a.known+'/'+t.requests+')':'—')}}body.append(totals);
 
  const history=el('details','panel-card obs-history'),seen=new Set([latestNarrative?.id,latestAudit?.id,latestShadowAudit?.id].filter(Boolean)),older=data.rows.filter(r=>!seen.has(r.id));history.append(el('summary','','Другие запросы · '+older.length));let historyMounted=false;history.ontoggle=()=>{if(!history.open||historyMounted)return;historyMounted=true;for(const row of older)rowCard(row,history)};body.append(history);
- const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)),reportHelp('journal'));body.append(tools);finish();
+ const tools=el('details','panel-card obs-advanced');tools.append(el('summary','','Расширенная диагностика'));const comparison=el('details','panel-card');comparison.append(el('summary','','Сравнить запросы A/B'));let compared=false;comparison.ontoggle=()=>{if(comparison.open&&!compared){compared=true;void mountComparison(comparison,story)}};tools.append(comparison,button('Экспорт числового журнала',()=>download(data)),reportHelp('journal'));body.append(tools);finish();return true;
 
- }catch(e){if(n===seq)status.textContent=e.message}};
+ }catch(e){if(n===seq&&root.isConnected)status.textContent=e.message;return false}
+ finally{if(journalController===controller)journalController=null}};
  bar.append(button('↻ Обновить',refresh),button('Все запросы / эта история',()=>{all=!all;refresh()}));
  exports.append(button('✧ Экспорт диагностики кеша · TXT',async()=>{
   try{
@@ -437,7 +443,7 @@ export function mountObservatory(parent,story){
  if(story)bar.append(contextButton);
  // The journal and panel loader must never wait for a full compiler/tokenizer pass.
  // Repaint just the context section when the local calculation is ready.
- return (async()=>{await refresh();if(root.isConnected&&story&&current?.id===story.id&&current?.revision===story.revision&&!local)void calculateContext()})();
+ return (async()=>{if(await refresh()&&root.isConnected&&story&&current?.id===story.id&&current?.revision===story.revision&&!local)void calculateContext()})();
 }
 
 // Read-only, local inspection; never calls the provider or changes the story.
@@ -527,11 +533,11 @@ export function openMessageItemization(row,story=null){
   if(row.generationIdentity?.persona)line(identity,'Персона',row.generationIdentity.persona+(row.generationIdentity.facet?' · '+row.generationIdentity.facet:''));
   if(Number.isFinite(row.generationMs))line(identity,'Время генерации',(row.generationMs/1000).toFixed(1)+' с');
   body.append(identity);if(story?.id&&Number.isSafeInteger(story.revision))body.append(historyCopyCard(story));body.append(note,content);dialog.append(top,body);document.body.append(dialog);
-  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
-  function paint(record){
+  const controller=new AbortController();dialog.addEventListener('close',()=>{controller.abort();dialog.remove()},{once:true});dialog.showModal();
+  function paint(record,pending=false){
    if(!dialog.open||!dialog.isConnected)return;
    content.replaceChildren();
-   note.textContent=record?'Исторический снимок выбранного запроса. Локальные оценки и usage провайдера показаны раздельно.': 'Полный исторический снимок недоступен. Показаны только сохранённые метаданные этого сообщения; текущий промпт не подставляется.';
+   note.textContent=record?'Исторический снимок выбранного запроса. Локальные оценки и usage провайдера показаны раздельно.':pending?'Расход из сохранённого сообщения. Чтение полного исторического снимка…': 'Полный исторический снимок недоступен. Показаны только сохранённые метаданные этого сообщения; текущий промпт не подставляется.';
    const usage=record?.usage??row.usage??{},card=el('section','panel-card');card.append(diagnosticHeading('h3','✧ API · фактический расход',()=>completionDiagnostic(record??{id:row.auditId,model:row.model,startedAt:row.date,finish:row.finishReason,usage,preset:row.generationPreset,durationMs:row.generationMs})));
    if(record?.protocol)line(card,'Протокол',record.protocol);
    if(record?.geminiPartsMode)line(card,'Gemini Parts',record.geminiPartsMode);
@@ -548,8 +554,9 @@ export function openMessageItemization(row,story=null){
    line(chart,'Всего в промпте (оценка)','≈ '+fmt(b.estimated));line(chart,'Максимальный вход',fmt(b.available));line(chart,'Контекст модели',fmt(b.context));line(chart,'Резерв ответа',fmt(b.output));line(chart,'История · вошло / исключено',fmt(b.kept)+' / '+fmt(b.dropped));line(chart,'Токенизатор',b.tokenizer??b.method??'—');content.append(chart);
    if(record.savings)budgetCard(content,b,record.savings,'✧ Экономия и целостность архива',{savingsOnly:true,collapsed:true});
   }
-  if(!row.auditId){paint(null);return}
-  fetch('/api/observatory/record?audit='+encodeURIComponent(row.auditId),{headers:{'X-Starlight-Import':'1'}}).then(async r=>r.ok?await r.json():null).then(v=>paint(v?.id===row.auditId&&v.status==='saved'?v:null)).catch(()=>paint(null));
+  paint(null,!!row.auditId);
+  if(!row.auditId)return;
+  fetchDiagnostic('/api/observatory/record?audit='+encodeURIComponent(row.auditId),{signal:controller.signal}).then(v=>paint(v?.id===row.auditId&&v.status==='saved'?v:null)).catch(()=>paint(null));
  }
 
  // Copy only the loaded historical snapshot, never recompile or refetch it.

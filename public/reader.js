@@ -1,4 +1,4 @@
-import {createPostTokenCounter,localPostTokenLabel,providerPostTokenUsage} from './reader-token-counts.js';
+import {createPostTokenCounter,localPostTokenLabel,providerPostTokenUsage,postTokenTexts} from './reader-token-counts.js';
 import {selectedConnection} from './connections.js';
 import {syncSoundscapeScene} from './soundscape.js';
 import {syncOriginalWeather,syncStillWeather,enabledWeatherKinds} from './original-weather.js';
@@ -339,35 +339,43 @@ export function refreshIdentityPortrait(storyId,role,portrait){
  for(const [id,node] of nodes){const row=liveRow(id)||cache.get(id);if(row?.role===role)updatePortrait(node,row)}
  return true;
 }
-// Read only the currently visible, committed variants, after scrolling
-// and generation settle. The bounded result cache survives reader reopen.
+// Local token counting is explicit. Never start a tokenizer because the
+// reader scrolled, opened a story, switched a model or finished a generation.
 const tokenModel=row=>row.model||(working?.id?selectedConnection(working.id)?.model:'')||'';
 function tokenReaderBusy(){return !!live||!!working?.swipeState?.({id:Math.max(0,sourceCount-1),role:'assistant'})?.busy}
+let requestedPost=null;
 function tokenRows(){
- if(!count||document.hidden||view.dataset.scrolling==='true'||mode.value==='book'||tokenReaderBusy())return [];
- const top=logicalTop(),a=Math.max(firstVisible(),rowAt(prefix,top)),b=Math.min(sourceCount,rowAt(prefix,top+view.clientHeight)+1),rows=[];
- for(let id=a;id<b;id++){const row=cache.get(id);if(row&&nodes.has(id))rows.push({row,model:tokenModel(row)})}
- return rows;
+ if(!requestedPost||!count||document.hidden||mode.value==='book'||tokenReaderBusy())return [];
+ const row=cache.get(requestedPost.id);
+ return row&&nodes.has(row.id)&&row.text===requestedPost.text&&tokenModel(row)===requestedPost.model?[{row,model:requestedPost.model}]:[];
 }
 function paintPostTokens(node,row){
- const value=postTokenCounter.read(row,tokenModel(row));
+ const value=postTokenCounter.read(row,tokenModel(row)),eligible=!!tokenModel(row)&&typeof row.text==='string'&&row.text.length<=64000&&!row.temporary&&!row.error&&!row.assistantWelcome;
  node.textContent=value?localPostTokenLabel(value):row.tokenLabel||'≈ t';
- node.title=value?value.engine+' · локальный подсчёт исходного текста (рекап уже включён в итог); не серверный usage.':'Оценка по длине текста, не токенизатор модели';
+ node.title=value?value.engine+' · локальный подсчёт исходного текста (рекап уже включён в итог); не серверный usage.':'Оценка по длине текста, не токенизатор модели'+(eligible?' · нажми для локального подсчёта':'');
+ if(eligible){node.setAttribute('role','button');node.tabIndex=0;node.setAttribute('aria-label',node.textContent+' · посчитать токены локально')}
 }
 function refreshPostTokens(){for(const [id,node] of nodes){const row=cache.get(id),label=node.querySelector('.post-tokens');if(row&&label&&node.dataset.temporary!=='true')paintPostTokens(label,row)}}
-const postTokenCounter=createPostTokenCounter({collect:tokenRows,onUpdate:refreshPostTokens,measure:async(model,texts,signal)=>{
+const postTokenCounter=createPostTokenCounter({collect:tokenRows,maxRows:1,delay:0,onSettled:()=>{requestedPost=null;refreshPostTokens()},measure:async(model,texts,signal)=>{
  const r=await fetch('/api/spectrum/tokens',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({model,texts}),signal});
  if(!r.ok)throw Error('Local tokenizer unavailable');return r.json();
 }});
-document.addEventListener('starlight:connections',()=>{postTokenCounter.cancel({retryFailures:true});refreshPostTokens();postTokenCounter.schedule()});
-document.addEventListener('starlight:swipe-state',()=>{if(tokenReaderBusy())postTokenCounter.cancel();else postTokenCounter.schedule()});
+function cancelPostTokens(options){requestedPost=null;postTokenCounter.cancel(options)}
+function requestPostTokens(row){
+ if(tokenReaderBusy()||document.hidden||mode.value==='book'||row.temporary||row.error||row.assistantWelcome||!tokenModel(row)||postTokenCounter.read(row,tokenModel(row)))return;
+ const {raw,recap}=postTokenTexts(row.text);if(raw.length+recap.length>64000)return;
+ if(requestedPost?.id===row.id&&requestedPost.text===row.text&&requestedPost.model===tokenModel(row))return;
+ cancelPostTokens({retryFailures:true});requestedPost={id:row.id,text:row.text,model:tokenModel(row)};postTokenCounter.schedule();
+}
+document.addEventListener('starlight:connections',()=>{cancelPostTokens({retryFailures:true});refreshPostTokens()});
+document.addEventListener('starlight:swipe-state',()=>{if(tokenReaderBusy())cancelPostTokens()});
 function makeRow(row){
  const el=document.createElement('article');el.className='message '+row.role;el.dataset.id=row.id;el.dataset.chosen=String(row.chosen??0);if(working?.assistant)row={...row,assistant:true};
  const heading=textEl('div','heading',''),top=textEl('div','post-top',''),name=textEl('span','post-name',row.name);top.append(name);
  const meta=textEl('div','post-meta','');
  const date=row.date?new Date(row.date):null;const dateLabel=date&&!Number.isNaN(date.getTime())?date.toLocaleString():row.date;
  if(dateLabel)meta.append(textEl('span','post-date','✧ '+dateLabel));
- const tokens=textEl('span','post-tokens','');paintPostTokens(tokens,row);meta.append(tokens);const usage=providerPostTokenUsage(row);if(usage){const provider=textEl('span','post-provider-tokens',usage.label);provider.title=usage.title;meta.append(provider)}
+ const tokens=textEl('span','post-tokens','');paintPostTokens(tokens,row);tokens.onclick=()=>requestPostTokens(row);tokens.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();requestPostTokens(row)}};meta.append(tokens);const usage=providerPostTokenUsage(row);if(usage){const provider=textEl('span','post-provider-tokens',usage.label);provider.title=usage.title;meta.append(provider)}
  if(row.model){const label=textEl('span','post-model',row.model);if(row.impersonate)label.title=row.impersonateEdited?'Имперсонейт · отредактированная реплика':'Модель Имперсонейта';meta.append(label)}else if(row.role==='assistant')meta.append(textEl('span','post-model','Модель неизвестна'));
  if(working&&row.role==='assistant'&&!row.assistantWelcome&&!row.temporary&&!row.error&&mode.value!=='book'){
   const star=textEl('button','post-itemization','✧');star.type='button';star.title='Состав запроса · сообщение #'+(row.id+1);star.setAttribute('aria-label','Статистика запроса');star.onclick=()=>working?.action('itemization',row);meta.querySelector('.post-model').append('\u00a0',star);
@@ -450,7 +458,7 @@ export function beginLive(kind,draft,model,stream=true,targetRow=null){
  if(!working||!worker||(!sourceCount&&!['opening','send'].includes(kind)))return false;
  if(targetRow&&(kind!=='continue'||!Number.isInteger(targetRow.id)||targetRow.id<0||targetRow.id>=sourceCount||targetRow.role!=='assistant'))return false;
  canvas.querySelector('.character-empty-state')?.remove();
- postTokenCounter.cancel();discardLive(false);
+ cancelPostTokens();discardLive(false);
  const anchor=captureAnchor(prefix,logicalTop()),oldHeights=heights;
  live={kind,draft,model,poetry:stream===false?createVerseSequence():null,text:'',failure:'',date:new Date().toISOString(),base:targetRow??cache.get(sourceCount-1),...(targetRow?{target:targetRow.id}:{}),anchor,originalHeights:oldHeights.slice(),folds:new Set()};
  count=sourceCount+(kind==='opening'||kind==='reply'?1:kind==='send'?2:0);heights=new Float64Array(count);heights.set(oldHeights);if(kind==='send'){heights[sourceCount]=140+(sourceCount===0?EPIGRAPH:0);heights[sourceCount+1]=160}else if(kind==='opening'){heights[0]=160+EPIGRAPH}else if(kind==='reply'){heights[sourceCount]=160}else{const at=live.target??count-1;heights[at]=targetRow?oldHeights[at]:160;remove(at)}
@@ -603,7 +611,7 @@ function syncHeaderWeather(){
  syncStillWeather(visible.map(v=>v.h),next,{scrolling});
 }
 new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['data-weather-mode','data-weather-effects','data-disabled-weather-effects','data-motion','data-reading','data-theme']});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){postTokenCounter.cancel();activeWeather?.removeAttribute('data-weather-active');activeWeather=null;syncOriginalWeather(null);syncStillWeather([],null)}else schedule()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelPostTokens();activeWeather?.removeAttribute('data-weather-active');activeWeather=null;syncOriginalWeather(null);syncStillWeather([],null)}else schedule()});
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',schedule);
 
 function render(){
@@ -648,7 +656,6 @@ function render(){
   for(const x of needed)pending.set(x.id,rid);
   metrics.requests++;worker.postMessage({type:'window',epoch,request:rid,items:needed});
  }
- postTokenCounter.schedule();
  const keep=new Set(ids);if(live&&live.kind!=='send')keep.add(sourceCount-1);const bytes=trimCache(cache,keep);
  metrics.maxDom=Math.max(metrics.maxDom,nodes.size);metrics.maxCache=Math.max(metrics.maxCache,cache.size);metrics.maxBytes=Math.max(metrics.maxBytes,bytes);
  const label=(position+1)+' / '+count;if($('position').textContent!==label)$('position').textContent=label;
@@ -658,7 +665,7 @@ function render(){
  clearTimeout(saveTimer);saveTimer=setTimeout(save,300);
 }
 function reset(){
- postTokenCounter.cancel({retryFailures:true});
+ cancelPostTokens({retryFailures:true});
  clearComposerFrost();savedComposerCold=false;composerSceneTicket++;liveSceneText=null;liveSceneCold=null;
  clearStatus();
  expandedHistory=false;recentControl.hidden=true;clearErase();closeMargin();closePostMenu();
