@@ -299,6 +299,21 @@ async function mountComparison(host,story){
 export function mountObservatory(parent,story){
  const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'),el('p','panel-note','Экспорт локальный: отчёт сам никуда не отправляется. Перед передачей даже числового отчёта проверь названия, адреса и другие метаданные.'));root.append(bar,status,body,exports);parent.append(root);
  const runtimeStatus=el('p','panel-note');runtimeStatus.setAttribute('role','status');
+ const pauseStatus=el('p','panel-note');pauseStatus.setAttribute('role','status');
+ let paused=null,pauseBusy=false;
+ async function pauseRequest(value){
+  const init={headers:{'X-Starlight-Import':'1'},signal:AbortSignal.timeout(5000)};
+  if(value!==undefined){init.method='POST';init.headers['Content-Type']='application/json';init.body=JSON.stringify({action:'background-pause',paused:value});}
+  const r=await fetch('/api/runtime-watch',init);if(!r.ok)throw Error('HTTP '+r.status);const v=await r.json();if(typeof v.backgroundPaused!=='boolean')throw Error('Обнови сервер');
+  paused=v.backgroundPaused;pauseStatus.textContent=paused?'Фоновые задачи приостановлены до возобновления или перезапуска.':'Фоновые задачи работают.';pauseButton.textContent=paused?'Возобновить фоновые задачи':'Приостановить фоновые задачи';
+ }
+ const pauseButton=button('Проверить фоновые задачи',async()=>{
+  if(pauseBusy)return;pauseBusy=true;pauseButton.disabled=true;
+  try{await pauseRequest(paused===null?undefined:!paused)}catch(e){paused=null;pauseButton.textContent='Проверить фоновые задачи';pauseStatus.textContent='Не удалось подтвердить состояние. '+e.message}
+  finally{pauseBusy=false;pauseButton.disabled=false}
+ });
+ exports.append(el('h3','','✧ Диагностика фоновых задач'),el('p','panel-note','Временный тест: остановить прединдексацию источников, индекс библиотеки и необязательный подсчёт точности кеша. Существующие индексы, Хроника, аудит и обычная генерация не отключаются. Холодный поиск может стать медленнее; после перезапуска режим выключается.'),pauseButton,pauseStatus);
+ exports.addEventListener('toggle',()=>{if(exports.open&&paused===null&&!pauseBusy)void pauseButton.click()});
  exports.append(button('Скачать диагностику зависаний',async()=>{
   try{const r=await fetch('/api/runtime-watch',{headers:{'X-Starlight-Import':'1'},signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP '+r.status);download(await r.json(),'starlight-runtime-watch.json');runtimeStatus.textContent='Локальная диагностика сохранена.'}catch{runtimeStatus.textContent='Сервер не ответил. Повтори после восстановления.'}
  }),el('p','panel-note','Последние задержки интерфейса, сервера и синхронизации моделей. Только числовые метаданные и тип операции; без истории и ключей.'),runtimeStatus);

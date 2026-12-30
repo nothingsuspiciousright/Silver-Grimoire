@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {isolatedTest} from './isolated-server.mjs';
 
-for(const model of ['mock','gemini-4-neon'])test('Astral Orbit shows compiler memory guidance separately · '+model,async({page})=>{
+for(const model of ['mock','gemini-4-neon'])isolatedTest('Astral Orbit shows compiler memory guidance separately · '+model,async({page})=>{
  await page.addInitScript(model=>localStorage.setItem('starlight-connections-v1',JSON.stringify({
   profiles:[{id:'orbit-model',name:'Orbit model',endpoint:'https://example.invalid/v1',model,keyless:true}],selected:'orbit-model',stories:{}
  })),model);
