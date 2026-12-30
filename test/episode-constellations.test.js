@@ -233,3 +233,31 @@ test('independent bilingual clues distinguish rail, music, harbour and infirmary
   assert.equal(episodeConstellations(archive,[],{cues:[cue]}).episodes.size,0,cue);
  }
 });
+
+test('dictionary preflight recognizes exact plain and calendar-labeled recall before the first epoch',async()=>{
+ const {hasSearchableArchiveEpisodes}=await import('../lib/stable-memory.js');
+ const detail='In the workshop, Alice examined a cracked porcelain astrolabe with a missing brass needle [m9–m10].';
+ const volume=body=>({from:1,to:10,text:body});
+ const event='- **March 8, 2005 (Tuesday, fourth period)**: '+detail;
+ assert.equal(hasNumberedEpisodes([volume('### Narrative Chronicle\n\n'+event)]),false);
+ assert.equal(hasSearchableArchiveEpisodes([volume('### Narrative Chronicle\n\n'+event)]),true);
+ const single={id:'date-only',title:'Dated archive',source:Array.from({length:10},(_,i)=>({id:'m'+(i+1),hash:'h'+(i+1)})),...volume('### Narrative Chronicle\n\n'+event)};
+ const entities=[{id:'a',en:'Alice',ru:'Алиса'}];
+ const projection=archiveHandProjection({stableConfig:{living:true}},[{v:single,start:0,end:10}],new Map(),t=>Math.ceil(t.length/3),{primary:'Alice, what happened to the porcelain astrolabe?',sceneText:'Alice is in the workshop.',entities});
+ assert(projection.cards.some(c=>c.archiveFragment&&c.f.text===detail));
+
+ assert.equal(hasSearchableArchiveEpisodes([volume('## Chronicle\n\n- '+detail)]),true);
+ assert.equal(hasSearchableArchiveEpisodes([volume('# Chronicle\n\n## Tuesday, 8 March\n\n'+event)]),true);
+ for(const body of [
+  '### Hidden Knowledge\n\n'+event,
+  '### Narrative Chronicle\n\n### Hidden Knowledge\n\n'+event,
+  '### Narrative Chronicle\n\n#### Unresolved Threads\n\n'+event,
+  '### Narrative Chronicle\n\n'+event.replace('m9–m10','m99'),
+  '### Narrative Chronicle\n\n'+event.replace(' [m9–m10].','.'),
+  '### Narrative Chronicle\n\n'+event.replace('Alice examined','Alice privately concealed'),
+  '### Narrative Chronicle\n\n'+event.replace('Tuesday, fourth period','Tuesday, imagined outcome'),
+  '### Narrative Chronicle\n\n```\n'+event+'\n```'
+ ])assert.equal(hasSearchableArchiveEpisodes([volume(body)]),false,body);
+ assert.equal(hasSearchableArchiveEpisodes([]),false);
+ assert.equal(hasSearchableArchiveEpisodes([volume('# Chronicle\n- **E2 (Dawn)** A quiet morning. [m2]')]),true);
+});

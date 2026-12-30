@@ -18,7 +18,8 @@ async function lab(t,lines){
  const memory=async()=>(await n.memory(id)).memory;
  const act=async action=>{v=await n.mutate(id,{revision:v.revision,op:'memory',action});return memory()};
  const mutate=async op=>{v=await n.mutate(id,{revision:v.revision,...op});return memory()};
- const preview=async()=>s.preview({story:id,revision:v.revision});
+ const preview=async(options={})=>s.preview({story:id,revision:v.revision,...options});
+ t.after(()=>s.resetLinguistics());
  await act({type:'settings',mode:'chronicle',recent:1,budget:24000});
  await act({type:'stable-config',enabled:true,living:true,recallBudget:4000,maxRecall:6});
  await act({type:'evidence-config',genesis:true,anima:true});
@@ -254,4 +255,35 @@ test('Lab: alternate/dream name usage keeps scope, unsupported scope is omitted;
  const entities=[{id:'l',en:'Lyra',ru:'Лира'}];
  for(const scope of ['dream','alternate','flashback']){const c=nominaMarkerCandidates(entries(scope),entities);assert.equal(c.length,1);assert.equal(c[0].scope,scope);assert.equal(c[0].kind,'genesis');}
  assert.equal(nominaMarkerCandidates(entries('unknown'),entities).length,0);
+});
+
+test('Lab: calendar-only first volume invokes the real dictionary for Russian send and swipe before any epoch',async t=>{
+ const detail='Beatrice won a porcelain astrolabe as the prize at the workshop exhibition [m2].';
+ const cue='Беатриса, какой приз ты выиграла?';
+ const x=await lab(t,[
+  envelope('Beatrice / Беатриса entered the workshop.','Beatrice entered the workshop.'),
+  envelope('Beatrice won a porcelain astrolabe as the prize at the workshop exhibition.','Beatrice attended an exhibition.'),
+  envelope('Beatrice returned home.','She returned home.'),
+  envelope('Беатриса стоит у окна.','Beatrice is by the window.')
+ ]);
+ await x.act({type:'stable-config',enabled:false,living:true,recallBudget:4000,maxRecall:3});
+ await x.volume(1,3,'### Narrative Chronicle\n\n- **March 8, 2005 (Tuesday, afternoon)**: '+detail+'\n\n- Beatrice returned home [m3].',[],[{message:1,en:'Beatrice',ru:'Беатриса',quote:'Beatrice',ruQuote:'Беатриса'}]);
+ await x.audit(()=>({}));
+ const original=await x.memory();
+ assert.equal(original.volumes.length,1);assert.equal(original.epochs.length,0);assert.equal(original.stableConfig.enabled,false);
+ const sourceDetail=detail.replace(' [m2].','.');
+ const assertRecall=p=>{
+  assert.equal(p.blocked,false,p.warnings.join('; '));
+  assert(p.messages.some((m,i)=>p.trace[i]?.source?.startsWith('memory:')&&(m.content.includes(detail)||m.content.includes(sourceDetail))&&/m2/.test(m.content)),JSON.stringify(p.memory.evidence?.hand));
+  assert.equal(p.memory.evidence?.hand?.fragmentSelected,1);
+  assert.equal(p.memory.stable?.epochs,0);
+ };
+ assertRecall(await x.preview({draft:cue,generationMode:'send'}));
+ const control=await x.preview({draft:'Беатриса, чай будешь?',generationMode:'send'});
+ assert(!control.messages.some((m,i)=>pSource(control,i)&&(m.content.includes(detail)||m.content.includes(sourceDetail))));
+ function pSource(p,i){return p.trace[i]?.source?.startsWith('memory:')}
+ await x.mutate({op:'append',role:'user',text:cue});
+ await x.mutate({op:'append',role:'assistant',text:envelope('She smiles.','She smiles.')});
+ assertRecall(await x.preview({generationMode:'regenerate',swipe:true}));
+ assert.deepEqual((await x.memory()).volumes,original.volumes);
 });
