@@ -198,27 +198,37 @@ test('global checkpoint can restore an initially absent Chronicle configuration 
  await assert.rejects(n.chronicleSettings.save({revision:1,settings}),e=>e.status===409);
 });
 
-test('experimental shared memory allocator is a local reversible story setting, unaffected by shared configuration',async t=>{
- const root=await mkdtemp(join(tmpdir(),'starlight-shared-allocator-switch-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const n=createNarrative(root,createLibrary(root));let a=await n.create({title:'Try unified',text:'First scene'});const b=await n.create({title:'Leave unchanged',text:'Other scene'});
- await n.chronicleSettings.save({revision:0,settings});
- assert.equal((await n.memory(a.id)).memory.sharedAllocatorEnabled,false);
- a=await n.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'shared-allocator',enabled:true}});
- assert.equal((await n.memory(a.id)).memory.sharedAllocatorEnabled,true);assert.equal((await n.memory(b.id)).memory.sharedAllocatorEnabled,false);
- const reopened=createNarrative(root,createLibrary(root));
- await reopened.chronicleSettings.save({revision:1,settings:{...settings,budget:20000}});
- assert.equal((await reopened.memory(a.id)).memory.sharedAllocatorEnabled,true);
- a=await reopened.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'shared-allocator',enabled:false}});
- assert.equal((await reopened.memory(a.id)).memory.sharedAllocatorEnabled,false);assert.equal((await reopened.snapshot(a.id)).messages,1);assert.equal((await reopened.snapshot(b.id)).revision,b.revision);
-});
-
-test('prevolume note chest is an independent reversible story preference and preserves source rows',async t=>{
- const root=await mkdtemp(join(tmpdir(),'starlight-note-chest-switch-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const n=createNarrative(root,createLibrary(root));let a=await n.create({title:'Try chest',text:'First scene'});const b=await n.create({title:'Leave unchanged',text:'Other scene'});
- assert.equal((await n.memory(a.id)).memory.prevolumeNotesEnabled,false);
- a=await n.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'prevolume-notes',enabled:true}});
- assert.equal((await n.memory(a.id)).memory.prevolumeNotesEnabled,true);assert.equal((await n.memory(b.id)).memory.prevolumeNotesEnabled,false);
- const reopened=createNarrative(root,createLibrary(root));assert.equal((await reopened.memory(a.id)).memory.prevolumeNotesEnabled,true);
- a=await reopened.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'prevolume-notes',enabled:false}});
- assert.equal((await reopened.memory(a.id)).memory.prevolumeNotesEnabled,false);assert.equal((await reopened.snapshot(a.id)).messages,1);assert.equal((await reopened.snapshot(b.id)).revision,b.revision);
+test('Chronicle promotes both memory layers on every roleplay read without rewriting legacy records',async t=>{
+ const {effectiveChronicle}=await import('../lib/chronicle-settings.js');
+ const {emptyMemory}=await import('../lib/memory-core.js');
+ const legacy={...emptyMemory(),mode:'chronicle',sharedAllocatorEnabled:false,prevolumeNotesEnabled:false,shadowRecallKeysEnabled:false,volumes:[{id:'preserved'}],facts:[{id:'fact'}]};
+ const original=JSON.stringify(legacy);
+ for(const shared of [null,{revision:1,settings:validateChronicleSettings({...settings,livingEnabled:true})}]){
+  const effective=effectiveChronicle(legacy,shared);
+  assert.equal(effective.sharedAllocatorEnabled,true);assert.equal(effective.prevolumeNotesEnabled,true);assert.equal(effective.shadowRecallKeysEnabled,false);
+  assert.deepEqual(effective.volumes,legacy.volumes);assert.deepEqual(effective.facts,legacy.facts);assert.equal(JSON.stringify(legacy),original);
+  const off=effectiveChronicle({...legacy,mode:'off',memoryPaused:true},shared);assert.equal(off.mode,'off');assert.equal(off.memoryPaused,true);assert.equal(off.sharedAllocatorEnabled,false);
+ }
+ const root=await mkdtemp(join(tmpdir(),'starlight-chronicle-main-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root)),fresh=await n.create({title:'Fresh RP',text:'Greeting',roleplay:true}),assistant=await n.create({assistant:true});
+ let a=await n.create({title:'Legacy',text:'Existing source'});const b=await n.create({title:'Other',text:'Other scene'});
+ // Existing state was stored with the old false flags before Chronicle mode changed.
+ a=await n.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:16000}});
+ const verify=async (n,v)=>{const m=(await n.memory(v.id)).memory;assert.equal(m.mode,'chronicle');assert.equal(m.sharedAllocatorEnabled,true);assert.equal(m.prevolumeNotesEnabled,true);return m};
+ await verify(n,fresh);await verify(n,a);assert.equal((await n.memory(assistant.id)).memory.mode,'off');
+ assert.equal((await n.memory(b.id)).memory.mode,'off');
+ const originalRows=(await n.snapshot(a.id)).rowIds;
+ for(const type of ['shared-allocator','prevolume-notes']){
+  a=await n.mutate(a.id,{revision:a.revision,op:'memory',action:{type,enabled:false}});await verify(n,a);
+ }
+ assert.deepEqual((await n.snapshot(a.id)).rowIds,originalRows);assert.equal((await n.snapshot(b.id)).revision,b.revision);
+ const shared=await n.chronicleSettings.save({revision:0,settings:{...settings,livingEnabled:true}});
+ assert.equal(shared.settings.livingEnabled,true);
+ const restarted=createNarrative(root,createLibrary(root));await verify(restarted,a);
+ const fork=await restarted.mutate(a.id,{revision:a.revision,op:'branch',message:originalRows[0],title:'Fork'});
+ const clone=await restarted.mutate(a.id,{revision:a.revision,op:'clone',title:'Clone'});
+ await verify(restarted,fork);await verify(restarted,clone);
+ a=await restarted.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'chronicle-enable',enabled:false}});
+ assert.equal((await restarted.memory(a.id)).memory.memoryPaused,true);
+ a=await restarted.mutate(a.id,{revision:a.revision,op:'memory',action:{type:'chronicle-enable',enabled:true}});await verify(restarted,a);
 });

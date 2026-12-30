@@ -82,3 +82,14 @@ test('source-context fallback requires an exact single actor and two independent
  const name=await rankPrevolumeNotes('Ada.',c,{embed,rerank});assert.equal(name.hits.length,0);
  const altered={...c,searchContexts:new Map(c.searchContexts)};altered.searchContexts.set(target.annotation.id,{hash:'stale',text:'Ada North fears the laboratory door.'});const invalid=await rankPrevolumeNotes(query,altered,{embed,rerank});assert.equal(invalid.hits.length,0);
 });
+
+test('normal production Chronicle migration projects the annotation chest on send and swipe; master pause and utilities exclude it',async()=>{
+ const {effectiveChronicle}=await import('../lib/chronicle-settings.js');
+ const legacy={...memory,sharedAllocatorEnabled:false,prevolumeNotesEnabled:false};const before=JSON.stringify(legacy),original=JSON.stringify(rows),standard=effectiveChronicle(legacy,null);
+ for(const mode of ['send','swipe']){
+  const p=compile({...opts,experimentalNoteChest:false,memory:standard,generationType:mode});
+  assert(!p.blocked);const chest=p.messages[p.trace.findIndex(t=>t.source==='memory:prevolume-notes')]?.content??'';assert(chest.includes('laboratory door'));assert(chest.includes('declaredAudience'));assert(p.budget.memoryBudget.delivered<=24000);assert(!p.messages[p.trace.findIndex(t=>t.source==='history:5')].content.includes('<!--SC_MEMORY'));
+ }
+ for(const p of [compile({...opts,experimentalNoteChest:false,memory:standard,utilityMode:'summary'}),compile({...opts,experimentalNoteChest:false,memory:{...standard,mode:'off',memoryPaused:true}})])assert(!p.trace.some(t=>t.source==='memory:prevolume-notes'));
+ assert.equal(JSON.stringify(legacy),before);assert.equal(JSON.stringify(rows),original);
+});

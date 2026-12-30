@@ -144,3 +144,12 @@ test('only independently validated semantic foreground supplies a confidence ran
  const shifted=assess([offer('verified','',[x,y])],{primary:'Alice drinks tea.',scene:'Alice drinks tea.',entities,discontinuity:true})[0].items;
  assert(shifted.every(c=>c.semanticRank===null));assert(shifted.every(c=>!c.eligible));
 });
+
+test('bounded verified seed has low priority, never admits an archive or overrides a discontinuity',()=>{
+ const fact={id:'verified:fact',text:'Ada handed Bea a brass compass.',score:0,tier:1,reviewedSeed:true};
+ const raw={...fact,id:'wp:fact'};
+ const query={primary:'Tea is ready.',scene:'Tea is ready.',entities:[],discontinuity:false};
+ const p=assess([offer('verified','',[fact]),offer('world-pulse','',[raw])],query);assert.equal(p[0].items[0].tier,1);assert.equal(p[0].items[0].eligible,true);assert.equal(p[1].items[0].eligible,false);
+ const shifted=assess([offer('verified','',[fact])],{...query,discontinuity:true});assert.equal(shifted[0].items[0].eligible,false);
+ assert.equal(assess([offer('verified','',[{...fact,eligible:false}])],query)[0].items[0].eligible,false);
+});

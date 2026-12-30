@@ -327,5 +327,11 @@ test('branch at fifth message preserves enabled Chronicle before the first volum
   await expect(page.getByRole('checkbox',{name:'Память включена',exact:true})).toBeChecked();
   const state=await page.evaluate(async()=>{const {currentStory}=await import('/narrative.js');return (await(await fetch('/api/stories/'+currentStory().id+'/memory?view=review',{headers:{'X-Starlight-Import':'1'}})).json()).memory});
   expect(state.mode).toBe('chronicle');expect(state.volumes).toHaveLength(0);expect(state.stableConfig.enabled).toBe(false);expect(state.stableConfig.living).toBe(true);
+  expect(state.sharedAllocatorEnabled).toBe(true);expect(state.prevolumeNotesEnabled).toBe(true);
+  await page.getByText('Расширенные настройки',{exact:true}).click();
+  await page.getByText('✧ Eternal Memory',{exact:true}).click();
+  await expect(page.getByText(/Шкатулка аннотаций\. Штатная часть/)).toBeVisible();
+  await expect(page.getByText(/Единый отбор памяти\. При включённом/)).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:/Единый отбор памяти|Шкатулка аннотаций/})).toHaveCount(0);
  }finally{const now=await(await page.request.get('/api/chronicle/settings',{headers})).json();await post('/api/chronicle/settings',{revision:now.revision,settings:old.settings,checkpointRestore:old.settings===null})}
 });

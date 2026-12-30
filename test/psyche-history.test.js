@@ -47,3 +47,12 @@ test('Psyche preserves current owner and topic cues after the retrieval query gr
  assert.equal(selectPsyche(h,crowded,{...options,sceneCues:['Ada eats breakfast.','An unknown traveller visits the observatory.']}).selected.length,0);
  assert.equal(selectPsyche(h,crowded,{...options,sceneCues:['Ada enters the observatory.'],entities:[{id:'a',en:'Ada'},{id:'b',en:'Ada'}]}).selected.length,0);
 });
+
+test('shared Psyche accepts a distinctive exact owner-topic pair without Nomina, not a bare name or unrelated owner',async()=>{
+ const {assess}=await import('../lib/shared-memory-relevance.js');
+ const h=psycheHistory([{...mk('secret','residue','The compass reminded Ada of a winter crossing.','Ada'),hidden:true,readerVisibility:'withheld'}]);
+ for(const [q,expected] of [['Ada examines the compass.',true],['Ada.',false],['Bea examines the compass.',false],['Ada pours tea.',false]]){
+  const p=selectPsyche(h,q,{measure,budget:2000,sharedAllocator:true,sceneText:q,sceneCues:[q]});const a=assess([p.offer],{primary:q,scene:q,entities:[],discontinuity:false})[0].items.filter(x=>x.eligible);assert.equal(a.length,expected?1:0,q);
+  if(expected){const rendered=p.offer.render(new Set(a.map(x=>x.id)));assert.match(rendered,/"readerVisibility":"withheld"/);assert.match(rendered,/"confirmedKnows":\[\]/);assert.match(rendered,/"privateToCharacters":true/);const shifted=assess([p.offer],{primary:q,scene:q,entities:[],discontinuity:true})[0].items;assert(shifted.every(x=>!x.eligible));}
+ }
+});
