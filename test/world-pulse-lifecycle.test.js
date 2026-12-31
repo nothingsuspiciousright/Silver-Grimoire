@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {replayAnima,animaPrompt} from '../lib/world-pulse/anima.mjs';
-import {projectWorldPulse} from '../lib/world-pulse/adapter.mjs';
+import {projectWorldPulse,createWorldPulseReplaySession} from '../lib/world-pulse/adapter.mjs';
 import {verifyEvidence} from '../lib/world-pulse/aeterna.mjs';
 const add=(id,kind,text,rest={})=>({op:'ADD',id,kind,text,scope:'KNOWN',known:['Ada'],...rest});
 const day=date=>({op:'DAY',date});
@@ -76,12 +76,13 @@ test('native audited obligation closure uses reviewed checkpoint only for matchi
  let rows=bind([first,second,third]);
  const f={kind:'anima',category:'obligation',scope:'current',slot,lifecycle:'fulfilled',historyOnly:true,hidden:true,knows:['Ada'],source:rows[1]._memoryRef,quote,text:'Ada returned the book.',permissionProof:[{name:'Ada',source:rows[1]._memoryRef,quote}],auditRevision:{stateProof:{source:rows[1]._memoryRef,quote,message:2}}};
  const memory={mode:'chronicle',facts:[f]};
- let p=projectWorldPulse(rows,memory);assert.equal(p.diagnostics.reviewedClosures,1);assert.equal(p.diagnostics.active,0);assert.equal(p.diagnostics.archived,1);
+ const replayFor=createWorldPulseReplaySession(rows);
+ let p=projectWorldPulse(rows,memory,{replayFor});assert.equal(p.diagnostics.reviewedClosures,1);assert.equal(p.diagnostics.active,0);assert.equal(p.diagnostics.archived,1);
  assert.match(p.base,/"status":"done"/u);assert.match(p.base,/"known":\["Ada"\]/u);
  // Identity mismatch, wider/different audience, stale original, future uncertainty,
  // and a later contrary state must never close the task.
  for(const changed of [{slot:'obligation:ada:other'},{knows:['Bea'],permissionProof:[{name:'Bea',source:rows[1]._memoryRef,quote}]},{source:{id:'ref1',hash:'wrong'}},{lifecycle:'unknown',uncertainty:'unknown outcome'},{auditRevision:{}}]){
-  const result=projectWorldPulse(rows,{...memory,facts:[{...f,...changed}]});assert.equal(result.diagnostics.reviewedClosures,0);assert.equal(result.diagnostics.active,1);
+  const result=projectWorldPulse(rows,{...memory,facts:[{...f,...changed}]},{replayFor});assert.equal(result.diagnostics.incremental.status,'session');assert.equal(result.diagnostics.reviewedClosures,0);assert.equal(result.diagnostics.active,1);
  }
  const other=bind([first,row('Switched.','Alternate scene.',[{op:'BRANCH',id:'other'}]),second,row('Back.','Main scene.',[{op:'BRANCH',id:'main'}]),third]);
  const foreign={...f,source:other[2]._memoryRef,permissionProof:[{name:'Ada',source:other[2]._memoryRef,quote}],auditRevision:{stateProof:{source:other[2]._memoryRef,quote,message:3}}};

@@ -50,3 +50,27 @@ test('reviewed checkpoints always bypass ordinary replay cache',()=>{
  assert.deepEqual(replayAnima(rows,{checkpoints,cache}),replayAnima(rows,{checkpoints}));
  assert.equal(called,0);
 });
+
+test('budget retries reuse one plain journal replay and revalidate disk on a new snapshot',async t=>{
+ const {createWorldPulseReplaySession}=await import('../lib/world-pulse/adapter.mjs');
+ const {compile,defaultPreset}=await import('../lib/spectrum-core.js'),{emptyMemory}=await import('../lib/memory-core.js');
+ const fs=await import('node:fs'),{syncBuiltinESMExports}=await import('node:module');
+ const root=await mkdtemp(join(tmpdir(),'anima-budget-session-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const storage={root,story:'c'.repeat(32)},path=join(root,'anima-replay-cache',storage.story+'.json');
+ const rows=Array.from({length:135},(_,i)=>row(i,reply('Ordinary story '+i+'.')));rows[0]=row(0,reply('Alice privately holds the letter.',[add]));rows[132]=row(132,reply('The letter was delivered.',[done]));
+ const replayFor=createWorldPulseReplaySession(rows),m={...memory,stableConfig:{enabled:true,living:true}};
+ const compare=p=>({base:p.base,full:p.full,audience:p.audienceAnchors,outcomes:p.archiveOutcomeAnchors,timeline:p.timeline,lifecycle:p.lifecycleCatalog});
+ projectWorldPulse(rows,m,{storage}); // populate a valid on-disk prefix
+ const prior=fs.default.readFileSync;let reads=0;fs.default.readFileSync=function(file,...args){if(file===path)reads++;return prior.call(this,file,...args)};syncBuiltinESMExports();
+ try{
+  const a=projectWorldPulse(rows,m,{storage,replayFor,projectionBudget:24000});
+  const b=projectWorldPulse(rows,m,{storage,replayFor,projectionBudget:16000});assert.equal(b.diagnostics.incremental.status,'session');assert.equal(b.diagnostics.incremental.replayedRows,0);assert.equal(reads,1);
+  assert.deepEqual(compare(b),compare(projectWorldPulse(rows,m,{storage,projectionBudget:16000})));assert.equal(reads,2);
+  const input={rows,memory:{...emptyMemory(),...m,budget:24000},astral:storage,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:'Alice rests.'};
+  reads=0;const first=compile(input);assert.equal(reads,1);assert(!first.blocked);assert.equal(first.budget.memoryBudget.elastic.status,'contracted');
+  await writeFile(path,'corrupted');reads=0;const fresh=compile(input);assert.equal(reads,1);assert.deepEqual(first.messages,fresh.messages);assert.deepEqual(first.trace,fresh.trace);
+  const changed=rows.slice();changed[132]=row(132,reply('The letter is still pending.'));
+  const c=projectWorldPulse(changed,m,{storage,replayFor});assert.notEqual(c.diagnostics.incremental.status,'session');assert.equal(c.diagnostics.active,1);
+  const d=projectWorldPulse(rows,m,{storage:{...storage,story:'d'.repeat(32)},replayFor});assert.notEqual(d.diagnostics.incremental.status,'session');assert.deepEqual(compare(d),compare(a));
+ }finally{fs.default.readFileSync=prior;syncBuiltinESMExports()}
+});
