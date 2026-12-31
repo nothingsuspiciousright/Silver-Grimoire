@@ -137,3 +137,16 @@ test('private journal closure restricts a same-source unqualified outcome withou
  assert.match(p.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
  assert.deepEqual(memory,snapshot);
 });
+
+test('late witness restriction also prevents the same composite from becoming a public Genesis assertion',()=>{
+ const prose='An unidentified visitor dropped a parcel beside Ada North. Bea South arrived after the crash and saw it on the floor.';
+ const claim='An unidentified visitor dropped the parcel beside Ada North as Bea South entered the hall after the crash.';
+ const source=row(0,'<ru>'+prose+'</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify([{op:'ADD',kind:'knowledge',id:'parcel',text:claim,scope:'HIDDEN',known:['Ada North','Bea South']}])+'-->\n<en><details closed><summary>recap</summary>'+prose+'</details></en>');
+ const record=fact('unqualified-incident',{source:source._memoryRef,quote:prose,text:claim});
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,facts:[record]},snapshot=structuredClone(memory);
+ const p=projectMemory(memory,[source,row(1,'Bea asks about the parcel.')],'','Ada North Bea South parcel');
+ assert.equal(p.blocked,false);assert.equal(p.evidence.audienceProjection.restricted,1);
+ assert.match(p.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
+ assert.match(p.blocks.find(x=>x.source==='memory:world-pulse').content,/Partial witness: Bea South/);
+ assert.deepEqual(memory,snapshot);
+});

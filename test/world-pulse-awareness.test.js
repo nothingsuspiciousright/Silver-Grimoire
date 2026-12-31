@@ -121,3 +121,29 @@ test('motivation guard preserves own observations, explicit spoken admissions an
  const mixed={...own,known:['Ada North','Bea South']};const view=audienceGuard(mixed);assert.equal(view.text,'Ada North warned Bea about the stairs.');assert.equal(audienceGuard(view),view);
  const result={text:'The task was pending.',result:'Hoping to impress the professor, Ada North handed Bea the notebook.',scope:'HIDDEN',known:['Ada North','Bea South']};assert.equal(audienceGuard(result).result,'Ada North handed Bea the notebook.');
 });
+
+test('late arrival defers the composite audience without erasing any observed event or identifying the unknown visitor',()=>{
+ const raw='An unidentified visitor pushed Ada North aside and dropped the blue parcel before leaving as Bea South and Cora Reed entered the hall after the crash.';
+ const source={...row('Ada North was there when the parcel fell. Bea South arrived only after the crash.',[add('parcel_incident',raw,['Ada North','Bea South'],'HIDDEN')]),_memoryRef:{id:'incident',hash:'source'}};
+ const original=JSON.stringify(source),journal=replayAnima([source]),guarded=audienceGuard(journal.active[0]);
+ assert.equal(guarded.text,raw);assert.deepEqual(guarded.known,[]);assert.equal(guarded.scope,'HIDDEN');
+ assert.match(guarded.audienceWarning,/Partial witness: Bea South/);assert.match(guarded.audienceWarning,/Earlier participants retain what they personally experienced/);
+ const p=projectWorldPulse([source],memory);assert.equal(p.diagnostics.audienceDeferred,1);
+ assert.deepEqual(p.audienceAnchors[0].known,[]);assert.equal(p.audienceAnchors[0].text,raw);assert(p.audienceAnchors[0].audienceDeferred);
+ assert.match(p.base,/unidentified visitor pushed Ada North/);assert.match(p.base,/late arrival may know only their own observations or an explicit later report/);
+ assert.equal(JSON.stringify(source),original);assert.deepEqual(journal.active[0].known,['Ada North','Bea South']);
+});
+
+test('verified bilingual spelling identifies a late witness, but unrelated names and full reports remain untouched',()=>{
+ const raw='An unidentified visitor dropped a parcel near Ада Норт as Bea South crossed the hall after the crash.';
+ const source={...row('Ada saw the parcel fall; Bea arrived later.',[add('parcel_bilingual',raw,['Ада Норт','Беа Саут'],'KNOWN')]),_memoryRef:{id:'incident',hash:'source'}};
+ const entities=[{id:'be-a',en:'Bea South',ru:'Беа Саут',canonicalByUser:true}];
+ const p=projectWorldPulse([source],{...memory,entities});assert.match(p.base,/Partial witness: Беа Саут/);assert.equal(p.audienceAnchors[0].scope,'UNSPECIFIED');
+ assert.deepEqual(p.audienceAnchors[0].known,[]);
+ const ambiguous=projectWorldPulse([source],{...memory,entities:[...entities,{id:'other',en:'Bea West',ru:'Беа Саут',canonicalByUser:true}]});
+ assert.equal(ambiguous.diagnostics.audienceDeferred,0);
+ const unrelated={kind:'knowledge',scope:'HIDDEN',known:['Ada North','Dana West'],text:'Ada North and Dana West saw the parcel fall as Bea South entered the hall after the crash.'};assert.equal(audienceGuard(unrelated),unrelated);
+ const report={kind:'knowledge',scope:'HIDDEN',known:['Ada North','Bea South'],text:'Ada North told Bea South that the parcel fell as Bea South arrived after the crash.'};assert.equal(audienceGuard(report),report);
+ const firsthand={kind:'knowledge',scope:'KNOWN',known:['Ada North','Bea South'],text:'Ada North and Bea South saw the parcel fall together.'};assert.equal(audienceGuard(firsthand),firsthand);
+ const aftermath={kind:'knowledge',scope:'HIDDEN',known:['Bea South'],text:'Bea South arrived after the crash and saw a blue parcel lying on the floor.'};assert.equal(audienceGuard(aftermath),aftermath);
+});
