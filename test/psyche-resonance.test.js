@@ -38,3 +38,22 @@ test('projectMemory uses approved bilingual names and excludes replaced source v
  const stale=projectMemory(s,[row('a','changed','different scene'),rows[1]],'','Ада письмо зима',null,measure);
  assert.equal(stale.psyche.recall.selected,0);
 });
+
+test('declined full Russian owner retains the original attributed arc without a name-only callback',async()=>{
+ const {compile,defaultPreset}=await import('../lib/spectrum-core.js');
+ const {collectVolumePsyche}=await import('../lib/psyche-ledger.js');const {recapEnvelope}=await import('../lib/memory-core.js');
+ const {effectiveChronicle}=await import('../lib/chronicle-settings.js');const {createHash}=await import('node:crypto');
+ const owner='Ilya Frost',target='Ilya Frost associated the brass key and the lock with an apology.';
+ const annotation='INTERIOR [RESIDUE | owner: Ilya Frost | known: Ilya Frost | arc: apology-key | change: observed]: '+target;
+ const row=(i,t,recap=t)=>{const mes='<ru>'+t+'</ru><en><details><summary>recap</summary>'+recap+'</details></en>';return {mes,_memoryRef:{id:'declined-'+i,hash:createHash('sha256').update(mes).digest('hex')}}};
+ const rows=Array.from({length:500},(_,i)=>row(i,'Ordinary quiet journey through the countryside.'));rows[5]=row(5,target,annotation);
+ const entities=[{id:'i',en:owner,ru:'Илья Фрост',canonicalByUser:true},{id:'s',en:'Sofia Reed',ru:'Софья Рид',canonicalByUser:true}];
+ const volumes=[];const byId=new Map(rows.map(r=>[r._memoryRef.id,r]));
+ for(let i=0;i+40<=rows.length-14;i+=40){const v={id:'volume-'+i,title:'Historical chapter',from:i+1,to:i+40,source:rows.slice(i,i+40).map(r=>r._memoryRef),text:'# Narrative Chronicle\n- Ordinary journey [m'+(i+1)+']\n- The visitors returned home. [m'+(i+40)+']'};const p=await collectVolumePsyche(v.source,async ref=>byId.get(ref.id),recapEnvelope);if(p)v.psyche=p;volumes.push(v)}
+ const memory=effectiveChronicle({...emptyMemory(),mode:'chronicle',recent:14,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},volumes,entities},null),before=JSON.stringify({rows,memory});
+ const run=(draft,rs=rows)=>compile({rows:rs,memory,preset:defaultPreset(),persona:{name:'Reader'},settings:{context:100000,output:16000,recapOnly:true,recapDepth:4,regex:false},draft,storyFormat:true});
+ const psyche=p=>p.messages.filter((m,i)=>p.trace[i]?.source==='memory:psyche').map(m=>m.content).join('\n');
+ const p=run('Илье Фросту протянули латунный ключ от замка.');assert.equal(p.blocked,false);assert(psyche(p).includes(target),JSON.stringify(p.memory.psyche));assert.match(psyche(p),/"owner":"Ilya Frost"/);assert.match(psyche(p),/"confirmedKnows":\[\]/);assert(p.budget.memoryBudget.delivered<=24000);
+ for(const q of ['Илье Фросту улыбнулись.','Софье Рид протянули латунный ключ от замка.','Илье Рид протянули латунный ключ от замка.','Латунный ключ от замка лежал на столе.'])assert(!psyche(run(q)).includes(target),q);
+ assert.equal(JSON.stringify({rows,memory}),before);
+});

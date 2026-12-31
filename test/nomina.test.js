@@ -277,3 +277,18 @@ test('reviewed later public full name promotes a verified short card without cha
  const stale=structuredClone(base);stale.candidates=[c];await evidenceAction(stale,{type:'evidence-audit',items:[verdict]},[{...refs[0],hash:'other'},...refs.slice(1)],read);
  assert.equal(stale.entities[0].en,'Mira');assert.equal(stale.evidenceQuarantine.length,1);
 });
+
+test('regular declined full Russian canonical names are local search handles, not new aliases or surnames',async()=>{
+ const {nominaSearchNames,matchedSearchNames}=await import('../lib/nomina-search.js');
+ const es=[{id:'i',en:'Ilya Frost',ru:'Илья Фрост'},{id:'s',en:'Sofia Reed',ru:'Софья Рид'},{id:'m',en:'Maria Hill',ru:'Мария Хилл'},{id:'x',en:'Yuri Smith',ru:'Юрий Смит'}],before=structuredClone(es),idx=nominaSearchNames(es);
+ for(const [q,id] of [['Илье Фросту','i'],['Илью Фроста','i'],['Ильёй Фростом','i'],['Софье Рид','s'],['Софью Рид','s'],['Марии Хилл','m'],['Марию Хилл','m']])assert.deepEqual([...matchedSearchNames(q,idx)],[id],q);
+ for(const q of ['Илье','Фросту','Рид','Хилл','Илье Рид','Илью Фросту'])assert.equal(matchedSearchNames(q,idx).size,0,q);
+ assert.equal(idx.get('i').includes('илье'),false);assert.equal(idx.get('i').includes('фросту'),false);
+ // A conflicting full form cannot assign both registered identities.
+ const conflict=nominaSearchNames([...es,{id:'j',en:'Ilye Frostu',ru:'Илье Фросту'}]);assert(!conflict.get('i').includes('илье фросту'));
+ const twoJames=nominaSearchNames([{id:'f',en:'James Fitzjames',ru:'Джеймс Фицджеймс'},{id:'r',en:'James Reid',ru:'Джеймс Рид'}]);
+ assert.deepEqual([...matchedSearchNames('Джеймсу Фицджеймсу',twoJames)],['f']);assert.deepEqual([...matchedSearchNames('Джеймсу Риду',twoJames)],['r']);
+ assert.equal(matchedSearchNames('Джеймсу',twoJames).size,0);assert.equal(matchedSearchNames('Риду',twoJames).size,0);
+ const one=nominaSearchNames([{id:'k',en:'Konstantin Petrov',ru:'Константин Петров'}]);assert.deepEqual([...matchedSearchNames('Константином Петровым',one)],['k']);assert.equal(matchedSearchNames('Константиным Петровым',one).size,0);
+ assert.deepEqual(es,before);
+});
