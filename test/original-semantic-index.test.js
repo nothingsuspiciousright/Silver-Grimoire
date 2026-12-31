@@ -178,3 +178,14 @@ test('cold original index is not searched or reranked; a verified shard still re
  const b=await awaken({memory:state,rows,draft:q,semanticStory:story},{enabled:true,bge:true,cacheDir,identifyE5:async()=>modelKey,identifyBGE:async()=>modelKey,embed,rerank});
  assert.equal(b.originalDenseState,'complete');assert.equal(b.originalDenseHits,1);
 }));
+
+test('two actual original-source lanes load their shared BGE cache at most once while keeping both results',()=>withIndex(async cacheDir=>{
+ const {createRerankerCache}=await import('../lib/reranker-cache.js');
+ const f={id:'known',kind:'genesis',scope:'current',category:'event',hidden:false,knows:[],source:rows[1]._memoryRef,text:alternatives[0],quote:alternatives[0]};
+ const memory={...state,facts:[f]},cat=originalArchiveDenseRows(memory,rows);
+ await warm(cacheDir,cat);
+ const files=[],options={...opts,rerank:async(q,docs)=>docs.map(d=>d.includes('brass compass')||d.includes(alternatives[0])?4:-10),cacheDir,enabled:true,bge:true,identifyE5:async()=>modelKey,identifyBGE:async()=> 'c'.repeat(64),timeout:5000,createPairs:async o=>{files.push(o.file);return createRerankerCache(o)}};
+ const a=await awaken({memory,rows,draft:'brass compass and canvas satchel',semanticStory:story,generationType:'send'},options);
+ assert.equal(a.indexed,1);assert.equal(a.originalState,'complete');assert.equal(a.originalDenseState,'complete');assert(a.originalHits>0);assert(a.originalDenseHits>0);
+ assert.equal(files.filter(x=>x.endsWith('-original-rerank.json')).length,1);assert.equal(files.filter(x=>x.endsWith(story+'-rerank.json')).length,1);
+}));

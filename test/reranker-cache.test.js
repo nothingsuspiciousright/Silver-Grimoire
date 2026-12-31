@@ -44,3 +44,16 @@ test('reranker cache stops on the caller deadline without replacing committed pa
  await assert.rejects(createRerankerCache({file,modelKey,rerank,signal:controller.signal}),/stop cache/);
  await cache.flush();assert.equal(JSON.parse(await readFile(file,'utf8')).entries.length,2);
 });
+
+test('same cache can reuse valid logits across stages with independent evaluators and abort signals',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'reranker-stage-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const file=join(root,'cache.json'),modelKey='a'.repeat(64),early=new AbortController(),later=new AbortController();let calls=0;
+ const cache=await createRerankerCache({file,modelKey,signal:early.signal,rerank:async(q,docs)=>{early.signal.throwIfAborted();calls++;return docs.map(()=>1.25)}});
+ assert.deepEqual(await cache.rerank('q',['old']),[1.25]);await cache.flush();
+ early.abort();
+ assert.deepEqual(await cache.rerank('q',['old','new'],{signal:later.signal,rerank:async(q,docs)=>{later.signal.throwIfAborted();calls++;assert.deepEqual(docs,['new']);return [2.75]}}),[1.25,2.75]);
+ assert.equal(calls,2);await cache.flush();const persisted=await readFile(file);
+ const abort=new AbortController();
+ await assert.rejects(cache.rerank('q',['never'],{signal:abort.signal,rerank:async()=>{abort.abort();return [9]}}),{name:'AbortError'});
+ await cache.flush();assert.deepEqual(await readFile(file),persisted);
+});
