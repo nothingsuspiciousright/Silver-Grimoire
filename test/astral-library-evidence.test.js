@@ -77,3 +77,29 @@ test('cancelled explicit indexing does not publish a background partial index',a
  const it=createLibraryIndex(root,n).rows(story,controller.signal,0,'',true);assert.equal((await it.next()).value.indexed,true);
  controller.abort();await it.return();assert.deepEqual(await readdir(root),[]);
 });
+
+test('native tail index extends verified append-only rows, rebuilds edits and preserves exact Bloom bits',async t=>{
+ const {readFile}=await import('node:fs/promises'),{createHash}=await import('node:crypto');
+ const root=await mkdtemp(join(tmpdir(),'astral-library-append-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const story={id:'d'.repeat(32),messages:0,revision:0},data=[];let reads=0;
+ const hash=(start,count)=>createHash('sha256').update(JSON.stringify(data.slice(start,start+count).map(x=>[x.id,x.mes]))).digest('hex');
+ const n={searchIndexKeys:async s=>Array.from({length:Math.ceil(s.messages/64)},(_,i)=>hash(i*64,64)),async searchSnapshot(s){return {keys:await n.searchIndexKeys(s),prefixKey:hash,async *rows(start,end,signal){for(let i=start;i<end;i++){signal?.throwIfAborted();reads++;yield {index:i,row:data[i]}}}}}};
+ const idx=createLibraryIndex(root,n),load=async()=>JSON.parse(await readFile(join(root,'astral-library-index',story.id+'.json'),'utf8')).blocks;
+ for(let i=0;i<64;i++){
+  data.push({id:String(i),mes:'<ru>История '+i+' о синей рубашке</ru><en>Original recap '+i+'</en>'});
+  story.messages++;story.revision++;
+  await idx.buildBlock(story,0,new AbortController().signal);
+  const b=(await load())[0];assert.equal(b.bits,libraryBloom(data));assert.equal(b.count,i+1);
+ }
+ assert.equal(reads,64,'only the new row is read per append (old implementation: 2080 reads)');
+ data[0].mes='Revised golden ribbon';story.revision++;
+ reads=0;await idx.buildBlock(story,0,new AbortController().signal);assert.equal(reads,64);assert.equal((await load())[0].bits,libraryBloom(data));
+ data.push({id:'64',mes:'New partial tail'});story.messages++;story.revision++;
+ reads=0;await idx.buildBlock(story,1,new AbortController().signal);assert.equal(reads,1);
+ data[64].mes='Edited partial tail';data.push({id:'65',mes:'Another row'});story.messages++;story.revision++;
+ reads=0;await idx.buildBlock(story,1,new AbortController().signal);assert.equal(reads,2,'edit plus append must not extend old bits');assert.equal((await load())[1].bits,libraryBloom(data.slice(64)));
+ data.push({id:'66',mes:'x'.repeat(66000)+' rare ending'});story.messages++;story.revision++;
+ reads=0;await idx.buildBlock(story,1,new AbortController().signal);assert.equal(reads,1);
+ const results=[];for await(const item of idx.rows(story,null,64,'rare ending'))results.push(item);
+ assert.ok(results.some(x=>x.row?.mes.includes('rare ending')),'unindexed oversized tail remains exact-searchable');
+});

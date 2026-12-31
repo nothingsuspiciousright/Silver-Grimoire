@@ -85,3 +85,20 @@ test('Scene Finder automatically warms newly saved native chats and retains exac
  finder.resumeBackground();
  await until(async()=>possiblePhrase((await stored(root,s.id)).blocks[0]?.bits,'current target'),5000);
 });
+
+test('native revisions really reuse the indexed prefix, but an edited swipe plus append rebuilds',async t=>{
+ const root=await fixture(t),n=createNarrative(root,createLibrary(root)),idx=createLibraryIndex(root,n);
+ let story=await n.create({title:'Append-only index',text:'Fictional first scene'}),reads=0;
+ const snapshot=n.searchSnapshot;n.searchSnapshot=async s=>{const x=await snapshot(s),rows=x.rows;x.rows=async function*(...args){for await(const item of rows(...args)){reads++;yield item}};return x};
+ const target=s=>({id:s.id,revision:s.revision,messages:s.messages});
+ const build=s=>idx.buildBlock(target(s),0,new AbortController().signal);
+ await build(story);assert.equal(reads,1);
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',text:'Fictional next scene'});
+ reads=0;await build(story);assert.equal(reads,1);
+ const ids=(await n.snapshot(story.id)).rowIds;
+ story=await n.mutate(story.id,{revision:story.revision,op:'edit',message:ids[0],text:'A unique revised opening'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',text:'Fictional third scene'});
+ reads=0;await build(story);assert.equal(reads,3);
+ const block=(await stored(root,story.id)).blocks[0];
+ assert.ok(possiblePhrase(block.bits,'unique revised opening'));assert.equal(block.count,3);
+});
