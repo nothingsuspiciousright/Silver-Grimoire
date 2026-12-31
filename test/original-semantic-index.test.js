@@ -165,3 +165,16 @@ test('bounded dialogue-source corroboration recovers exact actor-linked passage 
  const names=await searchOriginalSemanticIndex(cat,'Ada North.',{...opts,cacheDir,embed:em,rerank:rr});assert.equal(names.hits.length,0);
  const unrelated=await searchOriginalSemanticIndex(cat,'What music did Ada North play at dinner?',{...opts,cacheDir,embed:em,rerank:async(q,ds)=>ds.map(()=>-9)});assert.equal(unrelated.hits.length,0);
 }));
+
+test('cold original index is not searched or reranked; a verified shard still restores ordinary recall',()=>withIndex(async cacheDir=>{
+ const {hasOriginalSemanticIndex}=await import('../lib/original-semantic-index.js');
+ const dir=join(cacheDir,story+'-original-semantic-v1');
+ assert.equal(await hasOriginalSemanticIndex({...opts,cacheDir}),false);
+ await mkdir(dir,{recursive:true});await writeFile(join(dir,'0.json.tmp'),'partial');
+ assert.equal(await hasOriginalSemanticIndex({...opts,cacheDir}),false);
+ const a=await awaken({memory:state,rows,draft:q,semanticStory:story},{enabled:true,bge:true,cacheDir,identifyE5:async()=>modelKey,identifyBGE:async()=>modelKey,embed,rerank});
+ assert.equal(a.originalDenseState,'no-index');assert.equal(a.originalDenseHits,0);
+ await warm(cacheDir);assert.equal(await hasOriginalSemanticIndex({...opts,cacheDir}),true);
+ const b=await awaken({memory:state,rows,draft:q,semanticStory:story},{enabled:true,bge:true,cacheDir,identifyE5:async()=>modelKey,identifyBGE:async()=>modelKey,embed,rerank});
+ assert.equal(b.originalDenseState,'complete');assert.equal(b.originalDenseHits,1);
+}));
