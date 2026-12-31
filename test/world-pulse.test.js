@@ -20,7 +20,7 @@ test('a discovery alone calls for a delta and the shipped example can start an e
  const {base,full}=projectWorldPulse([],memory);
  assert.equal(base,full);
  assert.match(base,/MEANWHILE.*Who learned what/);
- assert.match(base,/discovery or disclosure alone requires a delta/);
+ assert.match(base,/Consequential discovery\/disclosure alone needs a knowledge\/state delta/);
  assert.match(base,/only confirmed knowers/);
  assert.match(base,/REVEAL.*only new confirmed recipients/);
  assert.match(base,/Omit the comment if no operation qualifies/);
@@ -68,7 +68,7 @@ test('a private cutaway reaches the next request, and only the disclosed clue ga
   const entries=delivery.entries.filter(e=>e.source==='memory:world-pulse');
   assert.equal(entries.length,1);
   assert.ok(delivery.wireObserved&&entries[0].confirmed);
-  assert.match(entries[0].text,/discovery or disclosure alone requires a delta/);
+  assert.match(entries[0].text,/Consequential discovery\/disclosure alone needs a knowledge\/state delta/);
  }
  assert.equal(requests.length,2);
  const records=messages=>messages.filter(m=>m.role==='system'&&m.content.includes('[SOLA ANIMA | CURRENT WORLD STATE]'))
@@ -107,7 +107,7 @@ test('volume-owned exact source produces dynamic hint and ACK retires it',()=>{
  const p=projectWorldPulse(rows,m);assert.equal(p.diagnostics.hints,1);
  assert.doesNotMatch(p.base,/ackTemplate/);
  assert.match(p.full,/ACK records review only/);
- assert.match(p.full,/discovery or disclosure alone requires a delta/);
+ assert.match(p.full,/Consequential discovery\/disclosure alone needs a knowledge\/state delta/);
  const id=p.full.match(/"id":"(hint_[^"]+)"/)[1];
  const ack={op:'ACK',id,evidence:[{ref:0,quote:'Alice keeps a sealed letter.'}]};
  const next=[...rows,row(8,reply('Alice checks the letter.',[ack]))];
