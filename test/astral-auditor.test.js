@@ -811,3 +811,57 @@ test('recovery proof spans bind long original dialogue, restore only exact typog
  assert.equal(resolveAuditProof(packet,{message:3,quote:'@proof:999'},p.proofOriginals),null);
  assert.equal(resolveAuditProof(packet,{message:3,quote:'Invented fact about a jewel.'},p.proofOriginals),null);
 });
+
+test('ordinary Anima audit preserves a long later original when it fits the measured budget',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=[{mes:'<ru>Ada received the parcel.</ru><en>Ada received the parcel.</en>',_memoryRef:refs[0]},
+ {mes:'<ru>'+('A quiet afternoon passed. '.repeat(190))+'Ada returned the parcel.</ru>',_memoryRef:refs[1]}];
+ const c={...candidate(1,'Ada received the parcel.','Ada has the parcel.',{kind:'anima',category:'object',slot:'object:parcel:custody'}),id:'parcel',origin:'model',source:refs[0],knows:[]};
+ const record={revision:1,messages:2,memory:{candidates:[c],facts:[],entities:[]}};
+ const counter={method:'fixture',measure:async messages=>messages.reduce((n,m)=>n+m.content.length,0)};
+ const p=await buildAuditInput({async *contextRows(){yield* rows}},{story:'s',context:100000,maxOutput:16000},counter,record);
+ const data=JSON.parse(p.messages[1].content);
+ assert.deepEqual(p.omitted,[]);
+ assert.equal(data.records.find(r=>r.message===2).partial,undefined);
+ assert.match(data.records.find(r=>r.message===2).text,/Ada returned the parcel\./);
+ assert(p.budget.estimated<=p.budget.inputLimit);
+ // A truly oversized original may still be bounded, but never silently
+ // promoted into complete chronology.
+ const huge={...rows[1],mes:'<ru>'+('A quiet afternoon passed. '.repeat(9000))+'Ada returned the parcel.</ru>'};
+ const bounded=await buildAuditInput({async *contextRows(){yield rows[0];yield huge}},{story:'s',context:100000,maxOutput:16000},counter,record);
+ assert.deepEqual(bounded.omitted,[[2,2]]);
+ assert.equal(JSON.parse(bounded.messages[1].content).records.find(r=>r.message===2).partial,true);
+ assert.match(bounded.budget.format,/bounded-timeline/);
+ assert(bounded.budget.estimated<=bounded.budget.inputLimit);
+});
+
+test('recovery of local incomplete chronology uses the later timeline instead of repeating citation-only quarantine',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=[{mes:'<ru>Ada received the parcel.</ru><en>Ada received the parcel.</en>',_memoryRef:refs[0]},
+ {mes:'<ru>'+('A quiet afternoon passed. '.repeat(190))+'Ada returned the parcel.</ru>',_memoryRef:refs[1]}];
+ const c={...candidate(1,'Ada received the parcel.','Ada has the parcel.',{kind:'anima',category:'object',slot:'object:parcel:custody'}),id:'parcel',origin:'model',source:refs[0],knows:[],recoveryPending:true,recoveryReason:'Incomplete later timeline; primary source supported'};
+ const ordinary={...candidate(1,'Ada received the parcel.','Ada received the parcel.'),id:'other',origin:'model',source:refs[0],knows:[],recoveryPending:true,recoveryReason:'Check exact evidence'};
+ const record={revision:1,messages:2,memory:{candidates:[c,ordinary],facts:[],entities:[]}};
+ const counter={method:'fixture',measure:async messages=>messages.reduce((n,m)=>n+m.content.length,0)};
+ const p=await buildAuditInput({async *contextRows(){yield* rows}},{story:'s',context:100000,maxOutput:16000},counter,record);
+ const data=JSON.parse(p.messages[1].content);
+ assert.deepEqual(p.candidates.map(c=>c.id),['parcel']);assert.equal(p.remaining,1);
+ assert.deepEqual(p.omitted,[]);
+ assert.match(data.records.find(r=>r.message===2).text,/Ada returned the parcel\./);
+ assert.equal(data.candidates[0].recovery,true);
+});
+
+test('chronology recovery selects a smaller complete batch before a larger truncated batch',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=[{mes:'<ru>Ada received the parcel.</ru><en>Ada received the parcel.</en>',_memoryRef:refs[0]},
+ {mes:'<ru>'+('A quiet afternoon passed. '.repeat(190))+'Ada returned the parcel.</ru>',_memoryRef:refs[1]}];
+ const c={...candidate(1,'Ada received the parcel.','Ada has the parcel.',{kind:'anima',category:'object',slot:'object:parcel:custody'}),id:'parcel',origin:'model',source:refs[0],knows:[],recoveryPending:true,recoveryReason:'Incomplete later timeline; source supported'};
+ const other={...c,id:'second',slot:'object:parcel:condition',text:'Parcel was received sealed.'};
+ const record={revision:1,messages:2,memory:{candidates:[c,other],facts:[],entities:[]}};
+ // Make the budget boundary deterministic: two complete candidates do not
+ // fit; one complete candidate or two with truncated history would fit.
+ const counter={method:'fixture',measure:async messages=>{const p=JSON.parse(messages[1].content);return p.candidates.length>1&&!p.omittedTimeline.length?90000:50000}};
+ const p=await buildAuditInput({async *contextRows(){yield* rows}},{story:'s',context:100000,maxOutput:16000},counter,record);
+ assert.equal(p.candidates.length,1);assert.equal(p.remaining,1);assert.deepEqual(p.omitted,[]);
+ assert.match(JSON.parse(p.messages[1].content).records.find(r=>r.message===2).text,/Ada returned the parcel\./);
+});

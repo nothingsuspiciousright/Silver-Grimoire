@@ -507,6 +507,15 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     },{singleAudit:true,localRecaps:true}));
    },{singleAudit:true,localRecaps:true}));
    checkRecaps.disabled=!!jobState?.busy;
+   if(s.mode==='chronicle'&&!s.memoryPaused&&s.evidenceConfig?.genesis!==false){
+    note(psycheDetails,'ECHO: перепроверка слушателя сохраняет дословную цитату и прежние права; новые знания возможны только по точному непосредственному ответу.');
+    button(psycheDetails,'Добавить слушателей ECHO на проверку',run(async()=>{
+     story=await saveMemory(story,{type:'evidence-recover-echo-listeners'});
+     if(!same())return;
+     const fresh=await load(),count=(fresh?.memory?.evidenceReport?.results??[]).filter(r=>r.status==='candidate').length;
+     status.textContent='✧ ECHO · слушателей добавлено на проверку '+count+(count?' · оригиналы сохранены':' · нет подходящих исходных реплик');
+    },{singleAudit:true,localRecaps:true})).disabled=!!jobState?.busy;
+   }
    psycheDetails.append(diagnostics);
    note(psycheDetails,'Просмотр владельца по запросу. Психологические наблюдения — приписанные персонажам записи рассказчика, не доказательства знаний NPC. Полный список проверенных фактов, включая закрытые, доступен в Genesis / Anima; компактные предметы и цитаты здесь показывают только открытые записи.');
    button(psycheDetails,'Обновить каталог и статистику',run(async()=>{

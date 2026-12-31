@@ -1504,3 +1504,28 @@ test('generated player draft has authentic model metadata even after changing th
  v=await n.appendImpersonated(v.id,{revision:v.revision,text:'Edited suggestion'},{model:'persona-model',edited:true});
  rows=await history(n,v);assert.equal(rows.at(-1).extra.model,'persona-model');assert.equal(rows.at(-1).extra.impersonate_edited,true);
 });
+
+test('ECHO ordinary and explicit listener repair send only candidate-bound immediate response proof, preserving the existing quote',async t=>{
+ const {n}=await setup(t);
+ const {createEvidenceService}=await import('../lib/evidence-service.js');
+ const quote='This lantern is our little sunrise.',speaker='Ada said, "'+quote+'"',reply='Bea heard Ada’s words and replied that the metaphor made her smile.';
+ let story=await n.create({title:'ECHO listener fixture',text:'Bea asked Ada about the lantern.'});
+ for(const [role,text] of [['user',speaker],['assistant','<ru>'+reply+'</ru><en><details closed><summary>recap</summary>They talked about the lantern.</details></en>'],['user','Later.']])story=await n.mutate(story.id,{revision:story.revision,op:'append',role,text});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'genesis',from:1,to:3,items:[{kind:'genesis',message:2,quote,text:'Ada → Bea: A conversation; significance: A personal metaphor.',category:'quote',scope:'current',hidden:true,knows:['Ada','Bea']}]}});
+ let calls=0;
+ const extract=createEvidenceService(n,null,async(url,o)=>{
+  calls++;const p=JSON.parse(JSON.parse(o.body).messages.at(-1).content),c=p.candidates[0];
+  assert.equal(c.message,2);assert.deepEqual(c.echoReplySources,[3]);
+  const e=p.evidence.find(x=>x.message===3);assert.equal(e.original.text,reply);
+  const proof=calls===1?{name:'Ada',message:2,quote:speaker}:{name:'Bea',message:3,quote:reply};
+  const decisions=[{id:c.id,decision:'approve',reason:'Exact original confirms this listener.',privacy:'restricted',confirmedKnows:[proof.name],permissionProof:[proof]}];
+  return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ let out=await extract({story:story.id,revision:story.revision,auditOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ const old=(await n.memory(story.id,out.revision)).memory.facts[0];assert.deepEqual(old.knows,['Ada']);assert.deepEqual(old.unconfirmedKnows,['Bea']);
+ story=await n.mutate(story.id,{revision:out.revision,op:'memory',action:{type:'evidence-recover-echo-listeners'}});
+ out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ const memory=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,2);assert.equal(memory.facts.length,1);
+ const fixed=memory.facts[0];assert.equal(fixed.id,old.id);assert.equal(fixed.quote,old.quote);assert.deepEqual(fixed.source,old.source);assert.deepEqual(fixed.knows,['Ada','Bea']);assert.equal(fixed.permissionProof[1].reply,true);assert.equal(memory.candidates.length,0);
+});

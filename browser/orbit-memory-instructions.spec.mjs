@@ -103,6 +103,7 @@ isolatedTest('one volume deletion control asks once, then removes the selected v
  const mem=async()=> (await(await page.request.get('/api/stories/'+storyId+'/memory',{headers:{'X-Starlight-Import':'1'}})).json()).memory;
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
  await page.getByRole('button',{name:'Продвинутый',exact:true}).click();
+ await page.getByText('Расширенные настройки',{exact:true}).click();
  await page.getByText('✧ Тома Хроники · 2',{exact:true}).click();
  const first=page.getByText('First book · #1–1',{exact:true});await first.click();
  const card=first.locator('..');const remove=card.getByRole('button',{name:'Удалить том',exact:true});
