@@ -83,3 +83,23 @@ test('an ordinary branch, an unbracketed rewind, and a mixed source at the bound
  const mixed=row(1,'09:00',prose[1]+'\n[MEANWHILE - Town square · 10:10]\nA bell rings.',[clock('09:00'),add('delivery','task',prose[1],['Irina','Pavel'])]);
  const p=replayAnima([r[0],mixed,r[2],r[3],jump(4,'mixed_line','10:00')]);assert.equal(p.forks.get('mixed_line').cutoff,1);assert.equal(active(p,'delivery'),undefined);
 });
+
+test('certified rewind restores the original short Nomina card, never its future surname; return restores full spelling',async()=>{
+ const {promoteNominaFullSpelling}=await import('../lib/nomina.js');
+ const r=base();
+ r[0]=row(0,'08:00','Мира кивнула.',[date,clock('08:00')]);r[0].mes=r[0].mes.replace('Historical scene.','Mira nodded.');
+ r[2]=row(2,'10:20','Мира Вейл вошла.',[clock('10:20')]);r[2].mes=r[2].mes.replace('Historical scene.','Mira Vale entered.');
+ for(const i of [0,2])r[i]._memoryRef.hash=createHash('sha256').update(r[i].mes).digest('hex');
+ const name={id:'mira',en:'Mira',ru:'Мира',source:r[0]._memoryRef,quote:'Mira',nominaProof:{ruQuote:'Мира'},aliases_en:[],aliases_ru:[]};
+ promoteNominaFullSpelling(name,{entity:{en:'Mira Vale',ru:'Мира Вейл'},source:r[2]._memoryRef,quote:'Mira Vale',nominaProof:{ruQuote:'Мира Вейл'}},'astral-auditor');
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,entities:[name],evidenceConfig:{genesis:true,anima:true}};
+ const block=rows=>projectMemory(memory,rows,'','Mira').blocks.map(b=>b.content).join('\n').match(/\[NOMINA · CANONICAL SPELLINGS\][\s\S]*?\[\/NOMINA\]/)?.[0]??'';
+ assert.match(block(r),/Mira Vale/);
+ const rs=[...r,jump(4,'new_line','10:00'),row(5,'10:05','The observatory was quiet.',[clock('10:05')])];
+ assert.deepEqual(sourceTimeline(rs).current,[true,true,false,false,false,true]);
+ assert.match(block(rs),/"en":"Mira","ru":"Мира"/);assert.doesNotMatch(block(rs),/Mira Vale|Мира Вейл/);
+ const unrelated=[...r,row(4,'10:00','A separate world begins.',[{op:'BRANCH',id:'other'}]),row(5,'10:05','The observatory was quiet.')];
+ assert.equal(block(unrelated),'');
+ assert.match(block([...rs,row(6,'12:01','Main timeline resumes.',[{op:'BRANCH',id:'main'}]),row(7,'12:05','The observatory was quiet.')]),/Mira Vale/);
+ assert.equal(memory.entities[0].en,'Mira Vale');
+});

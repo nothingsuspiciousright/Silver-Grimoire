@@ -264,6 +264,11 @@ test('reviewed later public full name promotes a verified short card without cha
  s.candidates=[c];await evidenceAction(s,{type:'evidence-audit',items:[verdict]},refs,read);
  assert.equal(s.entities.length,1);assert.equal(s.entities[0].id,'original');assert.equal(s.entities[0].en,'Mira Vale');assert.equal(s.evidenceQuarantine.length,0);
  assert.deepEqual(s.entities[0].aliasProofs.map(p=>[p.name,p.source.id]),[['Mira','p0'],['Мира','p0']]);
+ const {inheritStableMemory}=await import('../lib/stable-memory.js');
+ const fork=inheritStableMemory(s,refs.slice(0,1));
+ assert.deepEqual(fork.entities.map(e=>[e.id,e.en,e.ru]),[['original','Mira','Мира']]);
+ assert.equal(fork.entities[0].source.id,'p0');
+ assert.doesNotMatch(nominaProjection(fork.entities),/Mira Vale|Мира Вейл/);
  const map=new Map(refs.map((r,i)=>[r.id,{row:rows[i],hash:r.hash,index:i}]));
  const verified=verifiedProfileEntities(s.entities,map,sourceTimeline(rows));
  assert.equal(canonicalProfileSlot(profileSlot('Мира','Nora','appearance','eyes'),verified),profileSlot('Mira Vale','Nora','appearance','eyes'));
