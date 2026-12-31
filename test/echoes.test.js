@@ -291,3 +291,15 @@ test('explicit ECHO listener repair queues an independent verdict and updates th
  assert.equal(fixed.candidates.length,0);
  const again=await memoryAction(fixed,{type:'evidence-recover-echo-listeners'},refs,read);assert.equal(again.candidates.length,0);
 });
+
+test('a later scene cut preserves the opening response proof but never allows a proof from beyond that cut',async()=>{
+ const {echoReplyCandidate,echoReplyEvidence}=await import('../lib/echoes.js');
+ const quote='The lantern is our little sunrise.',source=row('Ada said, "'+quote+'"','source',true);
+ const before='Bea heard Ada’s words and replied that she liked the metaphor.';
+ const after='Cora heard the story later and replied to Dana.';
+ const r=row('<ru>'+before+'\n[LOCATION CHANGE - Another room]\n'+after+'</ru>','answer');
+ const c={kind:'genesis',category:'quote',scope:'current',hidden:true,knows:['Ada','Bea'],quote};
+ assert(echoReplyCandidate(c,source,r));assert(echoReplyEvidence(c,source,r,before));assert(!echoReplyEvidence(c,source,r,after));
+ assert(!echoReplyCandidate(c,source,row('<ru>[MEANWHILE - Another room]'+after+'</ru>','cut')));
+ assert(!echoReplyCandidate(c,source,row('<ru>'+before+'</ru><!--SC_WORLD_DELTA [{"op":"BRANCH","id":"other"}]-->','branch')));
+});

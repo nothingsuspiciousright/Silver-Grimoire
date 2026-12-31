@@ -17,3 +17,14 @@ test('abort propagates to the isolated auxiliary tokenizer probe and every count
  const counter=await auxiliaryTokenBudget('gemini-4-carbon',{signal:again.signal,createClient:()=>({budget(model,messages,{signal}){seen=signal;return messages.length?pending(signal):Promise.resolve({status:'local-text',engine:'fixture'})},close(){closed=true}})});
  const measure=counter.measure([{content:'A'}]);again.abort(Error('Stopped count'));await assert.rejects(measure,/Stopped count/);assert.equal(seen,again.signal);counter.close();assert.equal(closed,true);
 });
+
+test('audit fallback uses an existing local Gemma surrogate with explicit margin, not one byte per token',async()=>{
+ const probes=[];
+ const counter=await auxiliaryTokenBudget('unknown-model',{auditFallback:true,createClient:()=>({async budget(model,messages){
+  probes.push(model);if(model==='unknown-model')return {status:'unsupported'};
+  return {status:'local-text',engine:'Gemma fixture',estimated:messages.length?100:0};
+ },close(){}})});
+ assert.equal(counter.local,true);assert.match(counter.method,/surrogate.*15%/);assert.equal(await counter.measure([{content:'Пример'.repeat(100)}]),115);assert.deepEqual(probes,['unknown-model','gemini-4-neon','gemini-4-neon']);
+ const missing=await auxiliaryTokenBudget('unknown-model',{auditFallback:true,createClient:()=>({async budget(){return {status:'unsupported'}},close(){}})});
+ const m=[{content:'Пример '.repeat(100)}];assert.equal(missing.local,false);assert.match(missing.method,/Approximate UTF-8 bytes \/ 3/);assert(missing.measure(m)<legacySummaryMeasure(m));
+});

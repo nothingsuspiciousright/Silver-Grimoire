@@ -200,11 +200,12 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   try{
   const r=await fetch('/api/evidence/extract',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},signal:streamController.signal,body:JSON.stringify({...payload,progress:true,...(owned?{runId:owned.id}:{})})});
   if(!r.ok||!r.headers.get('content-type')?.includes('application/x-ndjson')){const v=await r.json();if(!r.ok)throw Error(v.error||'Не удалось получить доказательства');operationText('ответ получен · обновление сохранённой памяти');if(v.auditStatus==='deferred')outcome={state:'error',text:'Извлечение сохранено, аудит отложен: '+(v.auditError??'ошибка')};return v}
+  let batchInfo='';
   const result=await readEvidenceResult(r.body.getReader(),e=>{
-   if(e.type==='progress'&&same()){const key=e.stage==='audit'?'audit':'candidates',stage=e.stage==='audit'?'✧ Astral Auditor':'✧ Genesis / Anima';live?.stage(key,e.state,e.characters??0);status.textContent=stage+' · '+({preparing:'подготовка источников',waiting:'ожидание ответа модели',receiving:e.characters>0?'получено '+e.characters+' символов':'ожидание первого символа',saving:'проверка и сохранение'}[e.state]??e.state);operationText(memoryProgressText(key,e.state,e.characters??0))}
+   if(e.type==='progress'&&same()){const key=e.stage==='audit'?'audit':'candidates',stage=e.stage==='audit'?'✧ Astral Auditor':'✧ Genesis / Anima';live?.stage(key,e.state,e.characters??0);status.textContent=stage+' · '+({preparing:'подготовка источников',waiting:'ожидание ответа модели',receiving:e.characters>0?'получено '+e.characters+' символов':'ожидание первого символа',saving:'проверка и сохранение'}[e.state]??e.state)+(key==='audit'?batchInfo:'');operationText(memoryProgressText(key,e.state,e.characters??0)+(key==='audit'?batchInfo:''))}
    if(e.type==='metrics'&&same())live?.metric(e.stage==='audit'?'audit':'candidates',e.metrics);
    if(e.type==='text'&&same()&&typeof e.text==='string')live?.text(e.stage==='audit'?'audit':'candidates',e.text);
-   if(e.type==='audit-batch'&&same()){operationText('аудит · отправлено '+e.sent+' из '+e.pending+' кандидатов');status.textContent='✧ Astral Auditor · отправлено '+e.sent+' из '+e.pending+' кандидатов'}
+   if(e.type==='audit-batch'&&same()){const fit=Number.isFinite(e.estimated)&&Number.isFinite(e.inputLimit)?' · вход ≈'+e.estimated+' / '+e.inputLimit+'t · '+(e.method??'оценка')+(e.notSent?' · остальное следующим пакетом':''):'';batchInfo=' · '+e.sent+' из '+e.pending+' кандидатов'+fit;operationText('аудит'+batchInfo);status.textContent='✧ Astral Auditor'+batchInfo}
    if(e.type==='range'&&same()&&e.to<e.requestedTo)status.textContent='✧ Извлечение #'+e.from+'–'+e.to+' · остальное следующим пакетом';
   });
   operationText('ответ получен · обновление сохранённой памяти');if(result.auditStatus==='deferred')outcome={state:'error',text:'Извлечение сохранено, аудит отложен: '+(result.auditError??'ошибка')};return result;
@@ -833,18 +834,18 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
       const fresh=await load();remaining=fresh?.memory?.candidates?.filter(c=>c.recoveryPending===true).length??0;
       if(!remaining){releaseAuditConsent(localStorage,story.id);status.textContent='✧ Recovery · нет доступных источников; карантин сохранён';return}
      }
-     const controller=new AbortController();setStream(controller);const total=remaining;let batches=0,problem='',cacheInfo='';
+     const controller=new AbortController();setStream(controller);const total=remaining;let batches=0,accepted=0,technical=0,problem='',cacheInfo='',batchBudget=null;
      try{
       while(remaining>0&&!controller.signal.aborted&&same()){
        const previous=remaining,expected={...story};status.textContent='✧ Astral Recovery · осталось '+remaining+' из '+total+' · пакет '+(batches+1);
        const v=await evidenceRequest({story:expected.id,revision:expected.revision,auditOnly:true,recoveryOnly:true,context:Number(shared.context.value),maxOutput:Number(shared.maxOutput.value),memoryReasoning:shared.memoryReasoning(),connection});
        if(!same()||currentStory()?.revision!==expected.revision)return;
-       story=await adoptMemoryRevision(expected,v.revision);batches++;cacheInfo=v.auditBudget?.preparationCache??cacheInfo;
+       story=await adoptMemoryRevision(expected,v.revision);batches++;accepted+=v.auditAccepted??0;technical+=v.auditTechnicalFailures??0;batchBudget=v.auditBudget??batchBudget;cacheInfo=v.auditBudget?.preparationCache??cacheInfo;
        const fresh=await load();remaining=fresh?.memory?.candidates?.filter(c=>c.recoveryPending===true).length??previous;
-       if(!remaining){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;break}
+       if(!remaining){releaseAuditConsent(localStorage,story.id);serverAuditHeld=false;if(v.auditError)problem=v.auditError;break}
        if(v.auditStatus!=='partial'||v.auditProgress!==true||remaining>=previous||v.auditInvalidVerdicts?.length||v.auditError){problem=v.auditError||v.report?.results?.find(r=>r.status==='error')?.reason||'нет полного корректного прогресса';break}
       }
-      status.textContent='✧ Astral Recovery · обработано '+(total-remaining)+' из '+total+' · запросов '+batches+' · осталось '+remaining+(cacheInfo?' · источники: '+({'packet-hit':'готовый пакет','archive-hit':'из кеша архива','miss':'собраны'}[cacheInfo]??cacheInfo):'')+(problem?' · остановлено: '+problem:'')+(controller.signal.aborted?' · остановлено пользователем':'');
+      status.textContent='✧ Astral Recovery · обработано '+(total-remaining)+' из '+total+' · подтверждено '+accepted+' · технический карантин '+technical+' · запросов '+batches+' · осталось '+remaining+(batchBudget?' · последний вход ≈'+batchBudget.estimated+' / '+batchBudget.inputLimit+'t · '+batchBudget.method:'')+(cacheInfo?' · источники: '+({'packet-hit':'готовый пакет','archive-hit':'из кеша архива','miss':'собраны'}[cacheInfo]??cacheInfo):'')+(problem?' · остановлено: '+problem:'')+(controller.signal.aborted?' · остановлено пользователем':'');
      }finally{setStream(null)}
     },{singleAudit:true});
     button(auditorPanel,'✦ '+(recoveryPending.length?'Продолжить Astral Recovery · '+recoveryPending.length:'Astral Recovery · проверить весь карантин · '+recoverable.length),recover);
