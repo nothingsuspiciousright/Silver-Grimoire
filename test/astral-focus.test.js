@@ -285,3 +285,16 @@ test('dictionary still resolves the foreground at its fixed window budget with a
  assert(result.every(c=>c.f.hidden&&c.f.knows.length===0));
  assert(!pull('Рейвен, чай будешь?',fixed).some(c=>c.f.text===detail));
 });
+
+test('focus excludes private or retired facts from lexical expansion without resurrecting earlier mutable slots',()=>{
+ const rows=[row('old','<mobile_header location="Workshop"/><ru>The amber lantern was on the workshop shelf.</ru>'),row('new','<mobile_header location="Workshop"/><ru>The amber lantern was locked away.</ru>'),row('now','<mobile_header location="Library"/><ru>The sailor checks the workshop for the amber lantern.</ru>')];
+ const before=fact('before','old','amber lantern was on','The amber lantern was on the workshop shelf.',{kind:'anima',category:'object',slot:'object:lantern'});
+ const after=fact('after','new','amber lantern was locked','The amber lantern was locked away.',{kind:'anima',category:'object',slot:before.slot});
+ const draft='Where is the amber lantern in the workshop?';
+ const baseline=buildAstralFocus(rows,draft,{facts:[before,after]});
+ assert.match(baseline.query,/locked away/);assert.doesNotMatch(baseline.query,/on the workshop shelf/);
+ for(const next of [{...after,hidden:true,knows:['Sailor']},{...after,historyOnly:true},{...after,source:{id:'new',hash:'wrong'}}]){
+  const focus=buildAstralFocus(rows,draft,{facts:[before,next]});
+  assert.equal(focus.diagnostics.factHints,0);assert.doesNotMatch(focus.query,/workshop shelf/);
+ }
+});
