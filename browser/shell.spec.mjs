@@ -607,27 +607,33 @@ test('Spectrum automation is discoverable only in Atlas, with isolated tools and
  await expect(page.locator('#panel-title')).toHaveText('Spectrum · Макросы и автоматизация');
 });
 
-test('experimental unified memory switch is opt-in, survives reopening and does not alter shared settings',async({page})=>{
+test('unified memory and annotation chest are permanent and survive reopening without changing shared settings',async({page})=>{
  await page.goto('/');await openLegacyArchive(page);
  await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
- await page.locator('#narrative-name').fill('Unified allocator switch fixture');
+ await page.locator('#narrative-name').fill('Unified allocator fixture');
  await page.locator('#narrative-text').fill('A quiet scene.');await page.locator('#narrative-confirm').click();
- const openMemory=async()=>{
-  await page.locator('.header-actions [data-panel="settings"]').click();
-  await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ await expect(page.locator('.message .body')).toHaveText('A quiet scene.');
+ const story=await page.evaluate(async()=>(await import('/narrative.js')).currentStory());
+ const shared=await (await page.request.get('/api/chronicle/settings',{headers:{'X-Starlight-Import':'1'}})).json();
+ const assertPermanent=async()=>{
+  const memory=page.locator('#panel-content .memory-view'),drawer=memory.locator('details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();
+  await drawer.locator(':scope > summary').click();await drawer.getByText('✧ Eternal Memory',{exact:true}).click();
+  await expect(memory.getByText(/Шкатулка аннотаций. Штатная часть/)).toBeVisible();
+  await expect(memory.getByText(/Единый отбор памяти. При включённом/)).toBeVisible();
+  await expect(memory.getByRole('checkbox',{name:/Единый отбор памяти|Шкатулка аннотаций/})).toHaveCount(0);
+  await expect(memory.getByText('unified is not defined',{exact:true})).toHaveCount(0);
+  await expect(memory.getByText('✧ Подробности памяти · Genesis / Anima',{exact:true})).toBeVisible();
+  const response=await page.request.get('/api/stories/'+story.id+'/memory',{headers:{'X-Starlight-Import':'1'}});expect(response.ok()).toBe(true);const data=await response.json();
+  expect(data.memory.sharedAllocatorEnabled).toBe(true);expect(data.memory.prevolumeNotesEnabled).toBe(true);
  };
- await openMemory();
- const memory=page.locator('#panel-content .memory-view'),drawer=memory.locator('details').filter({has:page.getByText('Расширенные настройки',{exact:true})}).first();
- const reveal=async()=>{await drawer.locator(':scope > summary').click();await drawer.getByText('✧ Eternal Memory',{exact:true}).click()};
- await reveal();const toggle=memory.getByRole('checkbox',{name:'✧ Единый отбор памяти · эксперимент',exact:true});
- await expect(toggle).toBeVisible();await expect(toggle).not.toBeChecked();
- await toggle.check();await expect(memory.getByText('✧ Единый отбор включён для этой истории',{exact:true})).toBeVisible();
- const chest=memory.getByRole('checkbox',{name:'✧ Шкатулка аннотаций · эксперимент',exact:true});await expect(chest).not.toBeChecked();await chest.check();await expect(memory.getByText('✧ Шкатулка включена для этой истории',{exact:true})).toBeVisible();await expect(toggle).toBeChecked();
+ await page.locator('.header-actions [data-panel="settings"]').click();
+ await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
+ await assertPermanent();
  await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
  await expect(page.locator('#panel-title')).toHaveText('Silver Control Atlas');
  await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
- await reveal();await expect(toggle).toBeChecked();await expect(chest).toBeChecked();await chest.uncheck();await expect(memory.getByText('✧ Шкатулка выключена',{exact:true})).toBeVisible();await expect(toggle).toBeChecked();
- await toggle.uncheck();await expect(memory.getByText('✧ Прежний отбор восстановлен для этой истории',{exact:true})).toBeVisible();
+ await assertPermanent();
+ expect(await (await page.request.get('/api/chronicle/settings',{headers:{'X-Starlight-Import':'1'}})).json()).toEqual(shared);
 });
 
 test('shadow search keys opt-in is story-local and diagnostic export triggers no generation',async({page})=>{
@@ -644,9 +650,11 @@ test('shadow search keys opt-in is story-local and diagnostic export triggers no
  await reveal();
  const toggle=memory.getByRole('checkbox',{name:'✧ Теневые ключи · проверка',exact:true});
  const unified=memory.getByRole('checkbox',{name:'✧ Единый отбор памяти · эксперимент',exact:true});
+ const story=await page.evaluate(async()=>(await import('/narrative.js')).currentStory());
+ const assertUnified=async()=>{await expect(unified).toHaveCount(0);const response=await page.request.get('/api/stories/'+story.id+'/memory',{headers:{'X-Starlight-Import':'1'}});expect(response.ok()).toBe(true);const data=await response.json();expect(data.memory.sharedAllocatorEnabled).toBe(true);expect(data.memory.prevolumeNotesEnabled).toBe(true)};
  await expect(toggle).not.toBeChecked();await toggle.check();
  await expect(memory.getByText('✧ Теневой сбор включён',{exact:true})).toBeVisible();
- await expect(unified).not.toBeChecked();
+ await assertUnified();
  const save=page.waitForEvent('download');await memory.getByRole('button',{name:'Скачать теневые ключи',exact:true}).click();
  const download=await save;
  expect(download.suggestedFilename()).toBe('starlight-shadow-keys.json');
@@ -657,7 +665,7 @@ test('shadow search keys opt-in is story-local and diagnostic export triggers no
  await page.locator('#panel-content').getByRole('button',{name:/Chronicle · Anima/}).click();
  await reveal();await expect(toggle).toBeChecked();
  await toggle.uncheck();await expect(memory.getByText('✧ Теневой сбор выключен',{exact:true})).toBeVisible();
- await expect(unified).not.toBeChecked();expect(paid).toBe(0);
+ await assertUnified();expect(paid).toBe(0);
 });
 
 test('installed dictionaries are checked once across home, settings and Chronicle mounts, with manual recheck',async({page})=>{

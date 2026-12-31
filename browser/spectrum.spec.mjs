@@ -457,7 +457,7 @@ isolatedTest('copy preset from Prompt Manager preserves latest edits, switches, 
 
 isolatedTest('Chronicle instructions are a movable read-only native group with persistent preset placement',async({page})=>{
  await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
- await page.locator('#narrative-name').fill('Position '+randomUUID());await page.locator('#narrative-text').fill('Ada opened the window.');await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('Ada opened the window.');
+ const title='Position '+randomUUID();await page.locator('#narrative-name').fill(title);await page.locator('#narrative-text').fill('Ada opened the window.');await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('Ada opened the window.');
  const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click()};
  await open();
  const preset={prompts:[{identifier:'pre',name:'Intro',content:'Before.',role:'system'},{identifier:'chatHistory',name:'History',marker:true,role:'system'},{identifier:'jailbreak',name:'Post History',content:'After.',role:'system'}]};
@@ -482,7 +482,7 @@ isolatedTest('Chronicle instructions are a movable read-only native group with p
  await expect.poll(async()=>{const c=await (await page.request.get('/api/spectrum/format')).json();return c.positions[JSON.stringify([id,'100001'])]?.chronicle}).toBe(3);
  await expect(page.locator('.spectrum-view .library-status')).toContainText('Сохранено');
  expect(await (await page.request.get('/api/spectrum/'+id)).json()).toEqual(snapshot);
- await page.reload();await open();await expect.poll(ids).toEqual(moved);
+ await page.reload();await openLegacyArchive(page);await page.locator('.working-list article').filter({has:page.getByRole('heading',{name:title,exact:true})}).getByRole('button',{name:'Открыть историю',exact:true}).click();await expect(page.locator('.message .body')).toHaveText('Ada opened the window.');await open();await expect.poll(ids).toEqual(moved);
  const inspector=page.locator('.spectrum-inspector');if(!await inspector.evaluate(e=>e.open))await inspector.locator(':scope > summary').click();
  await page.getByRole('button',{name:'Собрать запрос'}).click();await expect(page.locator('.spectrum-result')).toContainText('Снимок собран');
  const native=page.locator('.native-injections');await native.locator(':scope > summary').click();

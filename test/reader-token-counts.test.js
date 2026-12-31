@@ -12,10 +12,21 @@ test('whole raw message contains recap already; provider output is independent a
  assert.equal(localPostTokenLabel({total:77,recap:11}),'≈77t (recap: ≈11t)');
  const record=JSON.stringify({mes:raw,swipes:[raw,'other'],swipe_id:0,extra:{model:'gemini-4-carbon',usage:{completion_tokens:8058,reasoning_tokens:75}},swipe_info:[{}, {extra:{model:'gemini-4-neon',usage:{completion_tokens:91}}}]});
  const a=providerPostTokenUsage(parseMessage(record,0)),b=providerPostTokenUsage(parseMessage(record,0,1));
+ assert.equal(parseMessage(record,0,0).model,'gemini-4-carbon');assert.deepEqual(providerPostTokenUsage(parseMessage(record,0,0)),a);
  assert.equal(a.label,'API: 8058t');assert.match(a.title,/reasoning_tokens = 75/);
  assert.equal(b.label,'API: 91t');assert.match(b.title,/не сообщено/);
  assert.equal(providerPostTokenUsage({temporary:true,usage:{completion_tokens:91}}),null);
  assert.equal(providerPostTokenUsage({usage:{}}),null);
+});
+test('explicitly returning to selected variant retains top-level usage only if its source text matches',()=>{
+ const row={mes:'A',swipes:['A','B','C'],swipe_id:0,extra:{model:'gemini-4-carbon',usage:{completion_tokens:100}},swipe_info:[{}, {extra:{model:'gemini-4-neon',usage:{completion_tokens:200}}},{}]};
+ const r=JSON.stringify(row);
+ assert.equal(providerPostTokenUsage(parseMessage(r,0,0)).label,'API: 100t');
+ assert.equal(providerPostTokenUsage(parseMessage(r,0,1)).label,'API: 200t');
+ assert.equal(providerPostTokenUsage(parseMessage(r,0,2)),null);
+ const mismatched=JSON.stringify({...row,mes:'Unmatched import'});
+ assert.equal(providerPostTokenUsage(parseMessage(mismatched,0,0)),null);
+ assert.equal(parseMessage(mismatched,0,0).text,'A');
 });
 test('visible batches use the correct model, preserve whole text and cache exact content without a history scan',async()=>{
  const a=row('<ru>Слова⠀вот</ru><en>Recap A.</en>'),b=row('Another'),c=row('Claude text'),d=row('partial',{temporary:true});

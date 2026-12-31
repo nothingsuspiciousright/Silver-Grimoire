@@ -43,9 +43,14 @@ jobs:
         run: |
           npm run macro-parser:install -- vendor/sillytavern
           STARLIGHT_REQUIRE_CHEVROTAIN=1 STARLIGHT_MACRO_ENGINE=portable node --test test/macro-parser-adapter.test.js
-  browser:
+  browser-project:
+    name: browser (${{ matrix.project }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, mobile-chromium]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,14 +61,14 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund --no-save --package-lock=false @playwright/test@1.56.1
       - run: npm ci --prefix vendor/sillytavern --omit=dev --ignore-scripts --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
-      - name: Browser regression (desktop and mobile)
-        run: npm run test:browser -- --output=test-results/regression
+      - name: Browser regression (${{ matrix.project }})
+        run: npm run test:browser -- --project=${{ matrix.project }} --output=test-results/regression
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/regression
           STARLIGHT_MACRO_ENGINE: original
       - name: Ascension original Custom end-to-end
         if: ${{ !cancelled() }}
-        run: npx playwright test ascension.spec.mjs --output=test-results/ascension
+        run: npx playwright test ascension.spec.mjs --project=${{ matrix.project }} --output=test-results/ascension
         env:
           STARLIGHT_GATEWAY: silly-custom
           STARLIGHT_MACRO_ENGINE: original
@@ -71,11 +76,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: silver-ascension-browser-report
+          name: silver-ascension-browser-report-${{ matrix.project }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+  browser:
+    needs: browser-project
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both browser projects to pass
+        env:
+          BROWSER_RESULT: ${{ needs.browser-project.result }}
+        run: test "$BROWSER_RESULT" = success
   deployment:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
