@@ -55,3 +55,26 @@ test('focus session is bound to the exact snapshot and cue, with no failed resul
  get(b,'cue',memory);get(b,'new',memory);get(b,'new',null);get(a,'cue',memory);assert.equal(calls,5);
  assert.throws(()=>get(a,'fail',memory));assert.throws(()=>get(a,'fail',memory));assert.equal(calls,7);
 });
+
+test('archived originals are never tokenized merely to calculate savings; actual allocation and fallback remain exact',async()=>{
+ const {compile,estimate}=await import('../lib/spectrum-core.js'),{emptyMemory,projectMemory}=await import('../lib/memory-core.js');
+ const rows=Array.from({length:80},(_,i)=>({mes:'<ru>'+('A long discarded original scene. '.repeat(30))+i+'</ru><en>Recap '+i+'</en>',_memoryRef:{id:'r'+i,hash:'h'+i},is_user:false}));
+ const volume={id:'v',title:'Volume',from:1,to:40,source:rows.slice(0,40).map(r=>r._memoryRef),text:'An ordinary journey was recorded.',approvedAt:'reviewed'};
+ const base={...emptyMemory(),mode:'chronicle',recent:14,budget:24000,worldPulseEnabled:false,stableConfig:{enabled:false,living:false},volumes:[volume]};
+ const saved=new Set(rows.slice(0,40).map(r=>r.mes));let archivedCalls=0,otherCalls=0;
+ const exact=s=>{if(saved.has(s))archivedCalls++;else otherCalls++;return Math.ceil(s.length/5)+6};
+ const counter={name:'deterministic fixture',memoize:true,estimate:exact,method:'fixture counts'};
+ const input={rows,memory:base,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:'The next scene begins.'};
+ const p=compile(input,counter);assert.equal(p.blocked,false);assert.equal(p.memory.covered,40);assert.equal(archivedCalls,0);assert(otherCalls>0);
+ const archive=p.messages.filter((m,i)=>p.trace[i].source==='memory:v');assert.equal(archive.length,1);
+ assert.equal(p.savings.archive.estimateMethod,'utf8-estimate');assert.equal(p.savings.archive.estimated,rows.slice(0,40).reduce((n,r)=>n+estimate(r.mes),0)-estimate(archive[0].content));
+ assert.equal(p.budget.estimated,p.messages.reduce((n,m)=>n+exact(m.content),0));assert.equal(p.budget.layers.archive,exact(archive[0].content));
+ // The underlying projection keeps actual archive costs, irrespective of how
+ // its diagnostic counterfactual is measured.
+ const a=projectMemory(base,rows,'','',null,exact),b=projectMemory(base,rows,'','',null,exact,null,{archiveSavingsMeasure:estimate});
+ assert.deepEqual(a.blocks,b.blocks);assert.equal(a.archiveTokens,b.archiveTokens);assert.equal(a.tokens,b.tokens);assert.notEqual(a.rawTokens,b.rawTokens);
+ // A changed source invalidates the volume and the surviving originals are
+ // genuine context candidates again, so their exact token costs must return.
+ archivedCalls=0;const changed=rows.slice();changed[0]={...rows[0],_memoryRef:{id:'r0',hash:'changed'}};
+ const q=compile({...input,rows:changed},counter);assert.equal(q.memory.covered,0);assert(archivedCalls>0);assert.equal(q.budget.estimated,q.messages.reduce((n,m)=>n+exact(m.content),0));
+});
