@@ -272,3 +272,15 @@ test('old Cyrillic facet and newer Latin facet share one proven NPC card but do 
  const p=inspectNpcProfiles(s,rs).records;assert.equal(p.length,1);assert.equal(p[0].facets.filter(x=>x.status==='current').length,1);assert.equal(p[0].facets.find(x=>x.status==='current').text,q2);assert.equal(p[0].facets.find(x=>x.status==='historical').text,q1);
  const stale=structuredClone(s);stale.entities[0].canonicalByUser=false;assert.equal(inspectNpcProfiles(stale,rs).records.length,2);
 });
+
+test('glued meanwhile closer restores player-scene evidence only after the actual delimiter',async()=>{
+ const {validProfileOriginal,profileSlot}=await import('../lib/npc-profiles.js');
+ const hidden='Daniel West privately hides a red vest.';
+ const witnessed='Daniel West addressed Player in a formal voice.';
+ const text='Player waited.\n[MEANWHILE - office]\n'+hidden+' "Goodbye?"[MEANWHILE - END]\n'+witnessed;
+ const r=row(0,'<ru>'+text+'</ru>');
+ const f={kind:'anima',category:'condition',scope:'current',slot:profileSlot('Daniel West','Player','voice','formal-delivery')};
+ assert.equal(validProfileOriginal(f,r,hidden),false);
+ assert.equal(validProfileOriginal(f,r,witnessed),true);
+ assert(r.mes.includes('?"[MEANWHILE - END]'));
+});

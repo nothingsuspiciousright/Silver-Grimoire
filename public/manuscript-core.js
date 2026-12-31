@@ -1,5 +1,6 @@
 // Display-only parser. Never mutates original source or executes imported HTML.
 import {stripMemoryNotes,literaryRecap} from './recap-notes.js';
+import {displayMeanwhileClosers} from './scene-markers.js';
 const transitions=new Set(['TIMESKIP','DATE CHANGE','TIME OF DAY CHANGE','WEATHER CHANGE','LOCATION CHANGE','POV CHANGE','INTERLUDE','MEANWHILE','FLASHBACK','DREAM','MEMORY','DISPLAY','WORLDBUILDING','RUMOR','NEWS','FORESHADOW','SPECULATION','SPOILER','FACTS','TRIVIA','DIARY','NOTE','LETTER']);
 export const displaySpaces=s=>String(s??'').replace(/\u2800/g,' ');
 const clean=s=>displaySpaces(s).trim();
@@ -169,7 +170,7 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
  function prose(text){
   // Model transitions retain their exact vocabulary. Only the user's own
   // standalone bracketed directions may use free-form wording.
-  const lines=displaySpaces(text).split(/\r?\n/);let buf=[],paper=null,fenced=false;
+  const lines=displaySpaces(userDirections?text:displayMeanwhileClosers(text)).split(/\r?\n/);let buf=[],paper=null,fenced=false;
   const flush=()=>{push('prose',buf.join('\n'));buf=[]};
   const finishUnclosed=()=>{const text=paper.lines.join('\n');if(isSolaDocumentMarkup(text)){flush();push('paper',text,{label:paper.label})}else buf.push(paper.original,...paper.lines);paper=null};
   for(let index=0;index<lines.length;index++){

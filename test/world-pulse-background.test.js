@@ -42,3 +42,15 @@ test('the actual generation request separates background threads and discourages
  assert(pulse);assert.match(pulse.content,/Background continuity/);assert.match(pulse.content,/Open threads are background, not scene requirements/);
  const wire=v.messages.map(m=>typeof m.content==='string'?m.content:'').join('\n');assert.match(wire,/Do not cut away just to repeat unchanged motives/);assert(v.memory.worldPulse.sceneBackground.classified>0);
 });
+
+test('glued close has the same World Pulse scope and selection as standalone close',()=>{
+ const {rows,memory,covered}=fixture();
+ const opts={measure:estimate,coveredSources:covered,projectionBudget:24000,query:'Arden Vetrov and the emerald ledger',playerName:'Ada',sceneText:'Ада пьёт чай у окна.'};
+ const normal=projectWorldPulse(rows,memory,opts);
+ const text=rows[0].mes.replace('\n[MEANWHILE - END]','[MEANWHILE - END]');
+ const repaired=[{...rows[0],mes:text},...rows.slice(1)];
+ const result=projectWorldPulse(repaired,memory,opts);
+ assert.deepEqual(result.diagnostics.sceneBackground,normal.diagnostics.sceneBackground);
+ assert.equal(result.diagnostics.sceneBackground.deferred,2);
+ assert.equal(repaired[0].mes,text);
+});

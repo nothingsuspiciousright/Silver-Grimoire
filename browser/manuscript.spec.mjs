@@ -411,3 +411,21 @@ test('redundant inline document marker is display-only and leaves subsequent pro
  await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('raw');
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('glued meanwhile closer with a changed display projection remains a divider and raw stays exact',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([{name:'cosmetic prefix',pattern:'SCENE_TOKEN',flags:'g',replacement:'Начало.',enabled:true}])));
+ await page.reload();
+ const mes='<ru>SCENE_TOKEN\n[MEANWHILE - Коридор]\n"Поговорим⠀потом?"[MEANWHILE - END]\n\nПосле сцены.</ru>';
+ await page.locator('#file').setInputFiles({name:'glued-meanwhile.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:false}))});
+ const row=page.locator('.message[data-id="0"]');
+ for(const mode of ['story','book']){
+  await page.locator('#mode').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change'))},mode);
+  await expect(row.locator('.scene-transition-label')).toHaveText(['MEANWHILE · Коридор','MEANWHILE · END']);
+  await expect(row.locator('.body')).toContainText('Поговорим потом?');
+  await expect(row.locator('.body')).toContainText('После сцены.');
+  await expect(row).not.toContainText('[MEANWHILE - END]');
+ }
+ await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});

@@ -409,3 +409,18 @@ test('World Pulse outcome locators do not cross a branch or reused task id',asyn
   const p=JSON.parse(packet.messages[1].content);assert.equal(p.candidates[0].obligationOutcomeSources,undefined);assert(!p.evidence.some(e=>e.message===3));
  }
 });
+
+test('glued cutaway close cannot certify later main-scene prose as meanwhile evidence',async()=>{
+ const {advanceAnimaSource}=await import('../lib/evidence-core.js');
+ const inner='Ada told Bea they were driving west toward the gate.';
+ const outer='Player waited by the front door.';
+ const ref={id:'parallel-glued',hash:'source-hash'};
+ const r={mes:'<ru>Player waited.\n[MEANWHILE - road]\n'+inner+'[MEANWHILE - END]\n'+outer+'</ru>',_memoryRef:ref};
+ const c={kind:'anima',category:'condition',scope:'meanwhile',slot:'condition:travel-gate',hidden:true,source:ref,quote:inner,text:'Ada and Bea were traveling west.'};
+ const item={privacy:'restricted',historyOnly:true,lifecycle:'unknown',replacement:'In that parallel scene, Ada and Bea traveled west.',uncertainty:'Later outcome unknown.',stateProof:{message:1,quote:inner}};
+ const ok=await advanceAnimaSource(c,{...c},item,[ref],async()=>r);
+ assert.equal(ok?.quote,inner);assert.equal(ok?.auditRevision.stateProof.quote,inner);
+ const wrong=await advanceAnimaSource(c,{...c},{...item,stateProof:{message:1,quote:outer}},[ref],async()=>r);
+ assert.equal(wrong,null);
+ assert(r.mes.includes('.[MEANWHILE - END]'));
+});

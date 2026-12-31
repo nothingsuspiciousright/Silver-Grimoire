@@ -449,3 +449,28 @@ test('document delimiter recovery does not erase new wrappers, other tags, or li
  assert.match(splitMessage('```\n'+opener+'[NOTE] After.\n```').parts[0].text,/\[NOTE\] After\./);
  assert.deepEqual(splitMessage('{note First.}\n[NOTE - END] After.').parts.map(p=>p.text),['First.','After.']);
 });
+
+test('rich display repairs only a glued explicit meanwhile closer, preserving all words and source',async()=>{
+ const {inlineMeanwhileClosers,sceneMarkerMatches}=await import('../public/scene-markers.js');
+ const prose='Начало.\n[MEANWHILE - Коридор]\n"Поговорим⠀потом?"[MEANWHILE - END]\n\nПосле.';
+ const source='<ru>'+prose+'</ru><en>Recap.</en>';
+ for(const rich of [false,true]){
+  const parts=splitMessage(source,0,false,rich).parts;
+  assert.deepEqual(parts.map(p=>p.kind),['prose','transition','prose','transition','prose','recap']);
+  assert.equal(parts[2].text,'"Поговорим потом?"');assert.equal(parts[3].text,'MEANWHILE · END');assert.equal(parts[4].text,'После.');
+ }
+ const spans=inlineMeanwhileClosers(prose);assert.equal(spans.length,1);
+ assert.equal(prose.slice(spans[0].start,spans[0].end),'[MEANWHILE - END]');
+ const marks=sceneMarkerMatches(prose,/(?:^|\n)\s*\[MEANWHILE(?:[ \u2800]*[-–—:]?[ \u2800]*(END))?[^\]\r\n]*\]/giu);
+ assert.equal(marks[1].index,spans[0].start);assert.equal(marks[1][1],'END');assert.equal(marks[1].input,prose);
+ assert(source.includes('?"[MEANWHILE - END]'));
+ for(const literal of [
+  'Без открытия. [MEANWHILE - END]',
+  '[MEANWHILE - room]\nShe cites "[MEANWHILE - END]".',
+  '[MEANWHILE - room]\nA marker. [MEANWHILE - END] is a label.',
+  '[MEANWHILE - room]\n`Literal marker. [MEANWHILE - END]`',
+  '[MEANWHILE - room]\n```\nExample. [MEANWHILE - END]\n```',
+  '[LETTER]\n{letter [MEANWHILE - room]\nExample. [MEANWHILE - END]}',
+  '[MEANWHILE - room]\n[MEANWHILE - other]\nExample. [MEANWHILE - END]'
+ ])assert.deepEqual(inlineMeanwhileClosers(literal),[],literal);
+});
