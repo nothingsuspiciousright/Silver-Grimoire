@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {socialEpisodeIds} from '../lib/world-pulse/social-episodes.mjs';
+import {animaPrompt,replayAnima} from '../lib/world-pulse/anima.mjs';
+import {sourceTimeline,journalRows,journalEligible} from '../lib/world-pulse/source-timeline.mjs';
+import {projectWorldPulse} from '../lib/world-pulse/adapter.mjs';
+import {emptyMemory} from '../lib/memory-core.js';
+import {compile,estimate,defaultPreset} from '../lib/spectrum-core.js';
+const make=(i,mes,is_user=false)=>({mes,is_user,_memoryRef:{id:'row_'+i,hash:createHash('sha256').update(mes).digest('hex')}});
+const wrap=(i,prose,ops=[],recap=prose)=>make(i,'<ru>'+prose+'</ru>\n'+(ops.length?'<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n':'')+'<en><details><summary>recap</summary>'+recap+'</details></en>');
+const add=(id,text,extra={})=>({op:'ADD',id,kind:'state',text,scope:'HIDDEN',known:['Ada North','Bela South'],lifetime:'persistent',...extra});
+const rows=[];
+const addCase=(id,text,extra={},source=text)=>rows.push(wrap(rows.length,source,[add(id,text,extra)]));
+addCase('glare','Ada North stared angrily at Bela South.');
+addCase('mixed','Ada North complained bitterly about the missing medicine and told Bela South about the stolen key.');
+addCase('resentment','Ada North expressed deep resentment toward Bela South in the courtyard.');
+addCase('threat','Ada North grumbled to Bela South about the captain and threatened another sailor.');
+addCase('durable','Ada North still resents Bela South and keeps complaining about her.');
+addCase('trait','Ada North expressed deep resentment toward Bela South.',{kind:'trait'});
+addCase('duty','Ada North complained bitterly about the missing medicine.',{kind:'task',due:{date:'2010-03-01',time:'10:00'}});
+addCase('health','Ada North complained bitterly about her wrist injury.',{kind:'health'});
+addCase('slot','Ada North complained bitterly about the captain.',{slot:'condition:ada'});
+addCase('uncertain','Ada North might have complained bitterly about Bela South.');
+addCase('defective','Ada North complained bitterly about Bela South in the courtyard.',{},'Bela South denied that Ada North complained bitterly about Bela South in the courtyard.');
+addCase('unmatched','Ada North complained bitterly about Bela South in the courtyard.',{},'Cora West complained about the boiler.');
+addCase('uncovered','Ada North stared coldly at Bela South.');
+addCase('updated','Ada North stared coldly at Bela South.');
+rows.push(wrap(rows.length,'Ada North now trusts Bela South.',[{op:'UPDATE',id:'updated',text:'Ada North now trusts Bela South.'}]));
+for(let i=0;i<50;i++)rows.push(make(rows.length,'A later scene.',true));
+rows.push(wrap(rows.length,'Ada North glared angrily at Bela South.',[add('recent','Ada North glared angrily at Bela South.')]));
+
+test('dated emotional conduct is not a permanent state; mixed disclosures remain intact and true dispositions remain current',()=>{
+ const snapshot=JSON.stringify(rows),chat=journalRows(rows),state=replayAnima(chat),timeline=sourceTimeline(chat,state);
+ const sourceOK=i=>timeline.current[i]&&journalEligible(chat[i]);
+ const coveredAt=i=>i!==12;
+ const {dated,optional}=socialEpisodeIds(state,chat,{sourceOK,coveredAt});
+ assert.deepEqual([...dated],['glare','mixed','resentment','threat','uncovered']);
+ assert.deepEqual([...optional],['glare']);
+ const original=JSON.stringify(state.active),prompt=animaPrompt({...state,socialEpisodeIds:dated},{guidance:false});
+ const [current,history]=prompt.split('Dated social conduct');
+ for(const id of dated){assert(!current.includes('"'+id+'"'));assert(history.includes('"'+id+'"'));}
+ for(const id of ['durable','trait','duty','health','slot','uncertain','defective','unmatched','updated','recent'])assert(current.includes('"'+id+'"'),id);
+ assert(history.includes('"status":"historical-observation","journalStatus":"active","journalLifetime":"persistent"'));
+ assert(history.includes('"scope":"HIDDEN","known":["Ada North","Bela South"]'));
+ assert(history.includes('missing medicine and told Bela South about the stolen key'));
+ assert(history.includes('threatened another sailor'));
+ assert.equal(JSON.stringify(state.active),original);assert.equal(JSON.stringify(rows),snapshot);
+ assert.equal(socialEpisodeIds(state,chat,{sourceOK:()=>false,coveredAt}).dated.size,0);
+ assert.equal(socialEpisodeIds(state,chat,{sourceOK,coveredAt,projectAudience:r=>({...r,audienceWarning:'ambiguous'})}).dated.size,0);
+});
+
+test('world-pulse compiler preserves the separate dated conduct section on send and swipe, without modifying source or psyche',()=>{
+ const covered=new Set(rows.slice(0,40).map(r=>r._memoryRef.id));
+ const memory={...emptyMemory(),mode:'chronicle',worldPulseEnabled:true,sharedAllocatorEnabled:true,budget:24000,recent:2,stableConfig:{enabled:false,living:true,recallBudget:4000,maxRecall:3},evidenceConfig:{genesis:true,anima:true},volumes:[{id:'v0',title:'Volume 0',from:1,to:40,approvedAt:'reviewed',source:rows.slice(0,40).map(r=>r._memoryRef),text:'# Narrative Chronicle\nA sequence of scenes [m1–m40].'}]};
+ const before=JSON.stringify({rows,memory});
+ for(const mode of ['send','swipe']){
+  const cue='Bela South asks about the stolen key.';
+  const input={rows:mode==='swipe'?[...rows,make(rows.length,cue,true)]:rows,memory,draft:mode==='send'?cue:'',replacementPending:mode==='swipe',generationType:mode,preset:defaultPreset(),persona:{name:'Bela South'},settings:{context:100000,output:16000,recapOnly:true,recapDepth:2}};
+  const c=compile(input);
+  const wp=c.messages.find(m=>typeof m.content==='string'&&m.content.includes('[SOLA ANIMA | CURRENT WORLD STATE]'))?.content??'';
+  assert(!c.blocked,c.warnings.join('\n'));
+  assert(c.memory.worldPulse.socialEpisodes.classified>=5);
+  const [active,dated]=wp.split('Dated social conduct');
+  assert(!active.includes('"mixed"'));assert(dated.includes('"mixed"'));assert(dated.includes('stolen key'));assert(active.includes('"health"'));assert(active.includes('"duty"'));
+ }
+ assert.equal(JSON.stringify({rows,memory}),before);
+});
