@@ -94,3 +94,23 @@ test('changed ledger snapshot cannot reuse an earlier version of the same file w
  assert.equal(persistLedgerIndex(b,session).state,'updated');assert.equal(persistLedgerIndex(a,session).state,'updated');
  assert.deepEqual(JSON.parse(await readFile(path,'utf8')).snapshot,a);
 });
+
+test('budget retries share history-derived source views but still validate each archive and fact',async()=>{
+ const {projectMemory,memorySourceOptions}=await import('../lib/memory-core.js');
+ const text='Ada kept a sealed brass compass beside the cabinet.';let reads=0;
+ const rows=Array.from({length:80},(_,i)=>({get mes(){reads++;return '<ru>'+text+' Visit '+i+'.</ru>'},_memoryRef:{id:'r'+i,hash:'h'+i}}));
+ const fact={id:'secret',kind:'genesis',scope:'current',category:'object',text,quote:text,source:rows[1]._memoryRef,hidden:true,knows:['Ada']};
+ const memory={...emptyMemory(),mode:'chronicle',worldPulseEnabled:false,budget:24000,stableConfig:{enabled:true,living:true},evidenceConfig:{genesis:true,anima:true},facts:[fact]};
+ const options=memorySourceOptions(rows),run=(s,rs,opts)=>projectMemory(s,rs,'','Ada checks the compass',null,undefined,null,opts);
+ const fields=p=>({blocks:p.blocks,covered:p.covered,staleFacts:p.staleFacts,blocked:p.blocked,archiveIssues:p.archiveIssues,psyche:p.psyche});
+ run(memory,rows,options);reads=0;const shared=run(memory,rows,{...options,contextTarget:16000}),sharedReads=reads;
+ reads=0;const fresh=run(memory,rows,{contextTarget:16000});assert(reads>sharedReads,'fresh request must rescan the history');assert.deepEqual(fields(shared),fields(fresh));
+ // A different assertion on the same row must not inherit the earlier verdict.
+ const invalid={...memory,facts:[{...fact,quote:'Unsupported wording.'}]};
+ const stale=run(invalid,rows,options);assert(stale.blocked);assert.deepEqual(stale.staleFacts,['secret']);
+ // Even an accidentally reused option cannot cross onto a different array.
+ const changed=rows.slice();changed[1]={...rows[1],_memoryRef:{id:'r1',hash:'modified'}};
+ assert.deepEqual(fields(run(memory,changed,options)),fields(run(memory,changed,{})));assert(run(memory,changed,options).blocked);
+ // Same original array changed between independent compiler turns also rechecks.
+ rows[1]=changed[1];const compiled=compile({rows,memory,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:'Ada checks the compass'});assert(compiled.blocked);
+});
