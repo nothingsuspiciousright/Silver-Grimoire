@@ -1566,3 +1566,26 @@ test('Recovery with only technical verdict failures reports a stall instead of t
  assert.equal(calls,1);assert.equal(out.auditAccepted,0);assert.equal(out.auditTechnicalFailures,1);assert.equal(out.auditProgress,false);assert.match(out.auditError,/no automatic continuation/i);
  const memory=(await n.memory(story.id,out.revision)).memory;assert.equal(memory.facts.length,0);assert.equal(memory.evidenceQuarantine.length,1);
 });
+
+test('approved ECHO retains exact words when a final local listener check rejects an otherwise exact passage',async t=>{
+ const {n}=await setup(t);const {createEvidenceService}=await import('../lib/evidence-service.js');const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const quote='The lantern is our little sunrise.',source='Ada said, "'+quote+'"';
+ const direct='Bea heard Ada’s words and replied that the metaphor made her smile.';
+ const unrelated='Cara was present in the room.';
+ let story=await n.create({title:'Final listener gate',text:'Bea asked about the lantern.'});
+ for(const [role,text] of [['user',source],['assistant','<ru>'+direct+'\n'+unrelated+'</ru>'],['user','Later.']])story=await n.mutate(story.id,{revision:story.revision,op:'append',role,text});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'genesis',from:1,to:3,items:[{kind:'genesis',message:2,quote,text:'Ada → Bea: A conversation; significance: A metaphor.',category:'quote',scope:'current',hidden:true,knows:['Ada','Bea','Cara']}]}});
+ const candidate=(await n.memory(story.id,story.revision)).memory.candidates[0];
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:[{id:candidate.id,fingerprint:auditFingerprint(candidate),decision:'quarantine',reason:'Secret requires an explicit restricted verdict: earlier attempt.'}]}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-requeue-recovery'}});
+ let calls=0;
+ const extract=createEvidenceService(n,null,async(url,o)=>{
+  calls++;const p=JSON.parse(JSON.parse(o.body).messages.at(-1).content),c=p.candidates[0];assert.deepEqual(c.echoReplySources,[3]);
+  const decisions=[{id:c.id,decision:'approve',reason:'The exact words are supported; each proposed holder is independently submitted.',privacy:'restricted',confirmedKnows:['Ada','Bea','Cara'],permissionProof:[{name:'Ada',message:2,quote:source},{name:'Bea',message:3,quote:direct},{name:'Cara',message:3,quote:unrelated}]}];
+  return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ const m=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,1);assert.equal(m.facts.length,1);assert.equal(m.evidenceQuarantine.length,0);
+ const f=m.facts[0];assert.equal(f.hidden,true);assert.equal(f.quote,quote);assert.deepEqual(f.knows,['Ada','Bea']);assert.deepEqual(f.unconfirmedKnows,['Cara']);assert.equal(f.permissionProof.length,2);assert.equal(f.permissionProof[1].reply,true);assert.match(m.evidenceReport.results[0].reason,/withheld 1 unproven listener permission/);
+});

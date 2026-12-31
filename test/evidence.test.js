@@ -370,3 +370,42 @@ test('ECHO extractor and audit cannot independently certify acquisition by repea
  const projected=await x.project(),wire=projected.blocks.map(b=>b.content).join('\n');
  assert.doesNotMatch(wire,/overheard the previous night/);
 });
+
+test('Recovery follows a same-branch World Pulse task outcome to exact later prose without granting the old audience',async t=>{
+ const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const start='Ada asked Bea to return the brass key while Cara listened.';
+ const end='Later Bea handed the brass key to Ada in private.';
+ const wrap=(text,ops)=>`<ru>${text}</ru>\n<!--SC_WORLD_DELTA ${JSON.stringify(ops)}-->\n<en><details closed><summary>recap</summary>${text}</details></en>`;
+ const task={op:'ADD',id:'return_brass_key',kind:'task',text:'Bea must return the brass key to Ada.',scope:'HIDDEN',known:['Ada','Bea','Cara']};
+ const done={op:'DONE',id:task.id,text:'Bea returned the key.'};
+ const x=await setup(t,[wrap(start,[task]),'Cara walked away.',wrap('Another task ended.',[{op:'DONE',id:'wrong_id',text:'Something else happened.'}]),wrap(end,[done]),'Unrelated later history.']);
+ await x.act({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ let m=await x.act({type:'evidence-batch',origin:'model',from:1,to:1,items:[candidate(1,start,'Bea must return the brass key to Ada.',{kind:'anima',category:'obligation',slot:'obligation:brass-key',hidden:true,knows:['Ada','Bea','Cara']})]});
+ const c=m.candidates[0];await x.act({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Earlier missing state proof'}]});
+ await x.act({type:'evidence-requeue-recovery'});
+ let calls=0;
+ const service=createEvidenceService(x.n,null,async(url,o)=>{
+  calls++;const wire=JSON.parse(o.body),p=JSON.parse(wire.messages.at(-1).content),claim=p.candidates[0];
+  assert.deepEqual(claim.obligationOutcomeSources,[{message:4,id:'return_brass_key',operation:'DONE'}]);
+  assert.equal(p.evidence.find(e=>e.message===4).original.text,end);assert(!p.evidence.some(e=>e.message===3));assert.match(wire.messages[0].content,/WORLD PULSE OUTCOME LOCATORS/);
+  const decisions=[{id:claim.id,decision:'approve',reason:'Original shows the exact return and only Ada and Bea witnessed it.',privacy:'restricted',replacement:'Bea returned the brass key to Ada.',historyOnly:true,lifecycle:'fulfilled',stateProof:{message:4,quote:end},confirmedKnows:['Ada','Bea'],permissionProof:[{name:'Ada',message:4,quote:end},{name:'Bea',message:4,quote:end}]}];
+  return Response.json({choices:[{message:{content:JSON.stringify({decisions})},finish_reason:'stop'}]});
+ });
+ const out=await service({story:x.id,revision:x.revision,auditOnly:true,recoveryOnly:true,context:100000,maxOutput:16000,connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:false}},new AbortController().signal);
+ m=(await x.n.memory(x.id,out.revision)).memory;assert.equal(calls,1);assert.equal(m.facts.length,1);const f=m.facts[0];assert.equal(f.lifecycle,'fulfilled');assert.equal(f.historyOnly,true);assert.equal(f.message,4);assert.deepEqual(f.knows,['Ada','Bea']);assert.deepEqual(f.unconfirmedKnows,['Cara']);assert.equal(f.support[0].message,1);
+});
+
+test('World Pulse outcome locators do not cross a branch or reused task id',async t=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const wrap=(text,ops)=>`<ru>${text}</ru>\n<!--SC_WORLD_DELTA ${JSON.stringify(ops)}-->\n<en><details closed><summary>recap</summary>${text}</details></en>`;
+ const task={op:'ADD',id:'return_brass_key',kind:'task',text:'Bea must return the brass key.',scope:'PUBLIC'};
+ const start='Bea promised to return the brass key.',done={op:'DONE',id:task.id,text:'Bea returned the key.'};
+ for(const boundary of [[{op:'BRANCH',id:'alternate'}],[task]]){
+  const x=await setup(t,[wrap(start,[task]),wrap('A different event.',boundary),wrap('Bea returned the key.',[done]),'Later.']);
+  await x.act({type:'settings',mode:'chronicle',recent:1,budget:20000});
+  let m=await x.act({type:'evidence-batch',origin:'model',from:1,to:1,items:[candidate(1,start,'Bea must return the brass key.',{kind:'anima',category:'obligation',slot:'obligation:brass-key'})]});
+  const c=m.candidates[0];await x.act({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Earlier missing state proof'}]});await x.act({type:'evidence-requeue-recovery'});
+  const record=await x.n.memory(x.id,x.revision);const packet=await buildAuditInput(x.n,{story:x.id,context:100000,maxOutput:16000},{method:'test',measure:async m=>Math.ceil(JSON.stringify(m).length/3)},record);
+  const p=JSON.parse(packet.messages[1].content);assert.equal(p.candidates[0].obligationOutcomeSources,undefined);assert(!p.evidence.some(e=>e.message===3));
+ }
+});
