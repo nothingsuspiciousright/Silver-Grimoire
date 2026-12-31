@@ -33,7 +33,7 @@ import {createSummaryService} from './lib/summary-service.js';
 import {createChronicleService,completedChronicleJob} from './lib/chronicle-service.js';
 import {createEvidenceService} from './lib/evidence-service.js';
 import {createRoleplaySpectrum} from './lib/spectrum-store.js';
-import {defaultPreset} from './lib/spectrum-core.js';
+import {defaultPreset,chronicleInstructionPreview} from './lib/spectrum-core.js';
 import {createIsolatedTokenizer} from './lib/isolated-runtime.js';
 import {createDemoSeeder} from './lib/demo-seed.js';
 import {createIdentity,pngCard} from './lib/identity-store.js';
@@ -744,7 +744,7 @@ const server=createServer(async(req,res)=>{
      try{
       const path=url.pathname.split('/'),id=path[3],valid=/^[a-f0-9]{32}$/.test(id||'');
       if(req.method==='GET'&&url.pathname==='/api/spectrum'){json(res,200,await spectrum.list({trash:url.searchParams.get('trash')==='1'}));return}
-      if(req.method==='GET'&&url.pathname==='/api/spectrum/format'){json(res,200,{...await spectrum.readFormat(),minimal:defaultPreset()});return}
+      if(req.method==='GET'&&url.pathname==='/api/spectrum/format'){json(res,200,{...await spectrum.readFormat(),minimal:defaultPreset(),chroniclePreview:chronicleInstructionPreview()});return}
       if(req.method==='GET'&&url.pathname==='/api/spectrum/shared'){json(res,200,{settings:await spectrum.shared()});return}
       if(req.method==='GET'&&valid&&path.length===4){json(res,200,await spectrum.get(id));return}
       if(req.method==='POST'&&(url.pathname==='/api/spectrum'||url.pathname==='/api/spectrum/preview'||url.pathname==='/api/spectrum/tokens'||url.pathname==='/api/spectrum/shared'||url.pathname==='/api/spectrum/format'||url.pathname==='/api/spectrum/bulk'||url.pathname==='/api/spectrum/duplicate'||valid&&path.length===4)){

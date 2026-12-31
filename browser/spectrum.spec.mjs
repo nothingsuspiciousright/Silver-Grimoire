@@ -20,7 +20,7 @@ isolatedTest('import preset, save story settings and preview actual payload',asy
  for(const label of ['Summary · память истории','Включить Prompt Regex','Сжимать старые ответы до рекапа','Глубина сохранения полного ответа'])await expect(page.getByLabel(label,{exact:true})).toHaveCount(0);
  const preset={prompts:[{identifier:'main',name:'Main',role:'system',content:'Hello {{user}}',enabled:true},{identifier:'chatHistory',name:'History',role:'system',marker:true,enabled:true}],prompt_order:[{character_id:100001,order:[{identifier:'main',enabled:true},{identifier:'chatHistory',enabled:true}]}]};
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Spectrum-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
- await expect(page.locator('.spectrum-block')).toHaveCount(4);await expect(page.locator('.prompt-row input[type=checkbox]').first()).toHaveCSS('background-size','29px 17px');await page.getByLabel('Контекст',{exact:true}).fill('48000');await expect(page.getByRole('button',{name:'Сохранить для всех RP-историй'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(48000);
+ await expect(page.locator('.spectrum-block')).toHaveCount(5);await expect(page.locator('.prompt-row input[type=checkbox]').first()).toHaveCSS('background-size','29px 17px');await page.getByLabel('Контекст',{exact:true}).fill('48000');await expect(page.getByRole('button',{name:'Сохранить для всех RP-историй'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(48000);
  const common=await (await page.request.get('/api/spectrum/shared')).json();expect(common.settings.context).toBe(48000);expect(common.settings.preset).toBe(await page.getByLabel('Пресет',{exact:true}).inputValue());
  await page.getByLabel('Контекст',{exact:true}).fill('52000');await expect(page.getByLabel('Сценарий этой истории',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Сохранить настройки истории'})).toHaveCount(0);await expect.poll(async()=>(await (await page.request.get('/api/spectrum/shared')).json()).settings?.context).toBe(52000);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');await page.getByLabel('Контекст',{exact:true}).fill('48000');
  await page.locator('.spectrum-inspector > summary').click();await page.getByRole('button',{name:'Собрать запрос'}).click();await expect(page.locator('.spectrum-result')).toContainText('Снимок собран');
@@ -119,7 +119,7 @@ test('prompt list shows honest character size and retains scroll/focus on expans
  const text='Привет мир'+'\nДлинный текст'.repeat(30)+' {{persona}}';
  await row.getByLabel('Текст модуля').fill(text);
  await search.fill('persona}}');await expect(row).toBeVisible();
- await search.clear();await expect(list.locator('.spectrum-block')).toHaveCount(34);
+ await search.clear();await expect(list.locator('.spectrum-block')).toHaveCount(35);
  await expect(row.getByLabel('Текст модуля')).toHaveValue(text);
  await expect(title).toHaveAttribute('aria-expanded','true');
  expect(await list.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
@@ -228,14 +228,14 @@ test('legacy letter marker plus regex HTML never disables Celestial Whisper afte
 test('prompt library supports reversible removal, restore, rename and confirmed empty-block cleanup',async({page})=>{
  await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click();
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Library-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{identifier:'main',name:'Main',role:'system',content:'Main'},{identifier:'extra',name:'Extra',role:'system',content:'Extra'}]}))});
- await expect(page.locator('.spectrum-block')).toHaveCount(4);await expect(page.locator('.grimoire-title')).toHaveText('✧ SILVER GRIMOIRE ✧');expect(await page.locator('.grimoire-toolbar').evaluate(n=>!!(n.compareDocumentPosition(document.querySelector('.silver-grimoire'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
+ await expect(page.locator('.spectrum-block')).toHaveCount(5);await expect(page.locator('.grimoire-title')).toHaveText('✧ SILVER GRIMOIRE ✧');expect(await page.locator('.grimoire-toolbar').evaluate(n=>!!(n.compareDocumentPosition(document.querySelector('.silver-grimoire'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
  const library=page.getByLabel('Библиотека модулей',{exact:true});await expect(library.locator('option')).toHaveCount(3);await expect(library.locator('option[value="main"]')).toHaveText('Main');await expect(library.locator('optgroup[label="В списке"] option')).toHaveCount(2);await library.selectOption('main');await expect(page.getByRole('button',{name:'Добавить выбранный модуль'})).toBeDisabled();await expect(page.getByRole('button',{name:'Удалить выбранный модуль из библиотеки'})).toBeDisabled();
  await page.getByRole('button',{name:'Переименовать пресет'}).click();await expect(page.getByLabel('Название пресета')).toBeFocused();await page.getByLabel('Название пресета').fill('Restorable-'+randomUUID());
  await page.getByRole('button',{name:'Редактировать: Extra'}).click();await page.getByRole('button',{name:'Убрать из списка: Extra'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(0);
  await expect(library.locator('optgroup[label="Вне списка"] option[value="extra"]')).toHaveCount(1);await expect(library.locator('option')).toHaveCount(3);await library.selectOption('extra');await page.getByRole('button',{name:'Добавить выбранный модуль'}).click();await expect(page.locator('[data-prompt-id="extra"]')).toHaveCount(1);await expect(library.locator('optgroup[label="В списке"] option[value="extra"]')).toHaveCount(1);await expect(page.getByRole('button',{name:'Добавить выбранный модуль'})).toBeDisabled();
  await page.getByRole('button',{name:'Добавить модуль',exact:true}).click();await page.getByRole('button',{name:'Добавить модуль',exact:true}).click();
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Удалить пустые новые модули (2)',exact:true}).click();
- await expect(page.locator('.spectrum-block')).toHaveCount(4);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');
+ await expect(page.locator('.spectrum-block')).toHaveCount(5);await expect(page.locator('.spectrum-view .library-status')).toContainText('✧ Сохранено');
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),v=await (await page.request.get('/api/spectrum/'+id)).json();expect(v.preset.prompts.map(p=>p.identifier)).toEqual(['main','extra']);expect(v.name).toMatch(/^Restorable-/);
 });
 
@@ -274,7 +274,7 @@ test('module search matches stored text, disabled modules and library entries wi
  const preset={prompts,prompt_order:[{character_id:100001,order:[{identifier:'alpha',enabled:true},{identifier:'beta',enabled:false}]}]};
  await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Search-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
  const list=page.locator('.spectrum-blocks'),search=page.getByLabel('Поиск модулей',{exact:true}),library=page.getByLabel('Библиотека модулей',{exact:true});
- await expect(list.locator('.spectrum-block')).toHaveCount(4);
+ await expect(list.locator('.spectrum-block')).toHaveCount(5);
  const id=await page.getByLabel('Пресет',{exact:true}).inputValue(),before=await (await page.request.get('/api/spectrum/'+id)).json();
  await search.fill('SILVER compass');await expect(list.locator('.spectrum-block')).toHaveCount(1);await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','alpha');
  const alpha=list.locator('[data-prompt-id="alpha"]'),tokens=alpha.locator('.prompt-macros button');
@@ -290,12 +290,12 @@ test('module search matches stored text, disabled modules and library entries wi
  await expect(alpha.locator('.prompt-row-title')).toHaveAttribute('aria-expanded','true');
  expect(await area.evaluate((t,old)=>t===old,node)).toBe(true);
  await expect(area).toHaveValue(prompts[0].content);
- await expect(list.locator('.spectrum-block')).toHaveCount(4);
+ await expect(list.locator('.spectrum-block')).toHaveCount(5);
  await search.fill('звездный ветер');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','beta');await expect(list.getByLabel('Активен: Beta')).not.toBeChecked();
  await search.fill('amber lantern');await expect(list.locator('.spectrum-block')).toHaveCount(0);await expect(library.locator('option[value="spare"]')).toHaveCount(1);await expect(page.getByText('Совпадения есть в библиотеке модулей, вне текущего порядка.',{exact:true})).toBeVisible();
  await search.fill('nonexistent phrase');await expect(page.getByText('Ничего не найдено',{exact:false})).toBeVisible();
  await search.fill('Alpha');await expect(list.locator('.spectrum-block')).toHaveAttribute('data-prompt-id','alpha');
- await search.fill('');await expect(list.locator('.spectrum-block')).toHaveCount(4);await expect(library.locator('option[value="spare"]')).toHaveCount(1);
+ await search.fill('');await expect(list.locator('.spectrum-block')).toHaveCount(5);await expect(library.locator('option[value="spare"]')).toHaveCount(1);
  const after=await (await page.request.get('/api/spectrum/'+id)).json();expect(after.preset).toEqual(before.preset);
 });
 
@@ -317,8 +317,8 @@ test('built-in prompts edit both ways, stay global and move per preset without r
  const format=view.locator('[data-builtin="format"]'),reminder=view.locator('[data-builtin="reminder"]');
  const fold=view.locator('.story-format'),heading=fold.locator('summary');
  const full=fold.getByLabel('Формат ролевого ответа'),last=fold.getByLabel('Напоминание перед Post History');
- const expected=['pre','utility:story-format','chatHistory','utility:final-output-reminder','jailbreak'];
- const moved=['utility:story-format','pre','chatHistory','jailbreak','utility:final-output-reminder'];
+ const expected=['pre','utility:story-format','utility:chronicle-instructions','chatHistory','utility:final-output-reminder','jailbreak'];
+ const moved=['utility:story-format','pre','utility:chronicle-instructions','chatHistory','jailbreak','utility:final-output-reminder'];
  const text='Global fixture '+randomUUID(),ending='Ending '+randomUUID();
  try{
   await open();await select.selectOption(first.id);
@@ -358,7 +358,7 @@ test('built-in prompts edit both ways, stay global and move per preset without r
   await format.locator('.prompt-row-title').click();
   await expect(format.locator('textarea')).toHaveValue(text+' {{user}}');
   await format.getByRole('button',{name:/Положение/}).click();
-  await expect.poll(ids).toEqual(['pre','utility:story-format','chatHistory','jailbreak','utility:final-output-reminder']);
+  await expect.poll(ids).toEqual(['pre','utility:story-format','utility:chronicle-instructions','chatHistory','jailbreak','utility:final-output-reminder']);
   await expect(format.locator('textarea')).toHaveValue(text+' {{user}}');
   await format.getByRole('button',{name:/Исходный текст/}).click();
   await expect(format.locator('textarea')).toHaveValue(/sola_recap_contract/);
@@ -453,4 +453,44 @@ isolatedTest('copy preset from Prompt Manager preserves latest edits, switches, 
  await page.getByRole('button',{name:'Редактировать: Main',exact:true}).click();await page.locator('[data-prompt-id="main"]').getByLabel('Текст модуля').fill('Experimental copy only');
  await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();expect(await get('/'+original.id)).toEqual(source);expect((await get('/'+first.id)).preset.prompts[0].content).toBe('Experimental copy only');expect((await get('/format')).states[scope]).toEqual({format:false});
  await open();await expect(choose).toHaveValue(first.id);await choose.selectOption('');await expect(copy).toBeDisabled();
+});
+
+isolatedTest('Chronicle instructions are a movable read-only native group with persistent preset placement',async({page})=>{
+ await page.goto('/');await openLegacyArchive(page);await page.getByRole('button',{name:'＋ Новая история',exact:true}).click();
+ await page.locator('#narrative-name').fill('Position '+randomUUID());await page.locator('#narrative-text').fill('Ada opened the window.');await page.locator('#narrative-confirm').click();await expect(page.locator('.message .body')).toHaveText('Ada opened the window.');
+ const open=async()=>{await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Промпт'}).click()};
+ await open();
+ const preset={prompts:[{identifier:'pre',name:'Intro',content:'Before.',role:'system'},{identifier:'chatHistory',name:'History',marker:true,role:'system'},{identifier:'jailbreak',name:'Post History',content:'After.',role:'system'}]};
+ await page.getByLabel('Импорт пресета SillyTavern').setInputFiles({name:'Chronicle-order-'+randomUUID()+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))});
+ const select=page.getByLabel('Пресет',{exact:true}),view=page.locator('.spectrum-editor'),group=view.locator('[data-builtin="chronicle"]');
+ const ids=()=>view.locator('.silver-grimoire .spectrum-block').evaluateAll(rows=>rows.map(r=>r.dataset.promptId));
+ const initial=['pre','utility:story-format','utility:chronicle-instructions','chatHistory','utility:final-output-reminder','jailbreak'];
+ const moved=['pre','utility:story-format','chatHistory','utility:final-output-reminder','jailbreak','utility:chronicle-instructions'];
+ await expect.poll(ids).toEqual(initial);
+ const id=await select.inputValue(),snapshot=await (await page.request.get('/api/spectrum/'+id)).json();
+ await group.locator('.prompt-row-title').click();
+ await expect(group.locator('textarea')).toHaveValue(/PSYCHOLOGICAL DELTA GATE/);
+ await expect(group.locator('textarea')).toHaveAttribute('readonly','');
+ await expect(group.getByRole('checkbox')).toHaveCount(0);
+ await expect(group.locator('.prompt-remove')).toHaveCount(0);
+ await group.getByRole('button',{name:'Опустить Инструкции Хроники'}).click();
+ await group.getByRole('button',{name:'Опустить Инструкции Хроники'}).click();
+ const tied=['pre','utility:story-format','chatHistory','utility:final-output-reminder','utility:chronicle-instructions','jailbreak'];
+ await expect.poll(ids).toEqual(tied);
+ await group.getByRole('button',{name:'Опустить Инструкции Хроники'}).click();
+ await expect.poll(ids).toEqual(moved);
+ await expect.poll(async()=>{const c=await (await page.request.get('/api/spectrum/format')).json();return c.positions[JSON.stringify([id,'100001'])]?.chronicle}).toBe(3);
+ await expect(page.locator('.spectrum-view .library-status')).toContainText('Сохранено');
+ expect(await (await page.request.get('/api/spectrum/'+id)).json()).toEqual(snapshot);
+ await page.reload();await open();await expect.poll(ids).toEqual(moved);
+ const inspector=page.locator('.spectrum-inspector');if(!await inspector.evaluate(e=>e.open))await inspector.locator(':scope > summary').click();
+ await page.getByRole('button',{name:'Собрать запрос'}).click();await expect(page.locator('.spectrum-result')).toContainText('Снимок собран');
+ const native=page.locator('.native-injections');await native.locator(':scope > summary').click();
+ const sources=(await native.locator(':scope > details > summary').allTextContents()).map(x=>x.split(' · ')[0]);
+ expect(sources.indexOf('memory:recap-instruction')).toBeGreaterThan(sources.indexOf('utility:final-output-reminder'));
+ expect(sources.filter(x=>x==='memory:recap-instruction')).toHaveLength(1);
+ await group.locator('.prompt-row-title').click();
+ await group.getByRole('button',{name:/Положение/}).click();await expect.poll(ids).toEqual(initial);
+ await expect.poll(async()=>{const c=await (await page.request.get('/api/spectrum/format')).json();return c.positions[JSON.stringify([id,'100001'])]?.chronicle}).toBeUndefined();
+ expect(await (await page.request.get('/api/spectrum/'+id)).json()).toEqual(snapshot);
 });

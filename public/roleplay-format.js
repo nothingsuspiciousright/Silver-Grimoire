@@ -135,6 +135,8 @@ export function withoutStoryFormat(value,texts={}){
 // Omitting a slot keeps it anchored to History/Post History as the preset evolves.
 export const formatDefaults=Object.freeze({format:STORY_FORMAT,reminder:FINAL_OUTPUT_REMINDER});
 export const formatKeys=Object.keys(formatDefaults);
+// Chronicle guidance is generated from active memory settings, not editable text.
+export const formatPlacementKeys=Object.freeze(['format','chronicle','reminder']);
 export const formatLimit=100000;
 export const hasFormatText=value=>typeof value==='string'&&/[^\s\u2800\u200B]/u.test(value);
 export const formatScope=(id,orderKey)=>JSON.stringify([id||null,id?String(orderKey):'100001']);
@@ -144,10 +146,16 @@ export function formatSwitch(states,key){
  return Object.hasOwn(states??{},key)?states[key]:true;
 }
 export const isPostHistory=p=>[p.identifier,p.name].some(x=>typeof x==='string'&&/^(?:jailbreak|post[-_ ]?history(?:[-_ ]?instructions)?)$/i.test(x.trim()));
-export function storyLayout(blocks,positions={}){
+export function formatPlacementOrder(positions={},includeChronicle=true){
+ const keys=includeChronicle?formatPlacementKeys:formatKeys;
+ const fallback=positions.reminderFirst?['reminder','format','chronicle']:formatPlacementKeys;
+ const supplied=Array.isArray(positions.order)?positions.order:[];
+ return [...new Set([...supplied,...fallback])].filter(key=>keys.includes(key));
+}
+export function storyLayout(blocks,positions={},includeChronicle=false){
  const history=blocks.findIndex(p=>p.enabled!==false&&p.identifier==='chatHistory');
  const post=blocks.findIndex(p=>p.enabled!==false&&isPostHistory(p));
- const defaults={format:history<0?blocks.length:history,reminder:post>=0?post:history<0?blocks.length:history+1};
- const order=positions.reminderFirst?['reminder','format']:formatKeys;
+ const defaults={format:history<0?blocks.length:history,chronicle:history<0?blocks.length:history,reminder:post>=0?post:history<0?blocks.length:history+1};
+ const order=formatPlacementOrder(positions,includeChronicle);
  return order.map(key=>({key,slot:Math.min(blocks.length,positions[key]??defaults[key])})).sort((a,b)=>a.slot-b.slot);
 }

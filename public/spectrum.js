@@ -1,6 +1,6 @@
 import {createIdentityAutosave,trackIdentityWrite,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {panelPaint,settleContent} from './loading.js';
-import {formatSwitch,formatDefaults,formatKeys,formatScope,formatLimit,hasFormatText,storyLayout,isPostHistory} from './roleplay-format.js';
+import {formatSwitch,formatDefaults,formatPlacementKeys,formatPlacementOrder,formatScope,formatLimit,hasFormatText,storyLayout,isPostHistory} from './roleplay-format.js';
 import {utilityDefaults,utilityPrompts,utilityKey} from './utility-prompts.js';
 import {currentStory,saveSpectrum,macroRuntime} from './narrative.js';
 import {observePreview} from './observatory.js';
@@ -14,8 +14,8 @@ async function api(path='',body){const r=await fetch('/api/spectrum'+path,body==
 function field(host,label,value='',type='text'){const l=el('label',type==='checkbox'?'setting-toggle':'library-field',label),i=el(type==='textarea'?'textarea':'input');if(type!=='textarea')i.type=type;if(type==='checkbox')i.checked=!!value;else i.value=value??'';i.setAttribute('aria-label',label);if(type==='textarea')i.rows=4;l.append(i);host.append(l);return i}
 function choice(host,label,options,value){const l=el('label','library-field',label),s=el('select');s.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option','',t);o.value=v;s.append(o)}s.value=value??'';l.append(s);host.append(l);return s}
 function download(name,data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-const formatLabels={format:'Формат ролевого ответа',reminder:'Напоминание перед Post History'};
-const formatNames={format:'Формат ответа',reminder:'Напоминание'};
+const formatLabels={format:'Формат ролевого ответа',chronicle:'Инструкции Хроники (все условные блоки)',reminder:'Напоминание перед Post History'};
+const formatNames={format:'Формат ответа',chronicle:'Инструкции Хроники',reminder:'Напоминание'};
 // Show literal tokens even when the matching line is below the textarea fold.
 // Never expand a macro or copy a rendered value back into the preset.
 function macroList(area){
@@ -37,6 +37,12 @@ function macroList(area){
 }
 function mountFormatField(host,editor,entry,changed,resetPosition){
  const {builtin:key,p}=entry;
+ if(key==='chronicle'){
+  host.append(el('p','panel-note','Инструкции для обычного отыгрыша. Состав зависит от включённых слоёв памяти; здесь показаны все условные блоки. Положение можно менять; отключение и текст регулирует сама Хроника. Данные памяти, аудит и сжатие томов остаются отдельно.'));
+  const area=field(host,formatLabels[key],p.content,'textarea');area.rows=resetPosition?9:7;area.readOnly=true;
+  if(resetPosition){const tools=el('div','prompt-order-tools format-actions'),position=button('↺ Положение',resetPosition);position.title='Вернуть исходное положение в этом пресете';tools.append(position);host.append(tools)}
+  return;
+ }
  const area=field(host,resetPosition?'Текст модуля':formatLabels[key],p.content,'textarea');
  area.rows=resetPosition?9:7;area.maxLength=formatLimit;area.dataset.formatKey=key;
  if(resetPosition)macroList(area);
@@ -217,10 +223,10 @@ export function mountSpectrum(parent){
    // Virtual rows share one text object with the fold. They are never added to
    // preset.prompts, prompt_order, the module library or exported JSON.
    const builtins={};
-   for(const key of formatKeys){
-    let identifier=key==='format'?'utility:story-format':'utility:final-output-reminder';
+   for(const key of formatPlacementKeys){
+    let identifier=key==='format'?'utility:story-format':key==='chronicle'?'utility:chronicle-instructions':'utility:final-output-reminder';
     while(preset.prompts.some(p=>p.identifier===identifier))identifier='@'+identifier;
-    builtins[key]={builtin:key,enabled:true,p:{identifier,name:formatNames[key],formatLabel:formatLabels[key],role:'system',content:formatState.texts[key]??formatDefaults[key]}};
+    builtins[key]={builtin:key,enabled:true,p:{identifier,name:formatNames[key],formatLabel:formatLabels[key],role:'system',content:key==='chronicle'?formatState.chroniclePreview??'':formatState.texts[key]??formatDefaults[key],...(key==='chronicle'?{marker:true}:{})}};
    }
    function editFormat({builtin:key,p}){
     if(p.content===formatDefaults[key])delete formatState.texts[key];else formatState.texts[key]=p.content;
@@ -235,12 +241,12 @@ export function mountSpectrum(parent){
     builtins[key].enabled=enabled;
     formatSave.changed();
    }
-   const layout=positions=>storyLayout(ordinary().map(e=>({...e.p,enabled:e.enabled})),positions);
+   const layout=positions=>storyLayout(ordinary().map(e=>({...e.p,enabled:e.enabled})),positions,true);
    function arrange(){
     const placements=layout(formatState.positions[scope()]);
     entries=ordinary();
     for(const {key,slot} of placements.reverse()){
-     const state=formatSwitch(formatState.states[scope()],key);
+     const state=key==='chronicle'?true:formatSwitch(formatState.states[scope()],key);
      builtins[key].enabled=state===true;
      if(state!==null)entries.splice(slot,0,builtins[key]);
      const add=editor.querySelector('[data-add-format="'+key+'"]');
@@ -261,12 +267,21 @@ export function mountSpectrum(parent){
      const key=entry.builtin,slot=entries.indexOf(entry)-i;
      if(moved===key||Object.hasOwn(positions,key)||slot!==defaults.find(d=>d.key===key).slot)next[key]=slot;
     }
-    if(ordered.length===2&&ordered[0].builtin==='reminder'&&entries.indexOf(ordered[0])+1===entries.indexOf(ordered[1]))next.reminderFirst=true;
+    const keys=ordered.map(e=>e.builtin),slots=ordered.map((e,i)=>entries.indexOf(e)-i);
+    const defaultOrder=formatPlacementOrder();
+    if(keys.some((key,i)=>keys.some((later,j)=>j>i&&slots[j]===slots[i]&&defaultOrder.indexOf(later)<defaultOrder.indexOf(key)))){
+     next.order=[...keys,...defaultOrder.filter(key=>!keys.includes(key))];
+    }
     setPositions(next);
    }
    function resetPosition(key){
     const next={...formatState.positions[scope()]};
-    delete next[key];delete next.reminderFirst;
+    delete next[key];
+    const defaultOrder=formatPlacementOrder(),remaining=formatPlacementOrder(next).filter(k=>k!==key);
+    const at=remaining.findIndex(k=>defaultOrder.indexOf(k)>defaultOrder.indexOf(key));
+    remaining.splice(at<0?remaining.length:at,0,key);
+    delete next.reminderFirst;delete next.order;
+    if(remaining.some((key,i)=>key!==defaultOrder[i]))next.order=remaining;
     setPositions(next);arrange();paint();revealText(builtins[key].p.identifier);
    }
    function prepare(){
@@ -379,7 +394,10 @@ export function mountSpectrum(parent){
       const glyph=title.querySelector('.prompt-type-glyph');
       glyph.textContent='✧';glyph.title='Встроенный промпт';
       toggle.title='Включить в этом пресете';
-      row.append(grip,title,edit,toggle,amount);
+      if(e.builtin==='chronicle'){
+       const lock=el('span','prompt-dynamic-lock','✦');lock.title='Активность определяется Хроникой';lock.setAttribute('aria-label','Активность определяется Хроникой');
+       row.append(grip,title,edit,lock,amount);
+      }else row.append(grip,title,edit,toggle,amount);
      }else if(minimal){
       grip.disabled=true;grip.title='Встроенный минимальный пресет';
       row.append(grip,title,amount);
@@ -388,7 +406,7 @@ export function mountSpectrum(parent){
      if(expanded!==p.identifier)continue;
      const detail=el('div','prompt-detail'),orderTools=el('div','prompt-order-tools');d.append(detail);
      if(e.builtin){
-      detail.append(el('p','panel-note','Встроенный промпт · system. Текст общий. Положение и включение сохраняются для этого пресета.'));
+      detail.append(el('p','panel-note',e.builtin==='chronicle'?'Встроенные инструкции Хроники · system. Положение сохраняется для этого пресета.':'Встроенный промпт · system. Текст общий. Положение и включение сохраняются для этого пресета.'));
       mountFormatField(detail,editor,e,editFormat,()=>resetPosition(e.builtin));
       orderTools.append(up,down);detail.append(orderTools);continue;
      }
@@ -411,9 +429,10 @@ export function mountSpectrum(parent){
    order.onchange=()=>{commitOrder();prepare();markSettings()};prepare();
 
    const format=el('details','panel-card story-format');
-   format.append(el('summary','','🔒 Встроенный формат ответа'),el('p','panel-note','Тексты сохраняются для всех ролевых пресетов. Тумблер и порядок действуют только в текущем пресете. Если очистить поле, вернётся последний текст. По умолчанию формат стоит перед историей, а напоминание — перед Post History. Перемещай серебристые строки выше, чтобы изменить порядок в этом пресете.'));
+   format.append(el('summary','','🔒 Встроенный формат ответа'),el('p','panel-note','Тексты сохраняются для всех ролевых пресетов. Тумблер и порядок действуют только в текущем пресете. Инструкции Хроники зависят от её настроек: здесь можно менять их положение. По умолчанию формат и Хроника стоят перед историей, а напоминание — перед Post History. Перемещай серебристые строки выше, чтобы изменить порядок в этом пресете.'));
    for(const entry of Object.values(builtins)){
     const key=entry.builtin;
+    if(key==='chronicle'){mountFormatField(format,editor,entry,editFormat);continue}
     const add=button('＋ Вернуть в список · '+formatNames[key],()=>{
      setFormatSwitch(key,false);arrange();paint();countLater();
      say('Промпт возвращён выключенным. Включи его тумблером в списке.');
