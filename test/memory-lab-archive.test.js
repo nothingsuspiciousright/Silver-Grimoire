@@ -287,3 +287,30 @@ test('Lab: calendar-only first volume invokes the real dictionary for Russian se
  assertRecall(await x.preview({generationMode:'regenerate',swipe:true}));
  assert.deepEqual((await x.memory()).volumes,original.volumes);
 });
+
+test('Lab: an approved Entities-only detail uses the real store dictionary on Russian send and swipe',async t=>{
+ const detail='Inherited a porcelain astrolabe as her grandmother’s gift at the workshop exhibition [m2].';
+ const cue='Беатриса, что бабушка подарила тебе на выставке?';
+ const x=await lab(t,[
+  envelope('Beatrice / Беатриса entered the workshop.','Beatrice entered the workshop.'),
+  envelope('Beatrice inherited a porcelain astrolabe as her grandmother’s gift at the workshop exhibition.','Beatrice attended an exhibition.'),
+  envelope('Beatrice returned home.','She returned home.'),
+  envelope('Беатриса стоит у окна.','Beatrice is by the window.')
+ ]);
+ await x.act({type:'stable-config',enabled:false,living:true,recallBudget:4000,maxRecall:3});
+ await x.volume(1,3,'# Entities\n\n- **Beatrice (Беатриса)**: '+detail,[],[{message:1,en:'Beatrice',ru:'Беатриса',quote:'Beatrice',ruQuote:'Беатриса'}]);
+ await x.audit(()=>({}));
+ const original=await x.memory();
+ const assertRecall=p=>{
+  assert.equal(p.blocked,false,p.warnings.join('; '));
+  assert(p.messages.some((m,i)=>p.trace[i]?.source?.startsWith('memory:')&&m.content.includes(detail)&&m.content.includes('exact cited historical profile excerpt')),JSON.stringify(p.memory.evidence?.hand));
+  assert.equal(p.memory.evidence?.hand?.fragmentSelected,1);
+ };
+ assertRecall(await x.preview({draft:cue,generationMode:'send'}));
+ const control=await x.preview({draft:'Беатриса, чай будешь?',generationMode:'send'});
+ assert(!control.messages.some((m,i)=>control.trace[i]?.source?.startsWith('memory:')&&m.content.includes('exact cited historical profile excerpt')));
+ await x.mutate({op:'append',role:'user',text:cue});
+ await x.mutate({op:'append',role:'assistant',text:envelope('She smiles.','She smiles.')});
+ assertRecall(await x.preview({generationMode:'regenerate',swipe:true}));
+ assert.deepEqual((await x.memory()).volumes,original.volumes);
+});

@@ -261,3 +261,21 @@ test('dictionary preflight recognizes exact plain and calendar-labeled recall be
  assert.equal(hasSearchableArchiveEpisodes([]),false);
  assert.equal(hasSearchableArchiveEpisodes([volume('# Chronicle\n- **E2 (Dawn)** A quiet morning. [m2]')]),true);
 });
+
+test('exact cited entity profiles are a bounded historical alternate, never an identity or knowledge expansion',async()=>{
+ const {hasSearchableArchiveEpisodes}=await import('../lib/stable-memory.js');
+ const detail='Inherited a Leica camera and an ivory telescope from her grandfather [m3, m5].';
+ const text='# Entities\n\n- **Beatrice North (Беатриса Норт)**: '+detail+' Lives near the harbour [m6].\n- **Eric West (Эрик Уэст)**: Owns a porcelain compass [m7].';
+ const entities=[{id:'b',en:'Beatrice North',ru:'Беатриса Норт'},{id:'e',en:'Eric West',ru:'Эрик Уэст'}];
+ const v={id:'profile',title:'Profile history',from:1,to:10,source,text};
+ const select=(primary,body=text,people=entities)=>archiveHandProjection({stableConfig:{living:true}},[{v:{...v,text:body},start:0,end:10}],new Map(),t=>Math.ceil(t.length/3),{primary,sceneText:'Beatrice North and Eric West are talking.',entities:people}).cards.filter(c=>c.entityProfile);
+ assert.equal(hasSearchableArchiveEpisodes([v]),true);
+ for(const cue of ['Beatrice, what camera and telescope did you inherit?','Eric, which camera belonged to Beatrice North?']){
+  const choice=select(cue);assert.equal(choice.length,1,cue);const c=choice[0];
+  assert(c.line.includes(detail));assert(!c.line.includes('Lives near'));assert.deepEqual(c.sourceRanges,[[3,3],[5,5]]);assert(c.f.hidden);assert.deepEqual(c.f.knows,[]);assert(c.parentCard);
+ }
+ for(const cue of ['Beatrice! Eric!','Beatrice, would you like some tea?','Beatrice, look, Eric bought a camera.','Eric, what camera did you buy?','Beatrice and Eric bought a camera.'])assert.equal(select(cue).length,0,cue);
+ for(const body of [text.replace('# Entities','# Hidden Knowledge'),text.replace('# Entities','# Appendix\n## Entities'),text.replace('m3, m5','m99'),text.replace('Inherited','Privately inherited'),text.replace('Inherited','Might have inherited'),text.replace('Inherited','Currently carries'),text.replace('[m3, m5].','.'),text.replace('Beatrice North (Беатриса Норт)','Beatrice'),text.replace('Lives near the harbour [m6].','HIDDEN: Her secret letter [m6].')])assert.equal(select('Beatrice, which camera and telescope?',body).length,0,body);
+ assert.equal(select('Beatrice North, which camera and telescope?',text,[...entities,{id:'twin',en:'Beatrice North',ru:'Беатриса Норт'}]).length,0);
+ assert.equal(v.text,text);
+});
