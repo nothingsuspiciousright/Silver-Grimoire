@@ -71,3 +71,26 @@ test('compiler previews are pure and hysteresis only advances from a supplied co
  assert.equal(next.budget.memoryBudget.elastic.status,'contracted');
  assert.equal(next.budget.memoryBudget.effective,16000);
 });
+
+test('all budget trials in one compiler request share one ledger validation, but each new turn rechecks disk',async t=>{
+ const fs=await import('node:fs'),{syncBuiltinESMExports}=await import('node:module'),{mkdtemp,rm,writeFile}=await import('node:fs/promises'),{join}=await import('node:path'),{tmpdir}=await import('node:os');
+ const root=await mkdtemp(join(tmpdir(),'compile-astral-session-')),story='a'.repeat(32),path=join(root,'astral-index',story,'ledger.json');t.after(()=>rm(root,{recursive:true,force:true}));
+ const oldRead=fs.default.readFileSync,oldWrite=fs.default.writeFileSync;let reads=0,writes=0;
+ fs.default.readFileSync=function(file,...args){if(file===path)reads++;return oldRead.call(this,file,...args)};
+ fs.default.writeFileSync=function(file,...args){if(typeof file==='string'&&file.startsWith(path+'.'))writes++;return oldWrite.call(this,file,...args)};syncBuiltinESMExports();
+ try{
+  const memory={...emptyMemory(),mode:'chronicle',budget:24000,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3}};
+  const input={rows:[],memory,preset:defaultPreset(),settings:{context:100000,output:8000,regex:false},draft:'Ada takes a quiet walk.',astral:{root,story}};
+  const a=compile(input);assert.equal(a.budget.memoryBudget.elastic.status,'contracted');assert.equal(reads,1);assert.equal(writes,1);
+  reads=0;writes=0;const b=compile(input);assert.equal(reads,1);assert.equal(writes,0);assert.deepEqual(a.messages,b.messages);assert.deepEqual(a.trace,b.trace);
+  await writeFile(path,'corrupted');reads=0;writes=0;const c=compile(input);assert.equal(reads,1);assert.equal(writes,1);assert.deepEqual(c.messages,b.messages);
+ }finally{fs.default.readFileSync=oldRead;fs.default.writeFileSync=oldWrite;syncBuiltinESMExports()}
+});
+test('changed ledger snapshot cannot reuse an earlier version of the same file within a session',async t=>{
+ const {astralSession}=await import('../lib/astral-index.js'),{persistLedgerIndex}=await import('../lib/eternal-memory.js'),{mkdtemp,rm,readFile}=await import('node:fs/promises'),{join}=await import('node:path'),{tmpdir}=await import('node:os');
+ const root=await mkdtemp(join(tmpdir(),'ledger-session-')),story='b'.repeat(32),path=join(root,'astral-index',story,'ledger.json');t.after(()=>rm(root,{recursive:true,force:true}));
+ const session=astralSession({root,story}),a={facts:['a']},b={facts:['b']};
+ assert.equal(persistLedgerIndex(a,session).state,'updated');assert.equal(persistLedgerIndex(a,session).state,'current');
+ assert.equal(persistLedgerIndex(b,session).state,'updated');assert.equal(persistLedgerIndex(a,session).state,'updated');
+ assert.deepEqual(JSON.parse(await readFile(path,'utf8')).snapshot,a);
+});
