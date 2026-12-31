@@ -132,3 +132,39 @@ test('restart preserves completed checkpoint and applies without another provide
  const saved=await restarted.mutate({op:'commit',story:id,revision:v.revision,jobId:j.id,autoApply:true});
  assert.equal(calls,1);assert.equal((await n.memory(id,saved.revision)).memory.volumes.length,1);assert.equal((await restarted.status(id)).job,null);
 });
+
+test('Chronicle start uses one coherent memory read, preserves the wire and skips memory when no job exists',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-coherent-view-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root));let v=await n.create({title:'Coherent',text:'<ru>A blue lantern was hidden.</ru><en>A lantern.</en>'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'append',text:'Tail'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:16000}});
+ v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'volume-draft',from:1,to:1}});
+ const record=await n.memory(v.id,v.revision);const d=record.memory.draft;
+ const {buildAuxiliaryInput}=await import('../lib/memory-auxiliary.js');
+ const inputBody={story:v.id,revision:v.revision,kind:'chronicle',draftId:d.id,context:100000,maxOutput:16000,includeEvidence:true};
+ const expected=await buildAuxiliaryInput(n,inputBody),snap=await n.snapshot(v.id);
+ let reads=0,snapshots=0,requests=0;
+ const instrument={...n,async memory(...args){reads++;return n.memory(...args)},async snapshot(...args){snapshots++;return n.snapshot(...args)}};
+ const prepared={snap,memory:record.memory};
+ const reused=await buildAuxiliaryInput(instrument,inputBody,null,'',prepared);assert.deepEqual(reused,expected);assert.equal(reads,0);assert.equal(snapshots,0);
+ await assert.rejects(buildAuxiliaryInput(instrument,{...inputBody,story:'other'},null,'',prepared),e=>e.status===409);
+ const service=createChronicleService(root,instrument,null,async(url,o)=>{requests++;const p=JSON.parse(o.body);assert.deepEqual(p.messages[1],expected.messages[1]);assert.ok(p.messages[0].content.startsWith(expected.messages[0].content));return Response.json({choices:[{message:{content:'Lantern [m1]\n<<<CHRONICLE_COMPLETE_1_1>>>'},finish_reason:'stop'}]})});
+ assert.equal((await service.status(v.id)).job,null);assert.equal(reads,0);assert.equal(snapshots,1);
+ snapshots=0;const job=await service.generate({...inputBody,op:'start',connection:{endpoint:'https://example.test/v1',key:'fixture',model:'fixture',stream:false}},new AbortController().signal,()=>{});
+ assert.equal(requests,1);assert.equal(reads,1);assert.equal(snapshots,2);assert.equal(job.status,'ready');
+ assert.equal((await service.status(v.id)).job.id,job.id);assert.equal(reads,2);assert.equal((await n.snapshot(v.id)).revision,v.revision);
+});
+
+test('Chronicle new job rejects settings changed during preparation without spending or creating checkpoint',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-settings-race-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root));let v=await n.create({title:'Settings',text:'<ru>Secret original.</ru><en>Short recap.</en>'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'append',text:'Tail'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:16000}});
+ v=await n.mutate(v.id,{revision:v.revision,op:'memory',action:{type:'volume-draft',from:1,to:1}});
+ const d=(await n.memory(v.id)).memory.draft;let requests=0,changed=false;
+ const instrument={...n,async *contextSelection(...args){for await(const row of n.contextSelection(...args)){if(!changed){changed=true;await n.chronicleSettings.save({revision:0,settings:{recent:1,budget:16000,recapsPerVolume:20,volumesPerEpoch:5,reservePercent:0,context:100000,maxOutput:16000,originalVolumes:true}})}yield row}}};
+ const service=createChronicleService(root,instrument,null,async()=>{requests++;throw Error('Must not dispatch')});
+ const body={story:v.id,revision:v.revision,draftId:d.id,context:100000,maxOutput:16000,includeEvidence:true,op:'start',connection:{endpoint:'https://example.test/v1',key:'fixture',model:'fixture',stream:false}};
+ await assert.rejects(service.generate(body,new AbortController().signal,()=>{}),e=>e.status===409&&/Настройки Chronicle/.test(e.message));
+ assert.equal(requests,0);assert.equal((await service.status(v.id)).job,null);assert.equal((await n.snapshot(v.id)).revision,v.revision);
+});

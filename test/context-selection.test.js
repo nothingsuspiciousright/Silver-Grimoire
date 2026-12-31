@@ -74,3 +74,13 @@ test('Chronos later-observation audit resolves the missing old source by exact p
  assert.deepEqual(b.messages,a.messages);assert.deepEqual(b.proofOriginals,a.proofOriginals);
  const option=JSON.parse(b.messages[1].content).candidates[0].chronosOptions[0];assert.equal(option.target,target.id);assert.equal(option.version,version);
 });
+
+test('ordinary audit reuses its pinned snapshot for optional preset guidance and source positions',async()=>{
+ const x=fixture(),body={story:'s',revision:4,context:100000,maxOutput:4000};
+ const record={...x.record,memory:{...x.memory,chronicleAux:{includePreset:true}}};let snapshots=0;
+ const instrument={...x.fast,async snapshot(...args){snapshots++;assert.deepEqual(args,['s',4]);return x.snap}};
+ const spectrum={shared:async()=>({})};
+ const baseline=await buildAuditInput(x.legacy,body,x.counter,record,null,'none',spectrum);
+ x.reset();const optimized=await buildAuditInput(instrument,body,x.counter,record,null,'none',spectrum);
+ assert.equal(snapshots,1);assert.deepEqual(x.counts(),{full:0,selected:201});assert.deepEqual(optimized.messages,baseline.messages);assert.deepEqual(optimized.proofOriginals,baseline.proofOriginals);
+});
