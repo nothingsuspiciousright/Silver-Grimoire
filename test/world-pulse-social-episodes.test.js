@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {socialEpisodeIds} from '../lib/world-pulse/social-episodes.mjs';
+import {socialEpisodeIds,socialEpisodeExcerpts} from '../lib/world-pulse/social-episodes.mjs';
 import {animaPrompt,replayAnima} from '../lib/world-pulse/anima.mjs';
 import {sourceTimeline,journalRows,journalEligible} from '../lib/world-pulse/source-timeline.mjs';
 import {projectWorldPulse} from '../lib/world-pulse/adapter.mjs';
@@ -88,4 +88,52 @@ test('a later conditional warning cannot turn an already observed complaint into
  for(const id of ['warning_denied','hypothetical','wrong_actor','forecast','report'])assert(live.includes('"'+id+'"'),id);
  assert(!live.includes('"warned_after"'));assert(historical.includes(reaction));assert(historical.includes('"journalStatus":"active"'));assert(historical.includes('"known":["Ada North","Bela South"]'));
  assert.equal(JSON.stringify(rows),before);
+});
+
+const recur=[
+ ['look','Ada stared leeringly at Bela while hauling rope until Doctor Cora sharply ordered her back to work.'],
+ ['gossip',"Ada muttered a leering remark by the hatch about the bolt on Bela's cabin and officers lining up for her; Commander Cora overheard the tail end and quietly reassigned Ada to chip ice."],
+ ['resent','Ada expressed deep resentment to Cora about the officers guarding Bela, muttering that sentries freeze first.'],
+ ['comparison',"Ada smelled the fresh lemon slice Cora carried upstairs and grumbled bitterly to Cora comparing the officers' pampering of Bela with the crew's foul, sedimented lime juice."],
+ ['threat','Ada grumbled to Cora about Bela and threatened another sailor.'],
+ ['unique','Dora stared furiously at Bela until Doctor Cora ordered her outside.']
+];
+function recurrenceFixture(items=recur){
+ const old=items.map(([id,text],i)=>wrap(i,text,[add(id,text,{known:[id==='unique'?'Dora':'Ada','Bela','Cora']})]));
+ const rows=[...old];for(let i=0;i<60;i++)rows.push(make(rows.length,'Later scene.',true));
+ const chat=journalRows(rows),state=replayAnima(chat),timeline=sourceTimeline(chat,state),sourceOK=i=>timeline.current[i]&&journalEligible(chat[i]);
+ const coveredAt=()=>true;
+ const {dated}=socialEpisodeIds(state,chat,{sourceOK,coveredAt});
+ return {rows,chat,state,dated,coveredAt};
+}
+test('repeated attributable social wording is deferred only as exact historical excerpts; material clauses, threats and holders survive',()=>{
+ const {rows,state,dated,coveredAt}=recurrenceFixture();const before=JSON.stringify({rows,active:state.active});
+ const result=socialEpisodeExcerpts(state,dated,{coveredAt,latestSource:rows.length-1});
+ assert.equal(result.recurring,1);assert.deepEqual([...result.excerpts.keys()],['look','gossip','resent','comparison']);
+ const prompt=animaPrompt({...state,socialEpisodeIds:dated,socialExcerpts:result.excerpts},{guidance:false});
+ for(const text of ['Doctor Cora sharply ordered her back to work','Commander Cora overheard the tail end and quietly reassigned Ada to chip ice','muttering that sentries freeze first','fresh lemon slice Cora carried upstairs',"crew's foul, sedimented lime juice",'threatened another sailor'])assert(prompt.includes(text),text);
+ assert(!prompt.includes('stared leeringly at Bela'));assert(!prompt.includes('officers lining up for her'));assert(!prompt.includes("officers' pampering of Bela"));
+ assert(prompt.includes('"scope":"HIDDEN","known":["Ada","Bela","Cora"]'));
+ assert.equal(JSON.stringify({rows,active:state.active}),before);
+ assert.equal(socialEpisodeExcerpts(state,dated,{coveredAt:()=>false,latestSource:rows.length-1}).excerpts.size,0);
+ const few=recurrenceFixture(recur.slice(0,2));assert.equal(socialEpisodeExcerpts(few.state,few.dated,{coveredAt,latestSource:rows.length-1}).recurring,0);
+ const named=socialEpisodeExcerpts(state,dated,{coveredAt,latestSource:rows.length-1,primary:'Ada Bela'});assert.equal(named.excerpts.size,4);
+ const direct=socialEpisodeExcerpts(state,dated,{coveredAt,latestSource:rows.length-1,primary:'Why did Ada stare leeringly at Bela?'});assert(!direct.excerpts.has('look'));assert(direct.excerpts.has('gossip'));
+ const cue=socialEpisodeExcerpts(state,dated,{coveredAt,latestSource:rows.length-1,primary:'Вспомни, что Ада говорила раньше.',entities:[{id:'a',en:'Ada',ru:'Ада'},{id:'b',en:'Bela',ru:'Бела'}]});assert.equal(cue.excerpts.size,0);
+ const ambiguous=socialEpisodeExcerpts(state,dated,{coveredAt,latestSource:rows.length-1,entities:[{id:'one',en:'Ada',ru:'Ада'},{id:'two',en:'Ada',ru:'Другая Ада'}]});assert.equal(ambiguous.excerpts.size,0);
+});
+test('recurring social cue reaches the current compiled message on send/swipe without naming characters or expanding permissions',()=>{
+ const {rows}=recurrenceFixture();const memory={...emptyMemory(),mode:'chronicle',worldPulseEnabled:true,sharedAllocatorEnabled:true,budget:24000,recent:2,stableConfig:{enabled:false,living:true,recallBudget:4000,maxRecall:3},evidenceConfig:{genesis:true,anima:true},volumes:[{id:'v0',title:'Volume 0',from:1,to:40,approvedAt:'reviewed',source:rows.slice(0,40).map(r=>r._memoryRef),text:'# Narrative Chronicle\nHistorical episodes [m1–m40].'}]};
+ const before=JSON.stringify({rows,memory});
+ for(const mode of ['send','swipe']){
+  const cue='A quiet meal.';
+  const c=compile({rows:mode==='swipe'?[...rows,make(rows.length,cue,true)]:rows,memory,draft:mode==='send'?cue:'',replacementPending:mode==='swipe',generationType:mode,preset:defaultPreset(),persona:{name:'Bela'},settings:{context:100000,output:16000,recapOnly:true,recapDepth:2}});
+  assert(!c.blocked,c.warnings.join(' '));
+  assert.equal(c.memory.worldPulse.socialEpisodes.excerpts,4);assert.equal(c.memory.narrativeLoops.socialCueDelivered,true);
+  const x=c.messages.find(m=>typeof m.content==='string'&&m.content.includes('RECURRENT SOCIAL BEAT'));
+  assert(x);assert(!x.content.match(/Ada|Bela/));assert(x.content.includes('real new causes'));
+  const wp=c.messages.find(m=>typeof m.content==='string'&&m.content.includes('[SOLA ANIMA | CURRENT WORLD STATE]'))?.content??'';
+  assert(wp.includes('crew\'s foul, sedimented lime juice'));assert(wp.includes('threatened another sailor'));assert(!wp.includes('stared leeringly at Bela'));
+ }
+ assert.equal(JSON.stringify({rows,memory}),before);
 });

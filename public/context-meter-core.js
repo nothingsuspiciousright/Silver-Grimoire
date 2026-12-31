@@ -11,7 +11,7 @@ export function contextSavings(s){
 
 // Standalone guidance only. Mixed data blocks (e.g. provisional profiles,
 // timeline metadata, verified facts) remain memory, not instruction tokens.
-const memoryInstructionSources=new Set(['memory:recap-instruction','memory:profile-instruction','memory:nomina-instruction','memory:echoes-instruction','memory:psyche-instruction','memory:divergence-instruction','memory:narrative-instruction','memory:incidental-loop-instruction','memory:layer-identity-instruction']);
+const memoryInstructionSources=new Set(['memory:recap-instruction','memory:profile-instruction','memory:nomina-instruction','memory:echoes-instruction','memory:psyche-instruction','memory:divergence-instruction','memory:narrative-instruction','memory:incidental-loop-instruction','memory:social-loop-instruction','memory:layer-identity-instruction']);
 export const isMemoryInstructionSource=source=>memoryInstructionSources.has(source);
 export const isMemoryHintSource=source=>source==='memory:profile-hints'||source==='memory:psyche-marker-hints';
 
