@@ -66,3 +66,26 @@ test('world-pulse compiler preserves the separate dated conduct section on send 
  }
  assert.equal(JSON.stringify({rows,memory}),before);
 });
+
+test('a later conditional warning cannot turn an already observed complaint into an active emotional loop',()=>{
+ const reaction='On the lower deck Ada North overheard the carpenter and bitterly complained to Bela South about the drafty cabin and the extra blankets, falling quiet when Bela South warned her.';
+ const positive='At noon the carpenter walked past the berth; Ada North grumbled bitterly to Bela South about the drafty cabin and the extra blankets, going quiet only when Bela South warned her that the officer would send her upstairs.';
+ const makeCase=(id,source,text=reaction,extra={})=>({id,source,op:add(id,text,extra)});
+ const cases=[
+  makeCase('warned_after',positive),
+  makeCase('warning_denied','Bela South denied the account; Ada North grumbled bitterly to Bela South about the drafty cabin and the extra blankets, going quiet only when Bela South warned her that the officer would send her upstairs.'),
+  makeCase('hypothetical','Ada North might have complained bitterly about the drafty cabin and the extra blankets, then Bela South warned her that the officer would send her upstairs.'),
+  makeCase('wrong_actor','At noon the carpenter walked past the berth; Cora West grumbled bitterly to Bela South about the drafty cabin and the extra blankets, going quiet only when Bela South warned her that the officer would send her upstairs.'),
+  makeCase('forecast',positive,'Ada North complained that the officers would distribute the extra blankets unfairly.'),
+  makeCase('report',positive,'Ada North reported witnessing the carpenter inspect the drafty cabin and predicted the officer would send her upstairs.',{kind:'knowledge'}),
+  makeCase('short_exact','Ada glared angrily at Bo.','Ada glared angrily at Bo.',{known:['Ada','Bo']})
+ ];
+ const rows=cases.map((c,i)=>wrap(i,c.source,[c.op]));for(let i=0;i<45;i++)rows.push(make(rows.length,'Later scene.',true));
+ const before=JSON.stringify(rows),chat=journalRows(rows),state=replayAnima(chat),timeline=sourceTimeline(chat,state);
+ const {dated,optional}=socialEpisodeIds(state,chat,{sourceOK:i=>timeline.current[i]&&journalEligible(chat[i]),coveredAt:()=>true});
+ assert.deepEqual([...dated],['warned_after','short_exact']);assert.deepEqual([...optional],['short_exact']);
+ const [live,historical]=animaPrompt({...state,socialEpisodeIds:dated},{guidance:false}).split('Dated social conduct');
+ for(const id of ['warning_denied','hypothetical','wrong_actor','forecast','report'])assert(live.includes('"'+id+'"'),id);
+ assert(!live.includes('"warned_after"'));assert(historical.includes(reaction));assert(historical.includes('"journalStatus":"active"'));assert(historical.includes('"known":["Ada North","Bela South"]'));
+ assert.equal(JSON.stringify(rows),before);
+});
