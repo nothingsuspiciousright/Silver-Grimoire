@@ -74,6 +74,10 @@ test('supervised updater reports a real pending save and cancels an unfinished r
  const stale=await fetch(origin+'/api/update/apply',{method:'POST',headers:{...headers,'X-Starlight-Instance':'stale'},body:JSON.stringify(fake),signal:AbortSignal.timeout(3000)});
  assert.equal(stale.status,409);assert.equal((await stale.json()).code,'STALE_LIBRARY_SESSION');
  await assert.rejects(access(join(data,'fixture-drain-entered')));
+ // A metadata-only check must not wait on an unrelated derived shard.
+ const check=await fetch(origin+'/api/update/check',{method:'POST',headers,body:'{}',signal:AbortSignal.timeout(3000)});
+ assert.equal(check.status,409);assert.match((await check.json()).error,/branch|Git|HEAD|checkout|revision|upstream/i);
+ await assert.rejects(access(join(data,'fixture-drain-entered')));
  const blockedPromise=apply();
  await until(async()=>{try{return await readFile(join(data,'fixture-drain-entered'),'utf8')==='yes'}catch{return false}});
  await rm(join(data,'fixture-hold-drain'));const blocked=await blockedPromise;assert.equal(blocked.status,409);assert.match(blocked.error,/Операция с историей/);

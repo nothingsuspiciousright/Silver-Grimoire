@@ -175,7 +175,7 @@ function stopDescription(d){
  const entries=Object.entries(d.stopFields);if(!entries.length)return 'Не переданы';
  return entries.map(([k,v])=>k+' · '+({present:'заданы',empty:'пусто',null:'null',invalid:'некорректный тип'}[v.state]??'неизвестно')+(v.count==null?'':' ('+v.count+')')).join(' · ');
 }
-function rowCard(row,host,{label=''}={}){
+function rowCard(row,host,{label='',precisionAvailable=false,precisionSignal}={}){
  const d=el('details','panel-card obs-request');d.dataset.requestId=row.id;const cache=Number.isSafeInteger(row.usage?.cached_tokens)&&row.usage.cached_tokens>=0?fmt(row.usage.cached_tokens)+' t':'—';d.append(diagnosticHeading('summary',(label?label+' · ':'')+row.model+(row.preset?.name?' · '+row.preset.name:'')+' · '+row.status+' · '+new Date(row.startedAt).toLocaleString()+' · вход '+fmt(row.usage?.prompt_tokens)+' · кеш '+cache,()=>completionDiagnostic(row)));
  let initialized=false;d.ontoggle=()=>{if(!d.open||initialized)return;initialized=true;
  const diagnostic=completionDiagnostic(row);
@@ -199,7 +199,7 @@ function rowCard(row,host,{label=''}={}){
  
  if(row.protocol==='openai'&&Number.isSafeInteger(row.usage?.reasoning_tokens)&&row.usage.completion_tokens>=row.usage.reasoning_tokens)line(d,'Выход без reasoning (расчёт)',fmt(row.usage.completion_tokens-row.usage.reasoning_tokens));
  const warning=reasoningBudgetNote(row.model,row.shape?.parameters?.reasoning_effort??row.shape?.parameters?.thinkingLevel,row.budget?.output);if(warning)d.append(el('p','panel-note',warning));
- const cacheDetails=el('details','panel-card');cacheDetails.append(el('summary','','Кеш и префикс'));line(cacheDetails,'Серия кеша',row.cacheFamily??'Старый журнал · без разделения');line(cacheDetails,'Совпавший префикс',row.prefix?.matched==null?'Нет предыдущего сравнения':fmt(row.prefix.matched)+' / '+fmt(row.prefix.currentUnits)+' блоков');line(cacheDetails,'Байты префикса',fmt(row.prefix?.bytes));cacheInspector(cacheDetails,row);d.append(cacheDetails);
+ const cacheDetails=el('details','panel-card');cacheDetails.append(el('summary','','Кеш и префикс'));line(cacheDetails,'Серия кеша',row.cacheFamily??'Старый журнал · без разделения');line(cacheDetails,'Совпавший префикс',row.prefix?.matched==null?'Нет предыдущего сравнения':fmt(row.prefix.matched)+' / '+fmt(row.prefix.currentUnits)+' блоков');line(cacheDetails,'Байты префикса',fmt(row.prefix?.bytes));cacheInspector(cacheDetails,row,{precisionAvailable,precisionSignal});d.append(cacheDetails);
  if(row.budget?.shadowKeysOfferStatus){
   const q=row.shadowKeyDiagnostics,status=({offered:'предложено', 'output-budget':'недостаточно резерва ответа','input-budget':'недостаточно места во входе','no-eligible-source':'нет подходящих источников','excluded-audit-type':'неподходящий вид аудита','preparation-error':'ошибка подготовки'})[row.budget.shadowKeysOfferStatus]??'неизвестно';
   line(d,'Теневые ключи · предложение',status+' · '+fmt(row.budget.shadowKeysOffered??0));
@@ -210,7 +210,7 @@ function rowCard(row,host,{label=''}={}){
  const actions=el('div','obs-bar');actions.append(button('JSON ↓',()=>download(diagnostic)));d.append(actions,reportHelp('request'));
  };host.append(d);return d;
 }
-function cacheInspector(host,row){
+function cacheInspector(host,row,{precisionAvailable=false,precisionSignal}={}){
  const card=el('section','obs-cache-detail');
  const u=row.usage??{},d=row.cacheDetail;
  const valid=n=>Number.isSafeInteger(n)&&n>=0;
@@ -240,7 +240,10 @@ function cacheInspector(host,row){
   if(valid(p.systemTokens))line(card,'Системные блоки · текст','≈ '+fmt(p.systemTokens)+' t');
   if(valid(u.cached_tokens))line(card,'Разница оценки и кеша',fmt(p.tokens-u.cached_tokens)+' t');
   card.append(el('p','panel-note','Только текст совпавших целых блоков; без частичного блока, служебной упаковки и серверной токенизации. Разница не доказывает потерю кеша.'));
- }else if(d)line(card,'Токенизация префикса','Недоступна / нет завершённого расчёта');
+ }else if(d){
+  const note=line(card,'Токенизация префикса','Только по запросу');
+  if(precisionAvailable&&row.prefix?.matched>0){const calculate=button('Рассчитать совпавшие токены',async()=>{calculate.disabled=true;note.lastChild.textContent='Локальный расчёт…';try{const http=await fetch('/api/observatory/precision?'+new URLSearchParams({story:row.story,audit:row.id}),{method:'POST',headers:{'X-Starlight-Import':'1'},signal:AbortSignal.any([AbortSignal.timeout(25000),...(precisionSignal?[precisionSignal]:[])])});if(!http.ok)throw Error('HTTP '+http.status);const response=await http.json();if(!card.isConnected)return;if(response.status==='local-text'){row.cachePrecision=response;card.remove();cacheInspector(host,row,{precisionAvailable,precisionSignal});return}note.lastChild.textContent=response.status==='busy'?'Звёздочка занята, повтори позже':response.status==='cancelled'?'Расчёт отменён':'Недоступно в этой сессии'}catch(e){if(card.isConnected)note.lastChild.textContent=e.message}finally{calculate.disabled=false}});card.append(calculate)}
+ }
  if(!d){card.append(el('p','panel-note','Нужны два запроса одной серии в текущей сессии сервера.'));host.append(card);return}
  line(card,'Совпавший префикс · минимум',fmt(d.matchedBytePercent)+'% байтов');
 
@@ -301,9 +304,9 @@ export function mountObservatory(parent,story){
  const root=el('section','obs-view'),status=el('p','panel-note'),bar=el('div','obs-bar'),body=el('div','obs-body'),exports=el('details','panel-card obs-exports');exports.append(el('summary','','Экспорт технических отчётов'),el('p','panel-note','Экспорт локальный: отчёт сам никуда не отправляется. Перед передачей даже числового отчёта проверь названия, адреса и другие метаданные.'));root.append(bar,status,body,exports);parent.append(root);
  const trace=el('section','panel-card obs-console-trace'),label=el('label','setting-toggle','Включить Console Trace'),toggle=el('input'),traceStatus=el('p','panel-note');toggle.type='checkbox';toggle.checked=consoleTraceEnabled();toggle.setAttribute('aria-label','Включить Console Trace');label.append(toggle);traceStatus.setAttribute('role','status');trace.append(label,el('p','panel-note','Выводит текст запроса и ответа в терминал сервера. Может содержать приватный текст истории. Включай только на время диагностики. Медленный терминал не блокирует генерацию; при переполнении буфера часть вывода может быть пропущена.'),traceStatus);root.insertBefore(trace,body);
  toggle.onchange=()=>{try{setConsoleTrace(toggle.checked);traceStatus.textContent=toggle.checked?'✧ Console Trace включён для подключений':'Console Trace выключен'}catch(error){toggle.checked=consoleTraceEnabled();traceStatus.textContent=error.message}};
- let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false,journalController=null;
+ let all=false,seq=0,contextHost=null,contextTicket=0,contextBusy=false,journalController=null,precisionPanelController=null;
  status.setAttribute('role','status');
- root.starlightCleanup=()=>{seq++;journalController?.abort();contextTicket++;if(contextBusy)cancelOrbitContext()};
+ root.starlightCleanup=()=>{seq++;journalController?.abort();precisionPanelController?.abort();contextTicket++;if(contextBusy)cancelOrbitContext()};
 
  function paintLocalContext(){
   if(!contextHost?.isConnected||all||!story)return;
@@ -313,7 +316,7 @@ export function mountObservatory(parent,story){
   else {const card=el('section','panel-card');card.append(el('h3','','Текущий локальный контекст'),el('p','panel-note',contextBusy?'Локальный расчёт…':'Нет снимка запроса. Нажми «Рассчитать контекст».'));contextHost.append(card)}
   finish();
  }
- const refresh=async()=>{const n=++seq;journalController?.abort();const controller=new AbortController();journalController=controller;
+ const refresh=async()=>{const n=++seq;journalController?.abort();precisionPanelController?.abort();precisionPanelController=new AbortController();const precisionSignal=precisionPanelController.signal;const controller=new AbortController();journalController=controller;
  status.textContent='Чтение локального журнала…';try{
  const data=await get('',all?null:story?.id,controller.signal);if(!root.isConnected||n!==seq)return false;
  const finish=panelPaint(body);status.textContent='Последние '+data.retained+' записей · максимум 500 на сервере';body.replaceChildren();
@@ -368,7 +371,7 @@ export function mountObservatory(parent,story){
  const shadowAudits=data.shadowAuditRows??data.rows.filter(r=>r.mode==='memory-auditor'&&r.budget?.shadowKeysOfferStatus&&r.budget.shadowKeysOfferStatus!=='excluded-audit-type').slice(0,12);
  const latestShadowAudit=shadowAudits[0];
  contextHost=null;if(story&&!all){contextHost=el('div','obs-local-context');body.append(contextHost);paintLocalContext();}
- if(latestNarrative)rowCard(latestNarrative,body,{label:'Последний ответ'});
+ if(latestNarrative)rowCard(latestNarrative,body,{label:'Последний ответ',precisionAvailable:data.payloadId===latestNarrative.id&&latestNarrative.status==='saved',precisionSignal});
  if(latestAudit&&latestAudit.id!==latestNarrative?.id)rowCard(latestAudit,body,{label:'Последний аудит памяти'});
  if(latestShadowAudit){
   const card=el('section','panel-card');card.append(el('h3','','✧ Теневые ключи · диагностика аудита'));

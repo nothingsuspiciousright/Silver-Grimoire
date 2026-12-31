@@ -64,6 +64,7 @@ test('launcher restarts child exactly on update exit code',async t=>{
  await copyFile(fileURLToPath(new URL('../scripts/launcher.mjs',import.meta.url)),join(client,'scripts','launcher.mjs'));
  await copyFile(fileURLToPath(new URL('../lib/runtime-guard.js',import.meta.url)),join(client,'lib','runtime-guard.js'));
  await copyFile(fileURLToPath(new URL('../lib/runtime-dependencies.js',import.meta.url)),join(client,'lib','runtime-dependencies.js'));
+ await copyFile(fileURLToPath(new URL('../lib/console-output.js',import.meta.url)),join(client,'lib','console-output.js'));
  // Fixture package lacks type:module; mark it explicitly for Node versions which need it.
  await writeFile(join(client,'package.json'),'{"type":"module"}');
  const marker=join(root,'restart-count');

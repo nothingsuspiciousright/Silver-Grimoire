@@ -31,3 +31,16 @@ test('invalid or failed reranker responses are never cached',async t=>{
  assert.deepEqual(await cache.rerank('cue',['record']),[-8]);assert.equal(calls,2);
  assert.deepEqual(await cache.rerank('cue',['record']),[-8]);assert.equal(calls,2);
 });
+
+test('reranker cache stops on the caller deadline without replacing committed pairs',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'reranker-deadline-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const file=join(root,'cache.json'),modelKey='a'.repeat(64),rerank=async(q,docs)=>docs.map(()=>.5);
+ const cache=await createRerankerCache({file,modelKey,rerank});await cache.rerank('a',['b']);await cache.flush();
+ const original=await readFile(file);await cache.rerank('a',['c']);
+ const controller=new AbortController();controller.abort(Error('stop cache'));
+ await assert.rejects(cache.flush({signal:controller.signal}),/stop cache/);
+ await assert.rejects(cache.flush({deadline:performance.now()-1}),/deadline exceeded/);
+ assert.deepEqual(await readFile(file),original);
+ await assert.rejects(createRerankerCache({file,modelKey,rerank,signal:controller.signal}),/stop cache/);
+ await cache.flush();assert.equal(JSON.parse(await readFile(file,'utf8')).entries.length,2);
+});

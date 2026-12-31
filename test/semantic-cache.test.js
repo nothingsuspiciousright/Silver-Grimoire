@@ -34,3 +34,17 @@ test('an optional original-passage cache can cap its own footprint without chang
   await reopened.embed(['passage: alpha','passage: gamma']);assert.equal(reopened.stats().hits,1);assert.equal(reopened.stats().misses,1);
  }finally{await rm(dir,{recursive:true,force:true})}
 });
+
+test('expired or cancelled cache access preserves the prior complete on-disk checkpoint',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'semantic-deadline-')),file=join(dir,'cache.json'),modelKey='a'.repeat(64),embed=async xs=>xs.map(()=>vector);
+ try{
+  const c=await createPassageCache({file,modelKey,embed});await c.embed(['passage: original']);await c.flush();
+  const original=await readFile(file);await c.embed(['passage: subsequent']);
+  const controller=new AbortController();controller.abort(Error('cancelled cache'));
+  await assert.rejects(c.flush({partial:true,signal:controller.signal}),/cancelled cache/);
+  await assert.rejects(c.flush({partial:true,deadline:performance.now()-1}),/deadline exceeded/);
+  assert.deepEqual(await readFile(file),original);
+  await assert.rejects(createPassageCache({file,modelKey,embed,signal:controller.signal}),/cancelled cache/);
+  await c.flush({partial:true});assert.equal(JSON.parse(await readFile(file,'utf8')).entries.length,2);
+ }finally{await rm(dir,{recursive:true,force:true})}
+});

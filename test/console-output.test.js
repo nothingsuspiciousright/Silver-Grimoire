@@ -29,3 +29,19 @@ test('a real undrained terminal pipe cannot hold local HTTP or filesystem reques
  for(const path of ['/dump','/health','/health']){const r=await fetch(origin+path,{signal:AbortSignal.timeout(5000)});assert.equal(await r.text(),'ok')}
  let output='';child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{output+=chunk});await until(()=>output.includes('x'.repeat(1000000)));assert.match(output,/PROMPT · provider payload/);child.kill('SIGTERM');await once(child,'exit');
 });
+
+test('raw child output preserves byte boundaries, split UTF-8 and absence of injected newlines',()=>{
+ const pending=[],out=[];const w=createAsyncConsoleWriter({writeBytes(fd,b,o,l,p,cb){pending.push(()=>{out.push(b.subarray(o,o+l));cb(null,l)})}});
+ const full=Buffer.from('До\nпосле');assert(w.writeRaw(full.subarray(0,1)));assert(w.writeRaw(full.subarray(1,5)));assert(w.writeRaw(full.subarray(5)));
+ while(pending.length)pending.shift()();assert.deepEqual(Buffer.concat(out),full);
+});
+test('launcher-style pipe forwarding drains noisy child even when supervisor console is not read',{timeout:15000},async t=>{
+ const url=new URL('../lib/console-output.js',import.meta.url).href;
+ const nested="process.stdout.write('x'.repeat(12*1024*1024),()=>process.stderr.write('done'))";
+ const source=`import {spawn} from 'node:child_process';import {drainChildConsole} from ${JSON.stringify(url)};const child=drainChildConsole(spawn(process.execPath,['-e',${JSON.stringify(nested)}],{stdio:['ignore','pipe','pipe']}));child.on('close',code=>process.send({code}));`;
+ const parent=spawn(process.execPath,['--input-type=module','-e',source],{stdio:['ignore','pipe','pipe','ipc']});
+ t.after(()=>{if(parent.exitCode===null&&parent.signalCode===null)parent.kill('SIGKILL')});
+ // No reads of the supervisor's output until the nested child has exited.
+ const [message]=await once(parent,'message');assert.equal(message.code,0);
+ parent.kill('SIGTERM');await once(parent,'exit');
+});

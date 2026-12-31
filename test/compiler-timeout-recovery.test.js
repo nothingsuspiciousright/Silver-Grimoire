@@ -68,3 +68,26 @@ test('source refinement passes its own shorter deadline to the local embedding r
   assert(result.input.linguistic.dense.hits.some(h=>h.id==='a'));assert(performance.now()-started<5000);
  }finally{clearInterval(keepAlive)}
 });
+
+test('deadline fallback waits for actual exit and never forks over an unconfirmed retirement',async()=>{
+ for(const exitDelay of [45,null]){
+  let launches=0,exited=false,retiredChild=null;
+  const compiler=createScopedCompiler({createClient:opts=>createIsolatedClient({...opts,retirementMs:100,spawnChild:()=>{
+   const n=++launches;if(n===2)assert(exited,'new fork raced prior exit');
+   const child=fakeChild((m,reply)=>{if(n===2)queueMicrotask(()=>reply({id:m.id,result:{ok:true}}));},[]);
+   if(n===1){retiredChild=child;child.kill=()=>{child.connected=false;if(exitDelay!==null)setTimeout(()=>{exited=true;child.emit('exit',null,'SIGKILL')},exitDelay)}}
+   return child;
+  }})});
+  try{
+   if(exitDelay!==null){
+    const t=performance.now();assert.equal((await compiler.compile(fixture,{timeout:10,semanticFallback:true,fallbackTimeout:500})).ok,true);
+    assert(performance.now()-t>=exitDelay);assert.equal(launches,2);
+   }else{
+    await assert.rejects(compiler.compile(fixture,{timeout:10,semanticFallback:true,fallbackTimeout:500}),/has not exited/);
+    await assert.rejects(compiler.compile(fixture,{timeout:10,semanticFallback:true,fallbackTimeout:500}),/has not exited/);
+    assert.equal(launches,1);exited=true;retiredChild.emit('exit',null,'SIGKILL');
+    assert.equal((await compiler.compile(fixture,{timeout:500,semanticFallback:false})).ok,true);assert.equal(launches,2);
+   }
+  }finally{await compiler.close()}
+ }
+});

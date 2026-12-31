@@ -50,7 +50,8 @@ import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {createLibrary,LibraryError,MAX_BYTES} from './lib/library-store.js';
 import {routes,assertPublicAssets} from './lib/public-assets.js';
-import {writeDiagnosticConsole} from './lib/console-output.js';
+import {writeGenerationFrame} from './lib/generation-stream-output.js';
+import {writeDiagnosticConsole,writeDiagnosticError} from './lib/console-output.js';
 import {createRequestActivity,activeOperationMessage} from './lib/request-activity.js';
 // Fail before listening, including during an isolated Updater candidate check.
 await assertPublicAssets();
@@ -78,7 +79,7 @@ function syncAwakening(settings){
   if(desired===awakeningDesired)return;
   awakeningDesired=desired;awakeningReadiness.invalidate();
   if(!desired){awakeningModels?.stop();awakeningModels=null;return;}
-  try{awakeningModels=await startAwakeningModels({enabled:true});}catch{awakeningModels=null;awakeningDesired=false;}
+  try{awakeningModels=await startAwakeningModels({enabled:true,log:writeDiagnosticConsole});}catch{awakeningModels=null;awakeningDesired=false;}
  });
  awakeningQueue=task;return task;
 }
@@ -97,7 +98,7 @@ const linguisticInstaller=createLinguisticInstaller({onInstalled:()=>spectrum.re
 const observatory=createObservatory(root);
 function resumeOptionalIndexes(){sceneFinder.resumeBackground?.();}
 const generationJobs=createGenerationJobs(),generationReceipts=createGenerationReceipts(selection.base);
-const recoveryVault=createRecoveryVault(root,narrative,{reserveRestore:generationJobs.reserveRestore,onWarning:()=>console.error('[Starlight · Recovery Vault] Checkpoint write failed')});
+const recoveryVault=createRecoveryVault(root,narrative,{reserveRestore:generationJobs.reserveRestore,onWarning:()=>writeDiagnosticError('[Starlight · Recovery Vault] Checkpoint write failed')});
 const generate=createGeneration(narrative,spectrum,identity,waitForProvider,observatory,writeDiagnosticConsole,recoveryVault);
 const replyToLetter=createCorrespondence(waitForProvider);
 const generateMemory=createMemoryAuxiliary(narrative,observatory);
@@ -241,16 +242,17 @@ const server=createServer(async(req,res)=>{
        if(updating||checking)throw new LibraryError('Update operation already running',409);
        const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort()};
        res.once('close',closed);const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(45000)]);
-       let abortWait;checking=true;
+       checking=true;observatory.cancelPrecision();
        try{
         if(res.destroyed)closed();signal.throwIfAborted();
-        const interrupted=new Promise((_,reject)=>{abortWait=()=>reject(new LibraryError('Проверка обновлений остановлена; код не изменён',409));signal.addEventListener('abort',abortWait,{once:true})});
-        await Promise.race([sceneFinder.waitForBackground?.(),interrupted]);
+        // This only inspects/fetches Git metadata. Derived library shards
+        // live separately and cannot change the checkout; don't wait for
+        // an interrupted index write to report whether an update exists.
         const checked=await inspectUpdate(project,{fetchRemote:true,signal});
         signal.throwIfAborted();if(!res.destroyed)json(res,200,{...checked,version,instance,supervised,operations:requestActivity.summary()});
-       }finally{if(abortWait)signal.removeEventListener('abort',abortWait);res.removeListener('close',closed);checking=false}return;
+       }finally{res.removeListener('close',closed);checking=false}return;
       }
-      await sceneFinder.waitForBackground?.();
+      observatory.cancelPrecision();await sceneFinder.waitForBackground?.();
       if(updating||checking)throw new LibraryError('Update operation already running',409);
       if(!supervised)throw new LibraryError('Start Starlight using npm start or the updated BAT launcher',409);
       if(b?.consent!==true)throw new LibraryError('Explicit update confirmation required');
@@ -397,6 +399,17 @@ const server=createServer(async(req,res)=>{
       else if(req.method==='POST'&&req.headers.origin==='http://'+host&&op==='clear')json(res,200,observatory.clearRawResponse(story));
       else throw new LibraryError('Local same-origin request required',403);
      }catch(e){json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Raw response unavailable'})}return;
+    }
+    if(url.pathname==='/api/observatory/precision'){
+     try{
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
+      const story=url.searchParams.get('story')??'',audit=url.searchParams.get('audit')??'';
+      if(!/^[a-f0-9]{32}$/.test(story)||!/^[0-9]{13}-[a-f0-9-]{36}$/.test(audit))throw new LibraryError('Invalid diagnostic request',400);
+      req.resume();const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort()};
+      res.once('close',closed);
+      try{if(res.destroyed)closed();const result=await observatory.calculatePrecision(story,audit,{signal:controller.signal,canRun:()=>!generationJobs.hasActive()&&!spectrum.compilerBusy()&&!promptCounting&&!archiveBusy&&!updating&&!checking});if(!res.destroyed)json(res,200,result)}
+      finally{res.removeListener('close',closed)}
+     }catch(e){if(!res.destroyed)json(res,e instanceof LibraryError?e.status:500,{error:e instanceof LibraryError?e.message:'Prefix calculation unavailable'})}return;
     }
     if(url.pathname==='/api/observatory'||url.pathname==='/api/observatory/payload'||url.pathname==='/api/observatory/record'){
      try{
@@ -601,7 +614,7 @@ const server=createServer(async(req,res)=>{
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!body||!['restore','discard'].includes(body.op))throw new LibraryError('Invalid recovery action');
       json(res,200,body.op==='restore'?await recoveryVault.restore(body.id,body):await recoveryVault.discard(body.id));
-     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Recovery Vault failed',e.code||e.name);json(res,500,{error:'Recovery Vault: local storage error'})}}return;
+     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{writeDiagnosticError('Recovery Vault failed'+' '+(e.code||e.name));json(res,500,{error:'Recovery Vault: local storage error'})}}return;
     }
     if(url.pathname==='/api/generation-job'||url.pathname==='/api/generation-job/stop'){
      try{
@@ -623,9 +636,9 @@ const server=createServer(async(req,res)=>{
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid request');
       if(url.pathname==='/api/observatory/preview-swipe'){
-       json(res,200,await generate.previewSwipe(body));return;
+       observatory.cancelPrecision();json(res,200,await generate.previewSwipe(body));return;
       }
-      job=generationJobs.start(body);
+      job=generationJobs.start(body);observatory.cancelPrecision();
       const controller=job.controller;
       // Ordinary RP/Assistant generation is connection-bound; disconnect cancels only this job.
       // Install before any async receipt/credential work, and never cancel a
@@ -645,7 +658,7 @@ const server=createServer(async(req,res)=>{
        if(event.type==='saved')job.receipt.savedRevision=event.revision;
        if(res.destroyed||res.writableEnded)return;
        const data=useSse&&event.type==='delta'?{type:'delta',choices:[{delta:{content:event.text}}]}:event;
-       try{res.write(useSse?'data: '+JSON.stringify(data)+'\n\n':JSON.stringify(data)+'\n')}catch{/* observer detached */}
+       writeGenerationFrame(res,useSse?'data: '+JSON.stringify(data)+'\n\n':JSON.stringify(data)+'\n');
       };
       const connection=await credentials.resolve(body.connection);
       controller.signal.throwIfAborted();
@@ -741,6 +754,7 @@ const server=createServer(async(req,res)=>{
        if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid body');
        if(id==='format'){json(res,200,await spectrum.saveFormat(body));return}
        if(id==='tokens'){
+        observatory.cancelPrecision();
         const {model,texts}=body;
         if(!Array.isArray(texts)||texts.length>512||texts.some(t=>typeof t!=='string')||texts.reduce((n,t)=>n+Buffer.byteLength(t),0)>4*1024*1024)throw new LibraryError('Invalid token-count batch',400);
         if(promptCounting||typeof model!=='string'||model.length>200){json(res,200,{status:'fallback'});return}
@@ -752,6 +766,7 @@ const server=createServer(async(req,res)=>{
         return;
        }
        if(id==='preview'){
+        observatory.cancelPrecision();
         // A discarded inspector/Orbit request must not keep the local
         // compiler occupied while the player starts the next generation.
         const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort(new Error('Preview observer detached'))};
@@ -764,12 +779,12 @@ const server=createServer(async(req,res)=>{
        json(res,200,id==='shared'?{settings:await spectrum.saveShared(body)}:id==='bulk'?await spectrum.bulk(body):id==='duplicate'?await spectrum.duplicate(body):await spectrum.save(body,valid?id:null));return;
       }
       json(res,404,{error:'Not found'});
-     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Spectrum failed',e.code||e.name);json(res,500,{error:'Local compiler error'})}}return;
+     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{writeDiagnosticError('Spectrum failed'+' '+(e.code||e.name));json(res,500,{error:'Local compiler error'})}}return;
     }
     if(url.pathname==='/api/demo/seed'){
       if(process.env.STARLIGHT_TEST_FIXTURES!=='1'){json(res,404,{error:'Not found'});return}
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
-      req.resume();try{json(res,200,await seedDemo())}catch(e){console.error('Demo seed failed',e.code||e.name);json(res,500,{error:'Не удалось заполнить демонстрацию. Повторный запуск пропустит уже созданные записи.'})}return;
+      req.resume();try{json(res,200,await seedDemo())}catch(e){writeDiagnosticError('Demo seed failed'+' '+(e.code||e.name));json(res,500,{error:'Не удалось заполнить демонстрацию. Повторный запуск пропустит уже созданные записи.'})}return;
     }
     if(['/api/identity/archive','/api/identity/archive-status','/api/identity/merge'].includes(url.pathname)){
      try{
@@ -825,7 +840,7 @@ const server=createServer(async(req,res)=>{
        json(res,valid?200:201,await identity.save(body,valid?id:null));return
       }
       json(res,404,{error:'Not found'});
-     }catch(e){if(res.headersSent){res.destroy();return}if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Identity operation failed',e.code||e.name);json(res,500,{error:'Ошибка локальной записи'})}}return;
+     }catch(e){if(res.headersSent){res.destroy();return}if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{writeDiagnosticError('Identity operation failed'+' '+(e.code||e.name));json(res,500,{error:'Ошибка локальной записи'})}}return;
     }
     if(url.pathname==='/api/luminance/letters/reply'){
      const controller=new AbortController();res.once('close',()=>controller.abort());
@@ -847,7 +862,7 @@ const server=createServer(async(req,res)=>{
       let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>65536)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       json(res,200,await luminance.mutate(body??{}));
-     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Luminance failed',e.code||e.name);json(res,500,{error:'Ошибка локальной коллекции'})}}return;
+     }catch(e){if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{writeDiagnosticError('Luminance failed'+' '+(e.code||e.name));json(res,500,{error:'Ошибка локальной коллекции'})}}return;
     }
     if(url.pathname.startsWith('/api/stories')){
       try{
@@ -964,7 +979,7 @@ const server=createServer(async(req,res)=>{
         json(res,id?200:201,value);return;
        }
        json(res,404,{error:'Not found'});
-      }catch(e){if(res.headersSent){res.destroy();return}if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Narrative operation failed',e.code||e.name);json(res,500,{error:'Ошибка рабочей истории'})}}return;
+      }catch(e){if(res.headersSent){res.destroy();return}if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{writeDiagnosticError('Narrative operation failed'+' '+(e.code||e.name));json(res,500,{error:'Ошибка рабочей истории'})}}return;
     }
     if(url.pathname.startsWith('/api/library')){
       try{
@@ -985,7 +1000,7 @@ const server=createServer(async(req,res)=>{
        const match=parts.length===5&&parts[3]?.length===64&&/^[a-f0-9]+$/.test(parts[3])&&parts[4]==='original'?[null,parts[3]]:null;
        if(req.method==='GET'&&match){const {meta,path}=await library.source(match[1]);res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':meta.bytes,'Content-Disposition':'attachment; filename="'+meta.id+'.jsonl"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});await pipeline(createReadStream(path),res);return}
        json(res,404,{error:'Not found'});
-      }catch(e){if(res.headersSent){res.destroy();return}if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{console.error('Library operation failed',e.code||e.name);json(res,500,{error:'Ошибка локального хранилища'})}}return;
+      }catch(e){if(res.headersSent){res.destroy();return}if(e instanceof LibraryError)json(res,e.status,{error:e.message});else{writeDiagnosticError('Library operation failed'+' '+(e.code||e.name));json(res,500,{error:'Ошибка локального хранилища'})}}return;
     }
     const pathname=new URL(req.url,'http://localhost').pathname;const route=routes.get(pathname);
     if(req.method!=='GET'||!route){res.writeHead(404);res.end('Not found');return}
@@ -995,4 +1010,4 @@ const server=createServer(async(req,res)=>{
 });
 // Large local ZIP uploads may take longer than the default five-minute limit.
 server.requestTimeout=3600000;
-server.listen(port,'127.0.0.1',()=>{sceneIndexReady=true;resumeOptionalIndexes();const url='http://127.0.0.1:'+port;console.log('First Light: '+url);const opener=browserLaunch({platform:process.platform,env:process.env,args:process.argv.slice(2),url});if(opener){try{const child=spawn(opener.command,opener.args,{detached:true,stdio:'ignore'});child.on('error',()=>console.log('Open the URL manually: '+url));child.unref()}catch{console.log('Open the URL manually: '+url)}}});
+server.listen(port,'127.0.0.1',()=>{sceneIndexReady=true;resumeOptionalIndexes();const url='http://127.0.0.1:'+port;writeDiagnosticConsole('First Light: '+url);const opener=browserLaunch({platform:process.platform,env:process.env,args:process.argv.slice(2),url});if(opener){try{const child=spawn(opener.command,opener.args,{detached:true,stdio:'ignore'});child.on('error',()=>writeDiagnosticConsole('Open the URL manually: '+url));child.unref()}catch{writeDiagnosticConsole('Open the URL manually: '+url)}}});

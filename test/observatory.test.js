@@ -208,21 +208,25 @@ test('Raw response is one-shot, story-scoped, cancellable and does not export th
  o.armRawResponse(story);assert.equal(o.rawResponse(story),null);
 });
 
-test('slow optional cache measurement never holds a saved reply or a stopped request',async t=>{
+test('cache precision never launches automatically and explicit calculation cancels before foreground work',async t=>{
  const root=await mkdtemp(join(tmpdir(),'starlight-obs-release-'));t.after(()=>rm(root,{recursive:true,force:true}));
- let calls=[],release=[];
- const tokenizer={measure(model,messages,trace,{signal}={}){calls.push(signal);return new Promise((resolve,reject)=>{const aborted=()=>reject(signal.reason);signal.addEventListener('abort',aborted,{once:true});release.push(()=>{signal.removeEventListener('abort',aborted);resolve({status:'local-text',textTokens:77,engine:'fixture'})})})}};
+ let calls=[],release=[],closed=0;
+ const tokenizer={measure(model,messages,trace,{signal}={}){calls.push(signal);return new Promise((resolve,reject)=>{const aborted=()=>reject(signal.reason);signal.addEventListener('abort',aborted,{once:true});release.push(()=>{signal.removeEventListener('abort',aborted);resolve({status:'local-text',textTokens:77,engine:'fixture'})})})},close(){closed++}};
  const o=createObservatory(root,{tokenizer}),ctx={config:{url:new URL('https://proxy.invalid/v1/chat/completions'),model:'fixture',key:'fixture'},story:'b'.repeat(32),revision:0,mode:'send',preview:{budget:{estimated:20}},mediaCount:0};
  const payload=JSON.stringify({messages:[{role:'system',content:'Same system'},{role:'user',content:'Stable user'}]});
  const first=await o.begin(ctx,payload);await o.finish(first,'saved',{});
- const second=await o.begin(ctx,payload);
- let timer;const finishFast=async(row,status)=>{try{return await Promise.race([o.finish(row,status,{}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Optional measurement blocked terminal receipt')),1000)})])}finally{clearTimeout(timer)}};
- await finishFast(second,'saved');
- assert.equal((await o.record(second.id)).status,'saved');assert.equal(calls.length,1);
- release.shift()();while(release.length===0)await new Promise(r=>setImmediate(r));release.shift()();
- for(let i=0;i<100&&(await o.record(second.id)).cachePrecision?.status!=='local-text';i++)await new Promise(r=>setTimeout(r,10));
- assert.equal((await o.record(second.id)).cachePrecision.systemTokens,77);
- const third=await o.begin(ctx,payload);await finishFast(third,'stopped');assert(calls.at(-1).aborted);assert.equal((await o.list(ctx.story)).latest.status,'stopped');
+ const second=await o.begin(ctx,payload);await o.finish(second,'saved',{});
+ assert.equal(calls.length,0);assert.equal((await o.record(second.id)).cachePrecision,undefined);
+ assert.equal((await o.calculatePrecision(ctx.story,first.id)).status,'unavailable');
+ assert.equal((await o.calculatePrecision(ctx.story,second.id,{canRun:()=>false})).status,'busy');
+ const measured=o.calculatePrecision(ctx.story,second.id);while(!release.length)await new Promise(r=>setImmediate(r));
+ assert.equal((await o.calculatePrecision(ctx.story,second.id)).status,'busy');
+ release.shift()();while(!release.length)await new Promise(r=>setImmediate(r));release.shift()();
+ assert.equal((await measured).systemTokens,77);assert.equal((await o.record(second.id)).cachePrecision.systemTokens,77);assert.equal(closed,1);
+ const third=await o.begin(ctx,payload);await o.finish(third,'saved',{});assert.equal(calls.length,2);
+ const pending=o.calculatePrecision(ctx.story,third.id);while(calls.length<3)await new Promise(r=>setImmediate(r));
+ o.cancelPrecision();assert.equal((await pending).status,'cancelled');assert(calls.at(-1).aborted);assert.equal((await o.record(third.id)).cachePrecision,undefined);assert.equal(closed,2);
+ const stopped=await o.begin(ctx,payload);await o.finish(stopped,'stopped',{});assert.equal(calls.length,3);assert.equal((await o.list(ctx.story)).latest.status,'stopped');
 });
 
 test('shadow audit view survives follow-up recovery, other chats, and the 60-row display window',async t=>{

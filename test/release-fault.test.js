@@ -188,3 +188,18 @@ test('release fault lab: crash before first provider token still prevents duplic
  assert.match(await (await l.req('/api/generate',l.gen(s))).text(),/"type":"saved"/);
  assert.equal(l.calls,2);
 });
+
+test('explicit cache-prefix calculation is local, scoped to the latest saved payload and never automatic',{timeout:45000},async t=>{
+ const l=await local(t);let s=await l.story();l.setMode('success');
+ for(let i=0;i<2;i++){
+  const result=await l.req('/api/generate',l.gen(s,'Test prompt '+i));assert.match(await result.text(),/"type":"saved"/);s=await l.json('/api/stories/'+s.id);
+ }
+ const journal=await l.json('/api/observatory?story='+s.id),latest=journal.rows.find(r=>r.id===journal.payloadId);
+ assert(latest);assert.equal(latest.status,'saved');assert.equal(latest.cachePrecision,undefined);
+ const path='/api/observatory/precision?'+new URLSearchParams({story:s.id,audit:latest.id});
+ assert.equal((await l.req(path)).status,403);
+ const result=await l.json(path,{});
+ assert(['local-text','unavailable'].includes(result.status));assert.equal(l.calls,2);
+ const other=await l.story();const wrong=await l.json('/api/observatory/precision?'+new URLSearchParams({story:other.id,audit:latest.id}),{});
+ assert.equal(wrong.status,'unavailable');assert.equal(l.calls,2);
+});
