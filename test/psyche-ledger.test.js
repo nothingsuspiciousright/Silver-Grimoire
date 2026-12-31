@@ -168,3 +168,20 @@ test('compiler projection preserves the player label and active swipe check for 
  assert.equal(verifiedVolumePsyche(accepted,[mismatch],recapEnvelope).records.length,0);
  assert.equal(compilerRow({...raw,worldPulseSwipeMismatch:true}).worldPulseSwipeMismatch,true);
 });
+
+test('request Psyche scans survive global LRU rollover without trusting a changed curated ledger',async()=>{
+ const {createHash}=await import('node:crypto'),{createPsycheScanSession}=await import('../lib/psyche-ledger.js');
+ let reads=0;
+ const rows=Array.from({length:145},(_,i)=>{const mes=row('x','x',line+' Scene '+i+'.').mes;return {_memoryRef:{id:'session-range-'+i,hash:createHash('sha256').update(mes).digest('hex')},get mes(){reads++;return mes}}});
+ const accepted=rows.map((r,i)=>({v:{id:'v'+i,source:[r._memoryRef]},start:i,end:i+1}));
+ const scanSession=createPsycheScanSession(rows,recapEnvelope),opts={scanSession};
+ const first=verifiedVolumePsyche(accepted,rows,recapEnvelope,opts);assert.equal(first.records.length,145);
+ reads=0;const second=verifiedVolumePsyche(accepted,rows,recapEnvelope,opts),cachedReads=reads;assert.deepEqual(second,first);
+ reads=0;assert.deepEqual(verifiedVolumePsyche(accepted,rows,recapEnvelope),first);assert(reads>cachedReads*2,'previous ranges would roll out of the global LRU');
+ const old=accepted[0],stored=await collectVolumePsyche(old.v.source,async()=>rows[0],recapEnvelope);
+ const valid={...old,v:{...old.v,psyche:stored}};assert.equal(verifiedVolumePsyche([valid],rows,recapEnvelope,opts).records.length,1);
+ const forged=structuredClone(valid);forged.v.psyche.records[0].confirmedKnows=['Edward'];assert.deepEqual(verifiedVolumePsyche([forged],rows,recapEnvelope,opts).invalidVolumes,['v0']);
+ const changed=rows.slice();changed[0]={...rows[0],worldPulseSwipeMismatch:true};assert.deepEqual(verifiedVolumePsyche([valid],changed,recapEnvelope,opts).invalidVolumes,['v0']);
+ // The cached scan itself is not handed to projection consumers.
+ second.records[0].confirmedKnows.push('Edward');assert.deepEqual(verifiedVolumePsyche(accepted,rows,recapEnvelope,opts),first);
+});
