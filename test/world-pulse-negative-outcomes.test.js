@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {negativeOutcomeCompanions} from '../lib/world-pulse/negative-outcomes.mjs';
+import {projectWorldPulse} from '../lib/world-pulse/adapter.mjs';
+import {replayAnima} from '../lib/world-pulse/anima.mjs';
+import {emptyMemory} from '../lib/memory-core.js';
+import {estimate} from '../lib/spectrum-core.js';
+import {buildAstralFocus} from '../lib/astral-focus.js';
+import {createHash} from 'node:crypto';
+const outcome=(id,text,known=['Ada Stone','Bea Reed'],source=12)=>({id,kind:'thread',text,scope:'HIDDEN',known,source,created:source-1,status:'active',archived:false});
+const stock=(id,slot,text,known=['Ada Stone'],source=50)=>({id,slot,subject:'Ada Stone',kind:'state',text,scope:'HIDDEN',known,source,created:source,status:'active',lifetime:'persistent',archived:false});
+const oil=stock('low_oil','condition:resource:ada-stone:lamp-oil','Ada Stone had only one flask of lamp oil left.');
+const denied=outcome('request_oil','On Monday Ada Stone requested lamp oil from Bea Reed, who refused to sell the oil and sent Ada home.');
+const wrong=outcome('wrong_person','Cam Stone requested lamp oil from Bea Reed, who refused to sell the oil.',['Cam Stone','Bea Reed']);
+const other=outcome('other_resource','Ada Stone requested rope from Bea Reed, who refused to sell the rope.');
+const unsure=outcome('uncertain','Ada Stone requested lamp oil; Bea Reed might have refused, but the result is unknown.');
+const unreturned=outcome('silence','Ada Stone requested lamp oil from Bea Reed; the message was unanswered.');
+const noRefusal=outcome('negated','Ada Stone requested lamp oil and Bea Reed never refused her request.');
+const foreignStock=stock('galley','condition:resource:station-galley:oil','Ada Stone reported that station galley oil is exhausted.');
+const generator=outcome('generator','Ada Stone requested oil from Bea Reed for the station generator; Bea refused.',['Ada Stone','Bea Reed']);
+const opts={highWater:75,primary:'A little tea',delegated:true,measure:estimate};
+test('delegated scene carries a recent negative outcome only beside an exact related stock or obligation',()=>{
+ const state={active:[oil,denied,wrong,other,unsure,unreturned,noRefusal]};
+ const rows=[denied,wrong,other,unsure,unreturned,noRefusal];
+ const before=JSON.stringify(state);
+ assert.deepEqual([...negativeOutcomeCompanions(state,rows,opts)],['request_oil']);
+ assert.deepEqual([...negativeOutcomeCompanions(state,rows,{...opts,delegated:false})],[]);
+ assert.deepEqual([...negativeOutcomeCompanions(state,rows,{...opts,delegated:false,primary:'lamp oil'})],['request_oil']);
+ assert.deepEqual([...negativeOutcomeCompanions(state,rows,{...opts,highWater:130})],[]);
+ const stocked={...oil,text:'Ada Stone replenished her lamp oil and has a full supply.'};
+ assert.deepEqual([...negativeOutcomeCompanions({active:[stocked,denied]},[denied],opts)],[]);
+ const corrected={...denied,text:'Ada Stone requested lamp oil and Bea delivered it.'};
+ assert.deepEqual([...negativeOutcomeCompanions({active:[oil,corrected]},[corrected],opts)],[]);
+ assert.deepEqual([...negativeOutcomeCompanions({active:[foreignStock,generator]},[generator],opts)],[]);
+ assert.deepEqual([...negativeOutcomeCompanions(state,rows,{...opts,projectAudience:r=>r===denied?{...r,audienceWarning:'partial'}:r})],[]);
+ assert.equal(JSON.stringify(state),before);
+});
+test('later explicit nonreceipt can accompany a separate related obligation without changing status',()=>{
+ const t={...stock('return_book','obligation:ada-stone:return-book','Ada Stone is expected to return the book.'),kind:'task'};
+ const neg=outcome('borrow_book','Ada Stone requested to borrow the book for return, but Bea Reed declined the request.');
+ assert.deepEqual([...negativeOutcomeCompanions({active:[t,neg]},[neg],opts)],['borrow_book']);
+ assert.equal(t.status,'active');
+});
+function makeFixture(){
+ const rows=[],add=(prose,ops=[])=>{const mes='<ru>'+prose+'</ru>'+(ops.length?'<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->':'')+'<en><details><summary>recap</summary>'+prose+'</details></en>';rows.push({mes,_memoryRef:{id:'r'+rows.length,hash:createHash('sha256').update(mes).digest('hex')}})};
+ add('Ada requested lamp oil from Bea.',[{op:'ADD',id:'request_oil',kind:'thread',text:'Ada Stone requested lamp oil from Bea Reed.',scope:'HIDDEN',known:['Ada Stone','Bea Reed']}]);
+ add(denied.text,[{op:'UPDATE',id:'request_oil',text:denied.text}]);
+ for(let i=0;i<36;i++)add('The school continued its ordinary lessons.');
+ const covered=new Set(rows.map(r=>r._memoryRef.id));
+ add(oil.text,[{op:'ADD',id:oil.id,kind:'state',subject:oil.subject,slot:oil.slot,lifetime:'persistent',scope:oil.scope,known:oil.known,text:oil.text}]);
+ for(let i=0;i<12;i++)add('The pupils drew quietly.');
+ const memory={...emptyMemory(),mode:'chronicle',recent:4,budget:24000,worldPulseEnabled:true,stableConfig:{living:true,enabled:true},sharedAllocatorEnabled:true};
+ return {rows,covered,memory,add};
+}
+test('World Pulse recalls the exact journal outcome on delegated continuation, not unrelated tea; branch and audience stay intact',()=>{
+ const {rows,covered,memory,add}=makeFixture(),args={measure:estimate,projectionBudget:24000,coveredSources:covered,sceneText:'Dora draws in class.',primary:'Dora draws in class.',playerName:'Dora',sharedAllocator:true};
+ const state=replayAnima(rows),before=JSON.stringify(rows);
+ const view=projectWorldPulse(rows,memory,{...args,delegatedOutcomeRecall:true});
+ assert.match(view.base,/Earlier request outcomes/);
+ assert.match(view.base,/refused to sell the oil/);assert.match(view.base,/Ada Stone.*Bea Reed/);
+ assert(view.diagnostics.coldHand.negativeOutcomeRecalledIds.includes('request_oil'));
+ assert.equal(replayAnima(rows).active.find(r=>r.id==='request_oil').status,'active');
+ assert.deepEqual(replayAnima(rows).active.find(r=>r.id==='request_oil'),state.active.find(r=>r.id==='request_oil'));
+ const quiet=projectWorldPulse(rows,memory,args);
+ assert(!quiet.base.includes('Earlier request outcomes'));
+ assert.equal(JSON.stringify(rows),before);
+ add('A separate timeline starts.',[{op:'BRANCH',id:'alternate'}]);
+ const alt=projectWorldPulse(rows,memory,{...args,delegatedOutcomeRecall:true});
+ assert(!alt.base.includes('Earlier request outcomes'));
+});
+test('focus distinguishes delegated dot from explicit user direction, also on swipe',()=>{
+ const messages=[{mes:'<ru>A quiet afternoon.</ru>'},{mes:'.',is_user:true}];
+ assert.equal(buildAstralFocus(messages,'').delegated,true);
+ assert.equal(buildAstralFocus(messages.slice(0,1),'.').delegated,true);
+ assert.equal(buildAstralFocus(messages.slice(0,1),'Make tea.').delegated,false);
+});
