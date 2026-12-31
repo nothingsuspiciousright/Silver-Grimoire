@@ -119,3 +119,43 @@ test('owned extraction retains invalid primary and supporting citations for the 
  const good=await memoryAction(s,{type:'evidence-audit',items:[{...verdict,citationProofs:[{message:2,quote:'Ada took the lantern.'},{message:1,quote:'A blue lantern was found.'}]}]},source,readRow);
  assert.equal(good.facts.length,1);assert.equal(good.facts[0].quote,'Ada took the lantern.');assert.equal(good.facts[0].support[0].quote,'A blue lantern was found.');assert.equal(good.facts[0].citationRepair,undefined);
 });
+
+test('single volume removal clears matching orphan groups and receipts, but not independent or uncertain evidence',async()=>{
+ const source=[...refs,{id:'three',hash:'c'},{id:'four',hash:'d'}];
+ const signature=xs=>createHash('sha256').update(JSON.stringify(xs.map(r=>[r.id,r.hash]))).digest('hex');
+ const old=(id,volumeId,extra={})=>({...item,id,volumeId,origin:'model',source:source[0],...extra});
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'volume-draft',from:1,to:2},source,read);
+ const id=s.draft.id;
+ s=await memoryAction(s,{type:'volume-generated-apply',id,jobId:'fixture',finish:'stop',text:'History',bundledEvidence:{kind:'both',items:[item],questions:[]}},source,read);
+ const owned=s.candidates[0].id;
+ s=await memoryAction(s,{type:'approve',id:owned},source,read);
+ const manual=old('manual',null,{origin:'manual'});
+ s.facts.push(manual,old('old-fact','old-vol'),old('outside','wide-vol',{source:source[2]}),old('wide-inside','wide-vol'),old('stale','stale-vol',{source:{id:'one',hash:'stale'}}),old('later','later-vol',{support:[{source:source[2],quote:'Later evidence'}]}),old('mixed','mixed-vol'),old('manual-owned','mixed-vol',{origin:'manual'}));
+ s.entities.push({id:'old-name',en:'Ada',ru:'Ада',volumeId:'old-vol',origin:'model',source:source[0]},{id:'manual-name',en:'Bea',ru:'Беа',canonicalByUser:true,source:source[0],aliasProofs:[{alias:'B',volumeId:'old-vol',source:source[1]},{alias:'Bee',volumeId:'wide-vol',source:source[2]}]});
+ s.questions.push({id:'old-question',volumeId:'old-vol',origin:'model',source:source[1],text:'Old question?'});
+ s.evidenceChecks.push({id:'old-check',volumeId:'old-vol',origin:'model',from:1,to:2,signature:signature(source.slice(0,2)),candidateIds:['old-fact']});
+ s.evidenceAuditLog.push({id:'old-fact',echoReceipt:{key:'old'}},{id:owned,echoReceipt:{key:'new'}},{id:'independent-log',echoReceipt:{key:'independent'}});
+ const original=structuredClone(source);
+ s=await memoryAction(s,{type:'volume-remove',id},source,read);
+ assert.equal(s.volumes.length,0);assert.deepEqual(source,original);
+ assert.deepEqual(s.facts.map(f=>f.id).sort(),['later','manual','manual-owned','mixed','outside','stale','wide-inside']);
+ assert.deepEqual(s.entities.map(e=>e.id),['manual-name']);assert.deepEqual(s.entities[0].aliasProofs.map(p=>p.alias),['Bee']);
+ assert.equal(s.questions.length,0);assert.equal(s.evidenceChecks.length,0);assert.deepEqual(s.evidenceAuditLog.map(e=>e.id),['independent-log']);
+});
+
+test('ten delete-and-rebuild cycles do not accumulate volume-owned auto-memory',async()=>{
+ let s={...emptyMemory(),mode:'chronicle',recent:1};
+ s=await memoryAction(s,{type:'evidence-batch',origin:'manual',kind:'both',from:1,to:1,items:[{...item,text:'Independent observation.'}]},refs,read);
+ const manual=s.candidates[0].id;s=await memoryAction(s,{type:'approve',id:manual},refs,read);
+ for(let i=0;i<10;i++){
+  s=await memoryAction(s,{type:'volume-draft',from:1,to:1},refs,read);
+  const id=s.draft.id;
+  s=await memoryAction(s,{type:'volume-generated-apply',id,jobId:'fixture',finish:'stop',text:'History '+i,bundledEvidence:{kind:'both',items:[item],questions:[{message:1,text:'Where?'}]}},refs,read);
+  assert.equal(s.volumes.length,1);const owned=s.candidates.find(c=>c.volumeId===id).id;
+  s=await memoryAction(s,{type:'approve',id:owned},refs,read);
+  assert.equal(s.facts.length,2);
+  s=await memoryAction(s,{type:'volume-remove',id},refs,read);
+  assert.deepEqual(s.facts.map(f=>f.id),[manual]);assert.equal(s.candidates.length,0);assert.equal(s.questions.length,0);assert.equal(s.volumes.length,0);
+ }
+});

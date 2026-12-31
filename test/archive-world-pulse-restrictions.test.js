@@ -34,7 +34,7 @@ test('journal-copy restriction cannot be moved to another source, a partial mixe
  const conflict=annotate(c,[anchor,{...anchor,known:['Sofia Reed']}]);assert.match(conflict.cards[0].line,/KNOWS: NONE CONFIRMED/);assert.doesNotMatch(conflict.cards[0].line,/KNOWS: Sofia Reed/);
  const deferred=annotate(c,[{...anchor,scope:'UNSPECIFIED',audienceDeferred:true,known:['Sofia Reed']}]);assert.match(deferred.cards[0].line,/KNOWS: NONE CONFIRMED/);
 });
-test('real compiler send and swipe retain a restricted journal closure with its original audience, never confuse a second task',()=>{
+test('real compiler send and swipe preserve prior duty holders separately from outcome witnesses, never confuse a second task',()=>{
  const rows=Array.from({length:500},(_,i)=>make(i,'Ordinary journey through the countryside; the visitors walked home.'));
  rows[1]=make(1,request,[{op:'ADD',kind:'task',id:'recipe_request',scope:'HIDDEN',known:['Mira Vale','Ilya Frost'],text:request}]);
  rows[3]=make(3,claim,[{op:'DONE',id:'recipe_request',outcome:claim}]);
@@ -52,7 +52,25 @@ test('real compiler send and swipe retain a restricted journal closure with its 
   const wire=providerBody({protocol:'openai',model:'fixture',params:{},promptPostProcessing:'none'},p.messages,16000).messages.map(m=>m.content??'').join('\n');
   assert.match(wire,/"id":"recipe_request","kind":"task","status":"done"/);assert.match(wire,/"id":"recipe_batch","kind":"task","status":"active"/);
   const excerpt=wire.match(/\[ARCHIVED EXCERPT[^\n]*\]\n[^]*?\[\/ARCHIVED EXCERPT\]/g)?.find(s=>s.includes(claim));
-  assert(excerpt,JSON.stringify(p.memory.evidence.hand));assert.match(excerpt,/World Pulse restriction at m4 HIDDEN · KNOWS: Ilya Frost, Mira Vale/);assert.doesNotMatch(excerpt,/KNOWS: Sofia Reed/);
+  assert(excerpt,JSON.stringify(p.memory.evidence.hand));assert.match(excerpt,/World Pulse outcome at m4 HIDDEN · OUTCOME KNOWS: NONE CONFIRMED BY JOURNAL · earlier duty holders: Ilya Frost, Mira Vale/);assert.doesNotMatch(excerpt,/KNOWS: Sofia Reed/);
  }
  assert.equal(JSON.stringify({rows,memory}),before);
+});
+
+test('closed invitation does not transfer a private offscreen outcome to the earlier invitees; explicit observation still eligible',async()=>{
+ const {projectWorldPulse}=await import('../lib/world-pulse/adapter.mjs');
+ const invitation='Avery invited Bea to the workshop after lunch.';
+ const result='Bea visited Cora; alone in the workshop Avery put the spare tag in a drawer.';
+ const rows=[make(0,invitation,[{op:'ADD',kind:'task',id:'workshop_invitation',scope:'HIDDEN',known:['Avery','Bea'],text:invitation}]),make(1,result,[{op:'DONE',id:'workshop_invitation',outcome:result}]),make(2,'Bea drank tea with Cora.')];
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,worldPulseEnabled:true};
+ const before=JSON.stringify(rows),p=projectWorldPulse(rows,memory);
+ const outcome=p.archiveOutcomeAnchors[0];assert.equal(outcome.text,result);assert.deepEqual(outcome.known,[]);assert.deepEqual(outcome.requestKnown,['Avery','Bea']);assert.equal(outcome.source,1);
+ assert.match(p.base,/"known":\["Avery","Bea"\]/);assert.match(p.base,/"outcomeKnown":\[\]/);assert.match(p.base,/not confirmed recipients of its outcome/);
+ const card={archiveCard:true,originalExcerpt:true,originalMessage:2,originalOffset:[0,result.length],originalSource:rows[1]._memoryRef,sourceRanges:[[2,2]],f:{text:result},line:'[ARCHIVED EXCERPT · Story · m2 · exact selected original prose; historical narrator context, not current state or disclosure; no new character knowledge]\n'+result+'\n[/ARCHIVED EXCERPT]'};
+ const r=annotateArchivedSecretDuplicates([card],[],evidenceRowMap(rows),{current:[true,true,true]},p.archiveOutcomeAnchors);
+ assert.match(r.cards[0].line,/OUTCOME KNOWS: NONE CONFIRMED BY JOURNAL · earlier duty holders: Avery, Bea/);assert.doesNotMatch(r.cards[0].line,/KNOWS: Avery, Bea/);assert(r.cards[0].line.includes(result));
+ // A genuinely separate restricted observation of the full outcome uses
+ // its own audience, never the invitation's holders or the closure alone.
+ const observed={...outcome,outcomeOnly:false,audienceDeferred:false,known:['Avery']};const independent=annotateArchivedSecretDuplicates([card],[],evidenceRowMap(rows),{current:[true,true,true]},[outcome,observed]);assert.match(independent.cards[0].line,/KNOWS: Avery · provisional journal audience/);assert.doesNotMatch(independent.cards[0].line,/KNOWS: Avery, Bea/);
+ assert.equal(JSON.stringify(rows),before);
 });

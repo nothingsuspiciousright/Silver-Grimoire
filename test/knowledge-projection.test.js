@@ -109,3 +109,31 @@ test('the actual roleplay request separates sensory capacity from an acquisition
  assert.match(gates[0].content,/Do not retroactively invent a witness, report, overhearing or mind-reading/);
  assert.match(gates[0].content,/ordinary and extraordinary senses can act naturally/);
 });
+
+test('mixed motive in a publicly classified Genesis copy inherits restriction without deleting outward speech',()=>{
+ const prose='Ada North told Bea South to check the noticeboard.';
+ const claim='Jealous of Teacher Gray’s attention to Bea South, Ada North told Bea South to check the noticeboard.';
+ const source=row(0,'<ru>'+prose+'</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify([{op:'ADD',id:'remark',kind:'knowledge',text:claim,scope:'HIDDEN',known:['Ada North','Bea South']}])+'-->\n<en><details closed><summary>recap</summary>'+prose+'</details></en>');
+ const record=fact('mixed-motive',{source:source._memoryRef,quote:prose,text:claim});
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,facts:[record]},snapshot=structuredClone(memory);
+ const p=projectMemory(memory,[source,row(1,'Bea asks about the noticeboard.')],'','Ada North Bea South noticeboard');
+ assert.equal(p.blocked,false);assert.equal(p.evidence.audienceProjection.restricted,1);
+ assert.match(p.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
+ const journal=p.blocks.find(x=>x.source==='memory:world-pulse').content;
+ assert.match(journal,/Ada North told Bea South to check the noticeboard/);assert.doesNotMatch(journal,/Jealous of Teacher Gray/);assert.match(journal,/Private motive omitted/);
+ assert.deepEqual(memory,snapshot);
+});
+
+test('private journal closure restricts a same-source unqualified outcome without granting earlier invitees knowledge',()=>{
+ const request='Avery invited Bea to the workshop after lunch.';
+ const outcome='Bea visited Cora; alone in the workshop Avery put the spare tag in a drawer.';
+ const event=(i,text,ops)=>row(i,'<ru>'+text+'</ru>\n<!--SC_WORLD_DELTA '+JSON.stringify(ops)+'-->\n<en><details closed><summary>recap</summary>'+text+'</details></en>');
+ const start=event(0,request,[{op:'ADD',kind:'task',id:'workshop_invitation',scope:'HIDDEN',known:['Avery','Bea'],text:request}]);
+ const close=event(1,outcome,[{op:'DONE',id:'workshop_invitation',outcome}]);
+ const record=fact('unqualified-outcome',{source:close._memoryRef,quote:outcome,text:outcome});
+ const memory={...emptyMemory(),mode:'chronicle',recent:1,budget:24000,facts:[record]},snapshot=structuredClone(memory);
+ const p=projectMemory(memory,[start,close,row(2,'Bea asks Cora about the workshop.')],'','Avery workshop spare tag');
+ assert.equal(p.blocked,false);assert.equal(p.evidence.audienceProjection.restricted,1);
+ assert.match(p.blocks.find(x=>x.source==='memory:verified').content,/HIDDEN · KNOWS: NONE CONFIRMED · AUDIENCE CONFLICT/);
+ assert.deepEqual(memory,snapshot);
+});

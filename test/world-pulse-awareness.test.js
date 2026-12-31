@@ -97,3 +97,27 @@ test('compound observation keeps independent details and the declared audience w
  assert.match(p.base,/smelled tobacco on a wool scarf/);assert.doesNotMatch(p.base,/Evan's wool scarf/);
  assert.equal(p.audienceAnchors[0].text,text);assert.deepEqual(p.audienceAnchors[0].known,[]);
 });
+
+test('private motivation cannot become shared knowledge merely because witnesses heard the remark',()=>{
+ const raw="Jealous of Teacher Gray's attention to Bea South, Ada North spitefully told Bea South to check the noticeboard; Celia Reed and Dana Bell heard the remark.";
+ // Independent source includes the outward remark, not an expressed jealousy.
+ const source={...row('Ada North told Bea to check the noticeboard; Celia and Dana heard the remark.',[add('notice_remark',raw,['Ada North','Bea South','Celia Reed','Dana Bell'],'HIDDEN')]),_memoryRef:{id:'remark',hash:'source'}};
+ const journal=replayAnima([source]),before=JSON.stringify(journal.active[0]);
+ const guarded=audienceGuard(journal.active[0]);assert.equal(guarded.text,raw.slice(raw.indexOf(', Ada')+2));assert.deepEqual(guarded.known,journal.active[0].known);assert.match(guarded.audienceWarning,/Private motive omitted/);
+ const projected=projectWorldPulse([source],memory);assert.equal(projected.audienceAnchors[0].audienceDeferred,true);assert.deepEqual(projected.audienceAnchors[0].known,[]);assert.equal(projected.audienceAnchors[0].text,raw);
+ assert.match(projected.base,/Ada North spitefully told/);assert.doesNotMatch(projected.base,/Jealous of Teacher Gray/);assert.match(projected.base,/hearing a remark does not establish its private motive/);assert.equal(JSON.stringify(journal.active[0]),before);assert(source.mes.includes(raw));
+});
+test('motivation guard preserves own observations, explicit spoken admissions and unrelated causal context',()=>{
+ const texts=[
+  'Ada told Bea that she was jealous of Gray’s attention.',
+  'Ada publicly admitted that she was afraid of Celia.',
+  'Ada said, “Jealous of him? Not at all.”',
+  'After the rain, Ada North told Bea to close the window.',
+  'Jealous of Gray’s attention, Ada North privately wondered whether Bea had noticed.',
+  'Ada heard Dana say he was jealous of Cora.'
+ ];
+ for(const text of texts){const r={text,kind:'knowledge',scope:'HIDDEN',known:['Ada North','Bea South']};assert.equal(audienceGuard(r),r,text)}
+ const own={text:'Fearing a confrontation after class, Ada North warned Bea about the stairs.',scope:'HIDDEN',known:['Ada North']};assert.equal(audienceGuard(own),own);
+ const mixed={...own,known:['Ada North','Bea South']};const view=audienceGuard(mixed);assert.equal(view.text,'Ada North warned Bea about the stairs.');assert.equal(audienceGuard(view),view);
+ const result={text:'The task was pending.',result:'Hoping to impress the professor, Ada North handed Bea the notebook.',scope:'HIDDEN',known:['Ada North','Bea South']};assert.equal(audienceGuard(result).result,'Ada North handed Bea the notebook.');
+});
