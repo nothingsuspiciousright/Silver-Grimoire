@@ -1,6 +1,6 @@
 import {prepareStoryDiagnostic,zipStoryDiagnostic,swipeComparisonChunks} from './lib/story-diagnostic-export.js';
 import {importArchive} from './lib/archive-import.js';
-import {startAwakeningModels,createAwakeningStatus} from './lib/awakening-models.js';
+import {createAwakeningLifecycle,createAwakeningStatus} from './lib/awakening-models.js';
 import {createQuickReplyStore} from './lib/quick-reply-store.js';
 import {runScriptPreview} from './lib/stscript-service.js';
 import {createScriptDialogs} from './lib/stscript-dialog.js';
@@ -72,22 +72,14 @@ const sceneFinder=createSceneFinder(narrative,root,{canRun:()=>sceneIndexReady&&
 const credentials=createCredentials(selection.base,{legacyRoots:[root]});
 // Local model services follow the persisted shared switch, not story revisions.
 const awakeningReadiness=createAwakeningStatus();
-let awakeningModels=null,awakeningDesired=false,awakeningQueue=Promise.resolve(),spectrum=null;
-function syncAwakening(settings){
- const desired=settings?.awakeningEnabled??(process.env.STARLIGHT_AWAKENING==='1');
- const task=awakeningQueue.catch(()=>{}).then(async()=>{
-  if(desired===awakeningDesired)return;
-  awakeningDesired=desired;awakeningReadiness.invalidate();
-  if(!desired){awakeningModels?.stop();awakeningModels=null;return;}
-  try{awakeningModels=await startAwakeningModels({enabled:true,log:writeDiagnosticConsole});}catch{awakeningModels=null;awakeningDesired=false;}
- });
- awakeningQueue=task;return task;
-}
-process.once('exit',()=>awakeningModels?.stop());
+const awakeningLifecycle=createAwakeningLifecycle({invalidate:()=>awakeningReadiness.invalidate(),log:writeDiagnosticConsole});
+let spectrum=null;
+function syncAwakening(settings){return awakeningLifecycle.sync(settings?.awakeningEnabled??(process.env.STARLIGHT_AWAKENING==='1'))}
+process.once('exit',()=>awakeningLifecycle.forceStop());
 for(const [signal,code] of [['SIGINT',130],['SIGTERM',143]])process.once(signal,()=>{
- sceneIndexReady=false;awakeningModels?.stop();
+ sceneIndexReady=false;const retirement=awakeningLifecycle.close();
  const deadline=setTimeout(()=>process.exit(code),1500);deadline.unref();
- Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
+ Promise.allSettled([retirement,sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>{clearTimeout(deadline);process.exit(code)});
 });
 try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catch{/* optional local services must not prevent startup */}
 spectrum=createRoleplaySpectrum(root,narrative,identity);
@@ -128,7 +120,16 @@ const starbridge=createStarbridge(selection.base,{version});
 const requestActivity=createRequestActivity();
 await cleanTavernTransfers(selection.base).catch(()=>{});
 tavernTransfer=createTavernTransfer(selection.base,{allowLoopback:process.env.STARLIGHT_TEST_FIXTURES==='1',canReceive:()=>!updating&&!checking&&!restarting,beginActivity:()=>{activeRequests++;const activity=requestActivity.begin('POST','/api/migration/tavern/transfer');return {finish(){activeRequests--;activity.finish()}}}});
-function restartUpdatedServer(){if(restarting)return;restarting=true;server.close(()=>{Promise.allSettled([sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(()=>process.exit(75))});setTimeout(()=>process.exit(75),8000).unref()}
+function restartUpdatedServer(){
+ if(restarting)return;restarting=true;sceneIndexReady=false;let modelsRetired=false;
+ const retirement=awakeningLifecycle.close().then(ok=>{modelsRetired=ok!==false});
+ function finish(){
+  if(!modelsRetired)writeDiagnosticError('✧ Awakening · restart paused until owned local models exit');
+  process.exit(modelsRetired?75:1);
+ }
+ server.close(()=>{Promise.allSettled([retirement,sceneFinder.flushBackground?.(),tavernTransfer?.close()]).finally(finish)});
+ setTimeout(finish,8000).unref();
+}
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
     // Foreground HTTP work always wins over optional derived index maintenance.
