@@ -25,3 +25,33 @@ test('context allocation uses the full configured input budget with a local coun
  assert.equal(overflow.budget.kept,0);
  assert.equal(overflow.blocked,true);
 });
+
+test('isolated snapshot shares one verified focus between Awakening and compiler, including fallback, never between jobs',async()=>{
+ const {buildAstralFocus}=await import('../lib/astral-focus.js');
+ const {emptyMemory}=await import('../lib/memory-core.js');
+ const text='The brass compass was left beside the oak cabinet.';
+ const row={is_user:true,mes:text,_memoryRef:{id:'r',hash:'h'}};
+ const fact={id:'a',kind:'genesis',scope:'current',category:'object',text,quote:text,source:row._memoryRef,hidden:false,knows:[]};
+ const input={memory:{...emptyMemory(),mode:'chronicle',stableConfig:{living:true},facts:[fact]},rows:[row],draft:'Where is the brass compass?',preset:defaultPreset(),settings:{context:64000,output:1500},seed:'focus-test'};
+ const embed=async xs=>xs.map(()=>[1,...Array(383).fill(0)]),failed=async()=>{throw Error('offline')};
+ const comparison=p=>({messages:p.messages,trace:p.trace,budget:p.budget,blocked:p.blocked,awaken:p.memory.awakening.status});
+ let calls=0;const focusBuilder=(...args)=>{calls++;return buildAstralFocus(...args)};
+ for(const backend of [embed,failed]){
+  const awakeningOptions={enabled:true,bge:false,embed:backend};
+  calls=0;const baseline=await tokenizedCompile(input,{awakeningOptions,focusBuilder});assert.equal(calls,2);
+  calls=0;const isolated=await tokenizedCompile(input,{awakeningOptions,focusBuilder,isolatedSnapshot:true});assert.equal(calls,1);assert.deepEqual(comparison(isolated),comparison(baseline));
+ }
+ const options={awakeningOptions:{enabled:true,bge:false,embed},focusBuilder,isolatedSnapshot:true};
+ calls=0;await tokenizedCompile(input,options);await tokenizedCompile({...input,draft:'A different cue'},options);assert.equal(calls,2,'each job constructs its own focus');
+ const changed={...input,rows:[{...row,_memoryRef:{...row._memoryRef,hash:'changed'}}]};
+ const result=await tokenizedCompile(changed,options),reference=await tokenizedCompile(changed,{...options,isolatedSnapshot:false});assert.deepEqual(comparison(result),comparison(reference));
+ calls=0;await tokenizedCompile(input,{...options,awakeningOptions:{enabled:false}});assert.equal(calls,1);
+});
+
+test('focus session is bound to the exact snapshot and cue, with no failed result retained',async()=>{
+ const {createAstralFocusSession}=await import('../lib/astral-focus.js');let calls=0;
+ const get=createAstralFocusSession((rows,draft,memory)=>{calls++;if(draft==='fail')throw Error('failed');return {rows,draft,memory}});
+ const a=[],b=[],memory={};assert.equal(get(a,'cue',memory),get(a,'cue',memory));assert.equal(calls,1);
+ get(b,'cue',memory);get(b,'new',memory);get(b,'new',null);get(a,'cue',memory);assert.equal(calls,5);
+ assert.throws(()=>get(a,'fail',memory));assert.throws(()=>get(a,'fail',memory));assert.equal(calls,7);
+});
