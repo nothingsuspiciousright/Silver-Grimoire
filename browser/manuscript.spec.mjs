@@ -396,3 +396,18 @@ test('mixed guillemets and resumed dash dialogue render separately from author p
  await page.locator('#mode').evaluate(el=>{el.value='raw';el.dispatchEvent(new Event('change'))});
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('redundant inline document marker is display-only and leaves subsequent prose intact',async({page})=>{
+ await page.goto('/');
+ const mes='<ru>Она передала лист.\n[NOTE]\n{note Увидимся завтра.}\n[NOTE]⠀После⠀занятий».⠀Она⠀убрала⠀лист.\n\n[NOTE]\n{note Договорились.}\nПотом вышла.</ru>';
+ const row=page.locator('.message[data-id="0"]');
+ await page.locator('#file').setInputFiles({name:'mixed-paper-delimiters.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:false}))});
+ await expect(row.locator('.manuscript-note')).toHaveCount(2);
+ await expect(row.locator('.manuscript-note').first()).toContainText('Увидимся завтра.');
+ await expect(row.locator('.manuscript-note').last()).toContainText('Договорились.');
+ await expect(row.locator('.body')).toContainText('После занятий». Она убрала лист.');
+ await expect(row.locator('.body')).toContainText('Потом вышла.');
+ await expect(row.locator('.body')).not.toContainText('[NOTE]');
+ await page.locator('#orbit-toggle').click();await page.locator('#mode').selectOption('raw');
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});

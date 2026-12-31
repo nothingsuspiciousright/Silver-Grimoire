@@ -198,7 +198,16 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
    }
    const doc=bracePaper(lines,start,documentTag?name:null,partial);
    if(doc){flush();push('paper',doc.text,{label:doc.name+(documentTag&&m[2]?' · '+m[2]:''),...(doc.fields?{fields:doc.fields}:{})});index=doc.end;
-    const endMarker=/^\s*\[(NOTE|LETTER|DIARY|DISPLAY)\s*[-–—:]\s*END\]\s*$/i.exec(lines[index+1]??'');if(endMarker?.[1].toUpperCase()===doc.name)index++;continue}
+    const endMarker=/^\s*\[(NOTE|LETTER|DIARY|DISPLAY)\s*[-–—:]\s*END\]\s*$/i.exec(lines[index+1]??'');if(endMarker?.[1].toUpperCase()===doc.name)index++;
+    else if(!userDirections){
+     // A complete braced paper is already closed. Models sometimes repeat
+     // its opening marker as a closing delimiter immediately before prose.
+     // Only discard that redundant inline marker after the matching explicit
+     // opener; never absorb, reconstruct, or hide the surviving prose.
+     const inlineEnd=/^\s*\[(NOTE|LETTER|DIARY|DISPLAY)(\s*[-–—:]\s*END)?\][ \t]+(\S.*)$/i.exec(lines[index+1]??'');
+     if(inlineEnd?.[1].toUpperCase()===doc.name&&(inlineEnd[2]||documentTag&&name===doc.name)&&!/^[[{<\x60]/.test(inlineEnd[3]))lines[index+1]=inlineEnd[3];
+    }
+    continue}
    if(m&&transitions.has(m[1].trim())){
     flush();const name=m[1].trim(),label=name+(m[2]?' · '+m[2]:'');
     if(['DIARY','LETTER','NOTE','DISPLAY'].includes(name)&&!/^END$/i.test(m[2]||'')){paper={name,label,lines:[],original:line,closed:lines.slice(index+1).some(l=>{const end=/^\s*\[(NOTE|LETTER|DIARY|DISPLAY)\s*[-–—:]\s*END\]\s*$/i.exec(l);return end?.[1].toUpperCase()===name})};continue}

@@ -422,3 +422,30 @@ test('mixed guillemets with speech attribution highlight the resumed reply but n
   assert.deepEqual(parts.filter(p=>p.kind==='speech').map(p=>p.text),expected,source);
  }
 });
+
+test('closed braced papers ignore only an adjacent redundant inline delimiter and preserve prose',()=>{
+ for(const name of ['note','letter','diary','display'])for(const end of ['', ' - END']){
+  const tag=name.toUpperCase();
+  const raw=`<ru>До.\n[${tag}]\n{${name} Увидимся завтра.}\n[${tag}${end}]⠀После⠀занятий».⠀Она⠀убрала⠀лист.\n\nЗатем вышла.</ru>`;
+  for(const partial of [false,true]){
+   const parts=splitMessage(raw,0,partial).parts;
+   assert.deepEqual(parts,[{kind:'prose',text:'До.'},{kind:'paper',text:'Увидимся завтра.',label:tag},{kind:'prose',text:'После занятий». Она убрала лист.\n\nЗатем вышла.'}]);
+  }
+  assert.ok(raw.includes(`[${tag}${end}]⠀`));
+ }
+});
+
+test('document delimiter recovery does not erase new wrappers, other tags, or literal directions',()=>{
+ const opener='[NOTE]\n{note First.}\n';
+ for(const tail of ['[LETTER] After.', '[NOTE] {note Second.}', '[NOTE] <note>Second.</note>', '[NOTE] `literal`', '\n[NOTE] After.']){
+  assert.match(splitMessage(opener+tail).parts.map(p=>p.text).join('\n'),/\[NOTE\]|\[LETTER\]/u,tail);
+ }
+ const second=splitMessage(opener+'[NOTE]\n{note Second.}\nAfter.').parts;
+ assert.deepEqual(second.map(p=>[p.kind,p.text]),[['paper','First.'],['paper','Second.'],['prose','After.']]);
+ const explicit=splitMessage(opener+'[NOTE]\nAnother note.\n[NOTE - END]\nAfter.').parts;
+ assert.deepEqual(explicit.map(p=>[p.kind,p.text]),[['paper','First.'],['paper','Another note.'],['prose','After.']]);
+ assert.match(splitMessage(opener+'[NOTE] After.',0,false,false,true).parts.at(-1).text,/^\[NOTE\]/);
+ assert.match(splitMessage('{note First.}\n[NOTE] After.').parts.at(-1).text,/^\[NOTE\]/);
+ assert.match(splitMessage('```\n'+opener+'[NOTE] After.\n```').parts[0].text,/\[NOTE\] After\./);
+ assert.deepEqual(splitMessage('{note First.}\n[NOTE - END] After.').parts.map(p=>p.text),['First.','After.']);
+});

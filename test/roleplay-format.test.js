@@ -211,3 +211,13 @@ test('per-preset switches and legacy absence survive restart, stay out of provid
  const out=compile({...input,preset:deep,storyInstructions:{states:{reminder:false}}});
  assert.match(joinText(out),/sola_recap_contract/);assert.doesNotMatch(joinText(out),/final_output_reminder/);
 });
+
+test('factory story format teaches one complete written-document envelope without modifying custom instructions',()=>{
+ const rule='A closing brace already ends a braced document; never repeat [NOTE] as its closing marker.';
+ assert.ok(STORY_FORMAT.includes(rule));
+ const v=compile({...input,preset:defaultPreset()});
+ assert.equal(joinText(v).split(rule).length,2);
+ const custom=compile({...input,preset:defaultPreset(),storyInstructions:{texts:{format:'My own document format.'}}});
+ assert.ok(joinText(custom).includes('My own document format.'));
+ assert.ok(!joinText(custom).includes(rule));
+});
