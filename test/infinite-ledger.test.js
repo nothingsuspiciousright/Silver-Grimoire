@@ -89,3 +89,25 @@ test('review snapshot skips immutable audit history reads; full load and pinned 
  o.reset();assert.deepEqual(await ledger.load(ref),state);assert(o.reads()>reads);
  const page=await ledger.page(ref,'evidenceAuditLog',{offset:40,limit:40});assert.deepEqual(page.records,evidenceAuditLog.slice(40,80));
 });
+
+test('compiler ledger skips old book copies, slims audit without changing the audit index or any active facts',async()=>{
+ const {compilerMemoryView}=await import('../lib/infinite-ledger.js'),{ledgerSnapshot}=await import('../lib/eternal-memory.js'),{serialize}=await import('node:v8');
+ const o=mockObjects(),seen=[];const ledger=createMemoryLedger({...o,read:async(ref,opts)=>{seen.push(ref.hash);return o.read(ref,opts)}});
+ const state={...fixture(3),book:{id:'current-book',text:'Current book'},summary:{id:'current-summary',text:'Current summary'},
+  bookVersions:Array.from({length:15},(_,i)=>({id:'b'+i,text:'Old book '+i+' '+('x'.repeat(10000))})),summaryVersions:[{id:'s',text:'Original saved summary '+('z'.repeat(10000))}],
+  evidenceAuditLog:Array.from({length:257},(_,i)=>({id:'audit'+i,status:'approved',at:'time'+i,source:{id:'source',hash:'hash',unused:'private extra'},echoReceipt:'receipt'+i,reason:'Verbose review '+('r'.repeat(4000)),archivedCandidate:{text:'Old candidate '+i+' '+('c'.repeat(2000))}}))};
+ const ref=await ledger.save(state),manifest=await ledger.manifest(ref),skipped=new Set(['bookVersions','summaryVersions'].flatMap(k=>manifest.collections[k].pages.map(p=>p.hash)));
+ seen.length=0;const slim=await ledger.loadCompiler(ref);assert.deepEqual(slim,compilerMemoryView(state));assert(!seen.some(hash=>skipped.has(hash)));
+ assert.deepEqual(slim.facts,state.facts);assert.deepEqual(slim.book,state.book);assert.deepEqual(slim.summary,state.summary);assert.equal(slim.evidenceAuditLog[0].echoReceipt,'receipt0');
+ const projection={active:state.facts,historical:[],conflicts:[]};
+ assert.deepEqual(ledgerSnapshot(slim,state.facts,projection),ledgerSnapshot(state,state.facts,projection));
+ assert.ok(serialize(slim).length<serialize(state).length*.15);
+ assert.deepEqual(await ledger.load(ref),state);
+ // Missing unneeded backup must not make generation unavailable; the
+ // full recovery/backup still detects that corruption.
+ o.objects.delete(manifest.collections.bookVersions.pages[0].hash);
+ assert.deepEqual(await ledger.loadCompiler(ref),slim);await assert.rejects(ledger.load(ref),/checksum/);
+ const ctrl=new AbortController();let reads=0;
+ const cancelled=createMemoryLedger({...o,read:async(ref,opts)=>{const s=await o.read(ref,opts);if(++reads===3)ctrl.abort();return s}});
+ await assert.rejects(cancelled.loadCompiler(ref,{signal:ctrl.signal}),{name:'AbortError'});assert.equal(reads,3);
+});

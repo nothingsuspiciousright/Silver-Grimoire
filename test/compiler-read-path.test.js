@@ -7,6 +7,7 @@ import {createNarrative} from '../lib/narrative-store.js';
 import {createLibrary} from '../lib/library-store.js';
 import {createIdentity} from '../lib/identity-store.js';
 import {createSpectrum} from '../lib/spectrum-store.js';
+import {compilerMemoryView} from '../lib/infinite-ledger.js';
 
 test('compiler memory view preserves actual prompt, permissions and pinned source checks, omits only panel work',async t=>{
  const root=await mkdtemp(join(tmpdir(),'starlight-compiler-view-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -22,7 +23,7 @@ test('compiler memory view preserves actual prompt, permissions and pinned sourc
  await act({type:'approve',id:m.candidates[0].id});
  const full=await n.memory(id,v.revision),fast=await n.memory(id,v.revision,{compilerOnly:true});
  const {chronicleStatus:a,...before}=full.memory,{chronicleStatus:b,...after}=fast.memory;
- assert.deepEqual(before,after);assert.deepEqual(fast.chronicleSettings,full.chronicleSettings);
+ assert.deepEqual(compilerMemoryView(before),after);assert.deepEqual(fast.chronicleSettings,full.chronicleSettings);
  for(const key of ['liveState','volumeSignatures','evidencePlans','nominaPlan','resizePending']){assert(Object.hasOwn(full,key));assert(!Object.hasOwn(fast,key))}
  const originalRead=createSpectrum(root,{...n,memory:(id,revision)=>n.memory(id,revision)},identity),optimizedRead=createSpectrum(root,n,identity);
  t.after(()=>{originalRead.resetLinguistics();optimizedRead.resetLinguistics()});
@@ -47,4 +48,15 @@ test('pinned read does not accept invented revision and latest ignores unrelated
  for(const rev of [-1,1.5,9999999999,'../0000000000'])await assert.rejects(n.snapshot(first.id,rev),e=>e.status===404);
  await rm(join(dir,'0000000000.json'));await assert.rejects(n.snapshot(first.id,0),e=>e.status===404);
  assert.equal((await n.snapshot(first.id)).revision,next.revision);
+});
+
+test('a stopped compiler history read never continues to a later source',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'starlight-compiler-abort-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const n=createNarrative(root,createLibrary(root));let v=await n.create({title:'Cancel history',text:'First'});
+ v=await n.mutate(v.id,{revision:v.revision,op:'append',text:'Second'});
+ const ordinary=[];for await(const x of n.contextSelection(v.id,v.revision,{signal:null}))ordinary.push(x.row.mes);assert.deepEqual(ordinary,['First','Second']);
+ const controller=new AbortController(),iterator=n.contextRows(v.id,v.revision,{signal:controller.signal});
+ assert.equal((await iterator.next()).value.mes,'First');controller.abort();
+ await assert.rejects(iterator.next(),{name:'AbortError'});
+ await assert.rejects(n.memory(v.id,v.revision,{compilerOnly:true,signal:controller.signal}),{name:'AbortError'});
 });
