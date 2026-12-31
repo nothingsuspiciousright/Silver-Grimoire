@@ -57,3 +57,50 @@ test('declined full Russian owner retains the original attributed arc without a 
  for(const q of ['Илье Фросту улыбнулись.','Софье Рид протянули латунный ключ от замка.','Илье Рид протянули латунный ключ от замка.','Латунный ключ от замка лежал на столе.'])assert(!psyche(run(q)).includes(target),q);
  assert.equal(JSON.stringify({rows,memory}),before);
 });
+
+test('Psyche separates an explicitly incidental name from a person discussed or acting',()=>{
+ const entities=[{id:'owen',en:'Owen Finch',ru:'Оуэн Финч'},{id:'rowan',en:'Rowan Gray',ru:'Роуэн Грей'},{id:'mara',en:'Mara Bell',ru:'Мара Белл'}];
+ const text='Owen Finch suspected Rowan Gray had hidden lanterns after the storeroom inspection.';
+ const h=psycheHistory([{...e('belief',text,'Owen Finch'),kind:'belief'}]);
+ for(const q of ['Mara Bell checks the hidden lanterns while Owen Finch is away.','Mara Bell checks the hidden lanterns while Owen Finch is away.'.replaceAll(' ','⠀'),'Mara Bell checks the hidden lanterns; the name Owen Finch is printed on the stationery.','Мара Белл осматривает фонари, пока Оуэн Финч отсутствует.','Мара Белл осматривает фонари; имя Оуэн Финч напечатано на бланке.']){
+  const local=prepareResonance(q,entities);assert.equal(local.participant('Owen Finch').incidentalOnly,true,q);assert.equal(resonanceMatch(local,h.episodes[0],{contextual:true}).score,0,q);
+  const p=selectPsyche(h,q+'\nOwen Finch',{measure,budget:2000,entities,sceneCues:[q],sceneText:q,sharedAllocator:true});assert.equal(p.offer.items.length,0,q);
+ }
+ for(const q of ['Owen Finch examines the hidden lanterns.','What did Owen Finch suspect about the hidden lanterns?','Owen Finch is away. What did Owen Finch suspect about the hidden lanterns?']){
+  const local=prepareResonance(q,entities);assert.equal(local.participant('Owen Finch').incidentalOnly,false,q);assert(resonanceMatch(local,h.episodes[0],{contextual:true}).score>0,q);
+  assert.deepEqual(selectPsyche(h,q,{measure,budget:2000,entities,sceneCues:[q]}).selected,['belief'],q);
+ }
+});
+
+test('same owner and single shared topic do not substitute a different named relationship',()=>{
+ const entities=[{id:'mira',en:'Mira Vale',ru:'Мира Вейл'},{id:'ilya',en:'Ilya Frost',ru:'Илья Фрост'},{id:'sofia',en:'Sofia Reed',ru:'Софья Рид'}];
+ const a={...e('a','Mira Vale resented Ilya Frost for locking the rehearsal room.','Mira Vale'),kind:'belief'},b={...e('b','Mira Vale distrusted Sofia Reed after Sofia deliberately destroyed the rehearsal schedule.','Mira Vale'),kind:'belief'};
+ const h=psycheHistory([a,b]);
+ for(const [q,ids] of [['Mira Vale and Ilya Frost return to the rehearsal room.',['a']],['Mira Vale and Sofia Reed inspect the destroyed rehearsal schedule.',['b']],['Mira Vale asks Sofia Reed about the destroyed rehearsal schedule, and Ilya Frost about locking the rehearsal room.',['a','b']]]){
+  const result=selectPsyche(h,q,{measure,budget:3000,entities,sceneCues:[q],sceneText:q});assert.deepEqual(result.selected.sort(),ids,q);
+ }
+});
+
+test('current-cue owner and counterpart gates also constrain marker hints in real send and swipe payloads',async()=>{
+ const {compile,defaultPreset}=await import('../lib/spectrum-core.js');
+ const {collectVolumePsyche}=await import('../lib/psyche-ledger.js');const {recapEnvelope}=await import('../lib/memory-core.js');
+ const {effectiveChronicle}=await import('../lib/chronicle-settings.js');const {providerBody}=await import('../lib/gateway/index.js');const {createHash}=await import('node:crypto');
+ const entities=[['Owen Finch','Оуэн Финч'],['Rowan Gray','Роуэн Грей'],['Mara Bell','Мара Белл'],['Mira Vale','Мира Вейл'],['Ilya Frost','Илья Фрост'],['Sofia Reed','Софья Рид']].map(([en,ru],i)=>({id:'person-'+i,en,ru,canonicalByUser:true}));
+ const entries=[['Owen Finch','Owen Finch suspected Rowan Gray had hidden lanterns after the storeroom inspection.','lantern-suspicion'],['Mira Vale','Mira Vale resented Ilya Frost for locking the rehearsal room.','rehearsal-trust'],['Mira Vale','Mira Vale distrusted Sofia Reed after Sofia deliberately destroyed the rehearsal schedule.','schedule-distrust']];
+ const row=(i,t,recap=t,user=false)=>{const mes=user?t:'<ru>'+t+'</ru><en><details><summary>recap</summary>'+recap+'</details></en>';return {name:user?'Player':'Narrator',is_user:user,mes,_memoryRef:{id:'precision-'+i,hash:createHash('sha256').update(mes).digest('hex')}}};
+ const rows=Array.from({length:500},(_,i)=>row(i,'Ordinary quiet journey through the countryside; the visitors walked home.'));
+ for(const [j,[owner,t,arc]] of entries.entries()){const i=5+j*40;rows[i]=row(i,t,'INTERIOR [BELIEF | owner: '+owner+' | known: '+owner+' | arc: '+arc+' | change: observed]: '+t)}
+ const byId=new Map(rows.map(r=>[r._memoryRef.id,r])),volumes=[];
+ for(let i=0;i+40<=rows.length-14;i+=40){const v={id:'volume-'+i,title:'Historical chapter',from:i+1,to:i+40,source:rows.slice(i,i+40).map(r=>r._memoryRef),text:'# Narrative Chronicle\n- Ordinary journey [m'+(i+1)+']\n- The visitors returned home. [m'+(i+40)+']'};const p=await collectVolumePsyche(v.source,async ref=>byId.get(ref.id),recapEnvelope);if(p)v.psyche=p;volumes.push(v)}
+ const memory=effectiveChronicle({...emptyMemory(),mode:'chronicle',recent:14,budget:24000,stableConfig:{enabled:true,living:true,recallBudget:4000,maxRecall:3},volumes,entities},null),before=JSON.stringify({rows,memory});
+ for(const [q,expected] of [['Mara Bell checks the hidden lanterns from the storeroom inspection while Owen Finch is away.',[]],['Mara Bell checks the hidden lanterns from the storeroom inspection; the name Owen Finch is printed on the stationery.',[]],['Мара Белл осматривает фонари, пока Оуэн Финч отсутствует.'.replaceAll(' ','⠀'),[]],['Owen Finch asks Rowan Gray about the hidden lanterns after the storeroom inspection.',[0]],['Owen Finch is away. What did Owen Finch suspect Rowan Gray had done with the hidden lanterns?',[0]],['Mira Vale and Ilya Frost return to the rehearsal room.',[1]],['Mira Vale and Sofia Reed inspect the destroyed rehearsal schedule.',[2]]])for(const mode of ['send','swipe']){
+  const p=compile({rows:mode==='swipe'?[...rows,row(rows.length,q,q,true)]:rows,memory,preset:defaultPreset(),persona:{name:'Reader'},settings:{context:100000,output:16000,recapOnly:true,recapDepth:4,regex:false},draft:mode==='swipe'?'':q,generationType:mode,replacementPending:mode==='swipe',storyFormat:true});
+  assert.equal(p.blocked,false,q);assert(p.budget.memoryBudget.delivered<=24000,q);
+  const wire=providerBody({protocol:'openai',model:'fixture',params:{},promptPostProcessing:'none'},p.messages,16000).messages.map(m=>m.content??'').join('\n');
+  const hits=entries.flatMap(([,t,arc],i)=>wire.includes(t)||wire.includes('"arc":"'+arc+'"')?[i]:[]);
+  assert.deepEqual(hits,expected,mode+' '+q);
+  const psyche=p.messages.filter((m,i)=>p.trace[i]?.source==='memory:psyche').map(m=>m.content).join('\n');
+  if(psyche)assert.match(psyche,/"confirmedKnows":\[\]/);
+ }
+ assert.equal(JSON.stringify({rows,memory}),before);
+});
