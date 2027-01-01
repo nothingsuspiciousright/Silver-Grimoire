@@ -56,3 +56,27 @@ test('cancelled cold job cannot publish new counts; fallback only receives previ
   assert.deepEqual(seen,[[],existing,existing,existing,newer]);
  }finally{await c.close()}
 });
+
+test('releasing an idle mobile compiler retires its process without losing the exact story count seed',async()=>{
+ const seed=[['d'.repeat(64),17]],seen=[];let created=0,live=0,peak=0,closes=0;
+ const c=createScopedCompiler({createClient:()=>{created++;live++;peak=Math.max(peak,live);let closed=false;return {
+  async request(op,data){assert(!closed);seen.push(data.compilerCountSeed);return {budget:{tokenizerStatus:'local'},compilerCountCache:seed}},
+  async close(){if(!closed){closed=true;live--;closes++}return true}
+ }}});
+ const run=story=>c.compile({tokenizerModel:'gemini-4-neon'},{scope:story,countScope:story});
+ try{
+  await run('one');assert.equal(live,1);assert.equal(await c.release(),true);assert.equal(live,0);
+  await run('one');assert.equal(created,2);assert.equal(live,1);await c.release();
+  await run('two');assert.deepEqual(seen,[[],seed,[]]);assert.equal(peak,1);assert.equal(closes,2);
+ }finally{await c.close()}
+});
+test('failed idle retirement remains a fence for the next compiler',async()=>{
+ let created=0,canExit=false;
+ const c=createScopedCompiler({createClient:()=>{created++;return {
+  async request(){return {budget:{tokenizerStatus:'local'}}},close(){return canExit}
+ }}});
+ const run=()=>c.compile({}, {scope:'one'});
+ try{await run();assert.equal(await c.release(),false);await assert.rejects(run(),/has not exited/);assert.equal(created,1);
+  canExit=true;await run();assert.equal(created,2);
+ }finally{canExit=true;await c.close()}
+});

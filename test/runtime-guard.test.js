@@ -56,3 +56,12 @@ test('explicit abort kills only the active isolated computation and allows the n
   assert.equal(launches,2);
  }finally{client.close()}
 });
+
+test('mobile compiler retirement selects the native Termux environment, not desktop Linux',async()=>{
+ const {isTermuxRuntime}=await import('../lib/runtime-guard.js');
+ assert.equal(isTermuxRuntime('android',{}),true);
+ assert.equal(isTermuxRuntime('linux',{PREFIX:'/data/data/com.termux/files/usr'}),true);
+ assert.equal(isTermuxRuntime('linux',{TERMUX_VERSION:'0.118'}),true);
+ assert.equal(isTermuxRuntime('linux',{PREFIX:'/usr/local'}),false);
+ assert.equal(isTermuxRuntime('win32',{TERMUX_VERSION:'fixture'}),false);
+});
