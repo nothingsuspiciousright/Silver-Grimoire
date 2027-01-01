@@ -327,8 +327,9 @@ function bareSpeechEnd(s,start){
 // Straight quotes have no distinct opening/closing glyph. Inside a speech
 // span, a quote at a word's opening boundary can introduce a nested quotation.
 // Keep the inner pair with its outer speech; never search across a line.
+const straightOpening=(s,i)=>/[\s\u2800([{«“„:—–]/u.test(s[i-1]??'')&&/[\p{L}\p{N}«“„(…—–]/u.test(s[i+1]??'');
 function nestedStraightEnd(s,firstClose){
- const opens=i=>/[\s\u2800([{«“„:—–]/u.test(s[i-1]??'')&&/[\p{L}\p{N}«“„(…—–]/u.test(s[i+1]??'');
+ const opens=i=>straightOpening(s,i);
  if(!opens(firstClose))return {close:firstClose+1};
  let depth=2,i=firstClose+1;
  for(;i<s.length&&s[i]!=='\n'&&s[i]!=='\r';i++){
@@ -340,17 +341,37 @@ function nestedStraightEnd(s,firstClose){
  // unrelated prose or a different line looking for another delimiter.
  return {close:firstClose+1,exhaustedUntil:i};
 }
+// Recover a fully closed speech with a hard line break (for example a
+// quoted poem). Stay inside one Markdown paragraph; never borrow the opener
+// of a new speech, bridge a blank line, or infer a missing closing quote.
+function multilineSpeechEnd(s,start,opener,nextClose){
+ const closer=({'"':'"','«':'»','“':'”','„':'“'})[opener];
+ if(!closer)return null;
+ // Remember the next closing glyph, including its absence, while scanning
+ // forward. Malformed strings with many unmatched openers stay bounded.
+ let at=nextClose.get(closer);
+ if(at===undefined||at!==-1&&at<=start){at=s.indexOf(closer,start+1);nextClose.set(closer,at);}
+ if(at<0||at-start>32768)return null;
+ const body=s.slice(start+1,at+1);
+ if(!/[\r\n]/u.test(body)||/\r?\n[\t \u00a0\u2800]*(?:\r?\n|["«“„])/u.test(body))return null;
+ if(opener==='"'&&straightOpening(s,at))return null;
+ return at+1;
+}
 export function speechParts(s){
- const out=[];let end=0,exhaustedUntil=0,quotedResume=null;
+ const out=[],nextClose=new Map();let end=0,exhaustedUntil=0,quotedResume=null;
  // A complete Markdown span owns its contents: quotation marks inside an
  // italic thought must never split the span into separate dialogue blocks.
  // A quotation beginning outside a span still owns its inline formatting.
- const re=/(\x60[^\x60\n]*\x60|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~)|«[^»\n]+»|“[^”\n]+”|„[^“\n]+“|"[^"\n]+"/g;
+ const re=/(\x60[^\x60\n]*\x60|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~)|«[^»\n]+»|“[^”\n]+”|„[^“\n]+“|"[^"\n]+"|(["«“„])/g;
  let hit;
  while((hit=re.exec(s))){
   if(hit.index<end||hit[1]!==undefined)continue;
   let close=hit.index+hit[0].length;
-  if(hit[0].startsWith('"')&&close>exhaustedUntil){
+  if(hit[2]){
+   close=multilineSpeechEnd(s,hit.index,hit[2],nextClose);
+   if(close===null)continue;
+  }
+  if(!hit[2]&&hit[0].startsWith('"')&&close>exhaustedUntil){
    const nested=nestedStraightEnd(s,close-1);close=nested.close;
    if(nested.exhaustedUntil!==undefined)exhaustedUntil=nested.exhaustedUntil;
   }

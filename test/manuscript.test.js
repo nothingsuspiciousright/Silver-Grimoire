@@ -474,3 +474,33 @@ test('rich display repairs only a glued explicit meanwhile closer, preserving al
   '[MEANWHILE - room]\n[MEANWHILE - other]\nExample. [MEANWHILE - END]'
  ])assert.deepEqual(inlineMeanwhileClosers(literal),[],literal);
 });
+
+test('Celestial Whisper retains a quoted speech across single line breaks and bilingual verse',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ const quote='"Я люблю музыку. A quiet light remains,\nThe wind carries it home. До свидания."';
+ const source='Она посмотрела на проигрыватель.\n'+quote+'\nОн кивнул.';
+ const parts=speechParts(source);
+ assert.deepEqual(parts,[{kind:'text',text:'Она посмотрела на проигрыватель.\n'},{kind:'speech',text:quote},{kind:'text',text:'\nОн кивнул.'}]);
+ assert.equal(parts.map(x=>x.text).join(''),source);
+ assert.deepEqual(markdownBlocks(source).flatMap(b=>speechParts(b.text)),parts);
+ for(const [a,b] of [['«','»'],['“','”'],['„','“']]){
+  const s=a+'Первая строка.\nВторая строка.'+b;
+  assert.deepEqual(speechParts(s),[{kind:'speech',text:s}]);
+ }
+ for(const [s,expected] of [
+  ['"Unclosed\n"Separate answer."', ['"Separate answer."']],
+  ['"Unclosed\nNarrator said "Other reply."', ['"Other reply."']],
+  ['"Unclosed\n\nSecond paragraph."', []],
+  ['*Мысль "первая строка\nвторая строка".*', []],
+  ['`Literal "quote" example`\n"New reply."', ['"New reply."']],
+  ['"First."\n"Second."', ['"First."','"Second."']]
+ ]){
+  const p=speechParts(s);assert.equal(p.map(x=>x.text).join(''),s);
+  assert.deepEqual(p.filter(x=>x.kind==='speech').map(x=>x.text),expected,s);
+ }
+});
+test('many unmatched multiline opening glyphs remain literal and bounded',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ const raw='«word\n'.repeat(20000),p=speechParts(raw);
+ assert.deepEqual(p,[{kind:'text',text:raw}]);
+});

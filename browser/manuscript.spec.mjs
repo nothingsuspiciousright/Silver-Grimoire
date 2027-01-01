@@ -429,3 +429,19 @@ test('glued meanwhile closer with a changed display projection remains a divider
  await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('multiline bilingual user dialogue retains silver frame, verse breaks and exact raw source',async({page})=>{
+ await page.goto('/');
+ const quote='"Я люблю музыку. A quiet light remains,\nThe wind carries it home. До свидания."';
+ const mes='Она посмотрела на проигрыватель.\n'+quote;
+ await page.locator('#file').setInputFiles({name:'multiline-whisper.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:true,name:'Player'}))});
+ const row=page.locator('.message[data-id="0"]'),whisper=row.locator('.celestial-whisper');
+ for(const mode of ['story','book']){
+  await page.locator('#mode').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change'))},mode);
+  await expect(whisper).toHaveCount(1);
+  await expect.poll(()=>whisper.textContent()).toBe(quote);
+  await expect(whisper).toHaveCSS('white-space','pre-wrap');
+ }
+ await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});
