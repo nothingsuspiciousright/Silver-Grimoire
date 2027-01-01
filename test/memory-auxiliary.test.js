@@ -63,3 +63,17 @@ test('combined Chronicle supplies legacy outcome locators to the existing eviden
  assert.deepEqual(r.obligationOutcomeHints,[{id:'deliver_map',operation:'DONE',outcome}]);assert.equal(r.text,outcome);
  const y=await buildAuxiliaryInput(n,{...body,kind:'chronicle',includeEvidence:false});assert.equal(JSON.parse(y.messages[1].content)[0].obligationOutcomeHints,undefined);
 });
+
+test('auxiliary fallback uses its advertised estimator and reserves the same headroom without a native tokenizer',async()=>{
+ const {auxiliaryTokenBudget,approximateAuxMeasure,APPROXIMATE_AUX_METHOD}=await import('../lib/auxiliary-token-budget.js');
+ const counter=await auxiliaryTokenBudget('gemini-4-helium',{createClient:()=>({async budget(){return {status:'unavailable'}},close(){}})});
+ try{
+  const text='Обычное предложение из истории. '.repeat(130);
+  const n={...narrative,async *contextRows(){yield {mes:text,is_user:true,_memoryRef:ref};yield {mes:'PROTECTED SECRET',_memoryRef:{id:'b',hash:'j'}}}};
+  const x=await buildAuxiliaryInput(n,{...body,context:10000},counter);
+  assert.equal(x.budget.estimated,approximateAuxMeasure(x.messages));assert.equal(x.budget.method,APPROXIMATE_AUX_METHOD);assert.equal(x.budget.safety,1128);
+  assert.equal(JSON.parse(x.messages[1].content)[0].text,text);
+  // One source may not be clipped merely to fit a truly insufficient context.
+  await assert.rejects(buildAuxiliaryInput(n,{...body,context:4096},counter),e=>e.status===422&&e.message.includes('Approximate UTF-8 bytes / 3'));
+ }finally{counter.close()}
+});

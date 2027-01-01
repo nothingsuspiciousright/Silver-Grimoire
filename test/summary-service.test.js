@@ -10,7 +10,7 @@ import {compile,defaultPreset} from '../lib/spectrum-core.js';
 import {emptyMemory} from '../lib/memory-core.js';
 
 test('summary batch fits whole entries and exact continuation overlap',()=>{
- const entries=['a'.repeat(1500),'b'.repeat(1500)];
+ const entries=['a'.repeat(4500),'b'.repeat(4500)];
  const batch=fitSummaryBatch(entries,x=>[{role:'user',content:x.join('\n')}],4096,1000);
  assert.equal(batch.count,1);assert.equal(batch.messages[0].content,entries[0]);
  assert.equal(appendSummarySuffix('Before '+'x'.repeat(30),'x'.repeat(30)+' after'),'Before '+'x'.repeat(30)+' after');
@@ -49,8 +49,8 @@ test('Summary-only injection and macro duplication guard',()=>{
 });
 
 test('summary batching uses injected token measure, not UTF-8 bytes',()=>{
- const entries=['Я'.repeat(1500),'Б'.repeat(1500)],make=x=>[{role:'user',content:x.join('\n')}];
+ const entries=['Я'.repeat(3000),'Б'.repeat(3000)],make=x=>[{role:'user',content:x.join('\n')}];
  const estimate=messages=>messages.reduce((n,m)=>n+Math.ceil(m.content.length/3)+6,0);
  assert.equal(fitSummaryBatch(entries,make,4096,1000,estimate).count,2);
- assert.throws(()=>fitSummaryBatch(entries,make,4096,1000),/one complete message/);
+ assert.equal(fitSummaryBatch(entries,make,4096,1000).count,1);
 });

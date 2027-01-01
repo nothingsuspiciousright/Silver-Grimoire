@@ -20,7 +20,7 @@ test('Chronicle frozen stream, interruption, restart, backup and explicit draft 
  const body={story:id,revision:v.revision,draftId:m.draft.id,context:32000,maxOutput:1000,prompt:'Frozen instruction',connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:true,verbosity:'high',webSearch:true,media:true,requestReasoning:true}};
  let c=createChronicleService(data,n,null,mock);
  const liveEvents=[];await assert.rejects(c.generate({...body,op:'start'},new AbortController().signal,e=>liveEvents.push(e)));
- assert.equal(liveEvents.find(e=>e.type==='metrics').metrics.requestedModel,'gpt-5');assert.equal(liveEvents.filter(e=>e.type==='metrics').at(-1).metrics.providerModel,null);
+ const firstMetrics=liveEvents.find(e=>e.type==='metrics').metrics;assert.equal(firstMetrics.requestedModel,'gpt-5');assert(firstMetrics.inputEstimated>0);assert(firstMetrics.inputEstimated<=firstMetrics.inputLimit);assert.match(firstMetrics.tokenizerMethod,/reserve/);assert.equal(liveEvents.filter(e=>e.type==='metrics').at(-1).metrics.providerModel,null);
  let state=await c.status(id);assert.equal(state.job.text,'Partial');assert.equal(state.job.status,'interrupted');assert.equal((await n.memory(id)).memory.volumes.length,0);
  const backup=join(root,'backup'),restored=join(root,'restored');await makeBackup(data,backup);await restoreBackup(backup,restored);const r=createNarrative(restored,createLibrary(restored));assert.equal((await createChronicleService(restored,r).status(id)).job.text,'Partial');
  c=createChronicleService(data,n,null,mock);

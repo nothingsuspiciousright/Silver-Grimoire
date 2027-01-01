@@ -20,7 +20,7 @@ export function memoryStreamPresentation({active=null,selected='chronicle',lastS
 export function memoryMetricsText(metric,elapsed=metric?.elapsedMs){
  const number=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('ru-RU'):'—';
  const duration=Number.isFinite(elapsed)&&elapsed>=0?(elapsed/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' с':'—';
- return 'Ответ '+number(metric?.usage?.completion_tokens)+' · '+duration+' · Лимит '+number(metric?.maxOutput)+' · Рассуждения '+number(metric?.usage?.reasoning_tokens)+(metric?.reasoningEffort?' ('+metric.reasoningEffort+')':'');
+ return 'Ответ '+number(metric?.usage?.completion_tokens)+' · '+duration+' · Лимит '+number(metric?.maxOutput)+' · Рассуждения '+number(metric?.usage?.reasoning_tokens)+(metric?.reasoningEffort?' ('+metric.reasoningEffort+')':'')+(Number.isSafeInteger(metric?.inputEstimated)&&metric.inputEstimated>=0?' · Вход ≈ '+number(metric.inputEstimated)+' / '+number(metric.inputLimit)+(metric.tokenizerMethod?' · '+metric.tokenizerMethod:''):'');
 }
 // The request's selected model is known before streaming. A provider may
 // report a different identifier (or none); never treat a proxy's label as

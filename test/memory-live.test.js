@@ -220,3 +220,8 @@ test('live model label follows the selected stage, combined appendix and last ac
   assert.equal(live.root.open,false);
  }finally{live?.dispose();if(prior===undefined)delete globalThis.document;else globalThis.document=prior;}
 });
+
+ test('Chronicle live metrics distinguish an approximate input budget from API-reported output',()=>{
+ const metric={inputEstimated:54912,inputLimit:73872,tokenizerMethod:'Approximate UTF-8 bytes / 3 + 6 per block; 10% reserve + 128',maxOutput:16000,elapsedMs:0};
+ const text=memoryMetricsText(metric);assert.match(text,/Ответ —/);assert(text.includes('Вход ≈ '+(54912).toLocaleString('ru-RU')+' / '+(73872).toLocaleString('ru-RU')));assert.match(text,/Approximate UTF-8 bytes \/ 3/);
+ });
