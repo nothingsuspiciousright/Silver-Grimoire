@@ -1589,3 +1589,23 @@ test('approved ECHO retains exact words when a final local listener check reject
  const m=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,1);assert.equal(m.facts.length,1);assert.equal(m.evidenceQuarantine.length,0);
  const f=m.facts[0];assert.equal(f.hidden,true);assert.equal(f.quote,quote);assert.deepEqual(f.knows,['Ada','Bea']);assert.deepEqual(f.unconfirmedKnows,['Cara']);assert.equal(f.permissionProof.length,2);assert.equal(f.permissionProof[1].reply,true);assert.match(m.evidenceReport.results[0].reason,/withheld 1 unproven listener permission/);
 });
+
+test('Impersonate preempts a detached Orbit preview and sends exactly one real request after compiler cleanup',async t=>{
+ const {id,n,s,story}=await setup(t);
+ const original=n.contextRows.bind(n);let first=true,enteredResolve,releaseResolve,abortedResolve;
+ const entered=new Promise(r=>{enteredResolve=r}),release=new Promise(r=>{releaseResolve=r}),aborted=new Promise(r=>{abortedResolve=r});
+ n.contextRows=async function*(storyId,revision,options){
+  if(first){first=false;enteredResolve();const sig=options.signal;if(!sig.aborted)await new Promise(r=>sig.addEventListener('abort',r,{once:true}));abortedResolve();await release;sig.throwIfAborted();}
+  yield* original(storyId,revision,options);
+ };
+ const orbit=s.preview({story:story.id,revision:story.revision,draft:'',localTokenizer:true,tokenizerModel:'mock-model'});
+ const cancelled=assert.rejects(orbit,/interrupted by foreground/);await entered;
+ let calls=0,commits=0,wire;
+ const generate=createGeneration(n,s,id,async(url,o)=>{calls++;wire=JSON.parse(o.body);return Response.json({choices:[{message:{content:'Она улыбнулась.'},finish_reason:'stop'}],model:'mock-model'})});
+ const job=generate({story:story.id,revision:story.revision,connection:{...config,stream:false},mode:'impersonate'},signal(),()=>{},{commitDraft:async(snap,text)=>{commits++;return {text,role:'user',updatedAt:1}}});
+ await aborted;assert.equal(calls,0);assert.equal(s.compilerBusy(),true);
+ await assert.rejects(s.preview({story:story.id,revision:story.revision,draft:'another local preview'}),/already running/);
+ releaseResolve();await cancelled;await job;
+ assert.equal(calls,1);assert.equal(commits,1);assert(wire.messages.some(m=>String(m.content).includes('Original')||String(m.content).includes('Opening')));
+ const after=await n.snapshot(story.id);assert.equal(after.revision,story.revision);assert.equal(after.messages,story.messages);assert.equal(s.compilerBusy(),false);
+});
