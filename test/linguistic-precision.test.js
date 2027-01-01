@@ -45,3 +45,43 @@ test('explicit stop releases a pending linguistic lookup without waiting for its
  const stop=new AbortController();
  try{const pending=svc.prepare('old',{signal:stop.signal});stop.abort();assert.equal((await pending).status.state,'aborted');assert.equal(terminated,1);assert.equal((await svc.prepare('next')).status.state,'ready');assert.equal(created,2)}finally{svc.close()}
 });
+
+test('linguistic worker waits for confirmed teardown after cancellation before spawning another',async()=>{
+ let alive=0,peak=0,created=0,release;
+ const svc=createLinguisticService({timeoutMs:1000,workerFactory:()=>{
+  const number=++created,w=new EventEmitter();alive++;peak=Math.max(peak,alive);
+  w.postMessage=({id})=>{if(number>1)queueMicrotask(()=>w.emit('message',{id,result:{anchors:[],status:{state:'ready'}}}))};
+  w.terminate=()=>number===1?new Promise(r=>{release=()=>{if(number===1&&alive){alive--;r(1)}release=null}}):Promise.resolve().then(()=>{alive--;return 1});
+  return w;
+ }});
+ try{
+  const c=new AbortController(),first=svc.prepare('first',{signal:c.signal});c.abort();assert.equal((await first).status.state,'aborted');
+  const next=svc.prepare('next');await new Promise(r=>setTimeout(r,10));assert.equal(created,1);assert.equal(alive,1);
+  assert.equal((await svc.prepare('concurrent')).status.state,'busy fallback');
+  release();assert.equal((await next).status.state,'ready');assert.equal(created,2);assert.equal(peak,1);
+ }finally{release?.();await svc.close()}
+});
+test('failed linguistic termination cannot spawn a replacement until the old worker actually exits',async()=>{
+ let created=0,first;
+ const svc=createLinguisticService({timeoutMs:30,workerFactory:()=>{
+  const w=new EventEmitter();created++;
+  if(created===1){first=w;w.postMessage=()=>{};w.terminate=()=>Promise.reject(Error('termination failed'))}
+  else {w.postMessage=({id})=>queueMicrotask(()=>w.emit('message',{id,result:{anchors:[],status:{state:'ready'}}}));w.terminate=async()=>1}
+  return w;
+ }});
+ try{
+  const c=new AbortController(),initial=svc.prepare('first',{signal:c.signal});c.abort();await initial;
+  assert.equal((await svc.prepare('blocked')).status.state,'worker retirement fallback');assert.equal(created,1);
+  const c2=new AbortController(),waiting=svc.prepare('waiting',{signal:c2.signal});c2.abort();assert.equal((await waiting).status.state,'aborted');assert.equal(created,1);
+  first.emit('exit',1);assert.equal((await svc.prepare('recovered')).status.state,'ready');assert.equal(created,2);
+ }finally{await svc.close()}
+});
+test('closing service invalidates a request waiting for an old worker without launching it',async()=>{
+ let created=0,finish;
+ const svc=createLinguisticService({timeoutMs:1000,workerFactory:()=>{
+  created++;const w=new EventEmitter();w.postMessage=()=>{};w.terminate=()=>new Promise(r=>{finish=r});return w;
+ }});
+ const c=new AbortController(),first=svc.prepare('first',{signal:c.signal});c.abort();await first;
+ const waiting=svc.prepare('waiting'),close=svc.close();finish(1);
+ assert.equal((await waiting).status.state,'closed');assert.equal(await close,true);assert.equal(created,1);
+});
