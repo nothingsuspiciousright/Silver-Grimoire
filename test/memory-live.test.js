@@ -244,3 +244,8 @@ test('reopened audit displays preparing before first symbol, streaming snapshot 
   live.syncRemoteAudit(snap('second','preparing',{requestedModel:'new-model'}));assert.equal(live.root.open,true);assert.doesNotMatch(output.textContent,/partial verdict/);assert.match(metrics.textContent,/Модель: new-model/);assert.doesNotMatch(metrics.textContent,/other/);
  }finally{live.dispose();globalThis.document=prior}
 });
+
+ test('recovery queue count does not hide records already returned to quarantine',()=>{
+ assert.equal(recoveryShortcutState(4,{quarantined:8}).label,'✦ Продолжить проверку · 4 · в карантине 8');
+ assert.equal(recoveryShortcutState(8,{resume:false,quarantined:8}).label,'✦ Проверить карантин · 8');
+ });

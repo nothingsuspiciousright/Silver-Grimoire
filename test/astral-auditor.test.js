@@ -929,3 +929,38 @@ test('tight chronology packet compacts only generic retrieval hints and may fill
  // The chronology lane is never displaced or truncated just to fit the extra.
  refuseSupplement=true;const tight=await buildAuditInput(narrative,body,counter,record);assert.deepEqual(tight.candidates.map(c=>c.id),['state']);assert.deepEqual(tight.omitted,[]);assert.equal(tight.remaining,1);
 });
+
+ test('restricted approval accepts only redundant missing permission bookkeeping, never grants a holder without a proof',()=>{
+ const base={id:'a',decision:'approve',reason:'Verified',privacy:'restricted'};
+ const proof={name:'Ada',message:1,quote:'Ada privately disclosed the map.'};
+ const parse=v=>parseAuditResponse(JSON.stringify({decisions:[{...base,...v}]}),['a'])[0];
+ assert.deepEqual(parse({permissionProof:[proof]}).confirmedKnows,['Ada']);assert.deepEqual(parse({permissionProof:[proof]}).permissionProof,[proof]);
+ assert.deepEqual(parse({confirmedKnows:[]}).permissionProof,[]);
+ assert.throws(()=>parse({confirmedKnows:['Ada']}),e=>e.auditIssue?.field==='permissionProof');
+ assert.throws(()=>parse({permissionProof:[{...proof,quote:''}]}),e=>e.auditIssue?.field==='permissionProof');
+ assert.equal(parse({}).confirmedKnows,undefined);
+ });
+
+test('recovery corrects only a failed scheduled-obligation primary within the same branch and volume',async()=>{
+ const {evidenceAction,primaryObligationRepairEligible}=await import('../lib/evidence-core.js');
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const refs=Array.from({length:5},(_,i)=>({id:'repair-'+i,hash:'hash-'+i}));
+ const exact='Ада сказала Беа: "Я подам квитанцию в понедельник."';
+ const rows=['Earlier unrelated scene.',exact,'Bea tucked the receipt into her bag.','Bea checked the receipt again.','The evening was quiet.'].map((mes,i)=>({mes,_memoryRef:refs[i]}));
+ const c={...candidate(4,'Ada agreed to file the receipt Monday.','Ada will file the receipt Monday.',{kind:'anima',category:'obligation',due:'Monday',hidden:true,knows:['Ada','Bea']}),id:'relocation',origin:'model',volumeId:'v',source:refs[3],citationRepair:[refs[3].id],recoveryPending:true};
+ assert(primaryObligationRepairEligible(c));
+ for(const scenario of ['valid','different-volume','branch','too-far','nonexact','invalid-original','replacement']){
+  const s={...emptyMemory(),mode:'chronicle',volumes:[{id:'v',source:scenario==='different-volume'?refs.slice(2):refs}],candidates:[structuredClone(c)]};
+  const sourceRows=structuredClone(rows);if(scenario==='branch')sourceRows[2].mes+='\n<!--SC_WORLD_DELTA [{"op":"BRANCH"}]-->';if(scenario==='invalid-original')sourceRows[3].mes+=' '+c.quote;
+  const read=async r=>sourceRows[refs.findIndex(x=>x.id===r.id)];
+  const p={message:scenario==='too-far'?1:2,quote:scenario==='nonexact'?'not an exact quote':scenario==='too-far'?sourceRows[0].mes:exact};
+  const verdict={id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Exact source for same scheduled obligation',privacy:'restricted',confirmedKnows:[],permissionProof:[],primaryRepairProof:p,...(scenario==='replacement'?{replacement:'Ada will file a different receipt Tuesday.'}:{})};
+  if(scenario==='valid'){
+   const packet=await buildAuditInput({async *contextRows(){yield*sourceRows}},{story:'s',context:100000,maxOutput:1000},{method:'fixture',measure:async m=>JSON.stringify(m).length},{revision:1,messages:5,memory:s});
+   const data=JSON.parse(packet.messages[1].content);assert.deepEqual(data.candidates[0].primaryRepairSources,[2,3]);assert(data.evidence.some(e=>e.message===2&&e.original?.complete&&e.original.text.includes(exact)));
+  }
+  await evidenceAction(s,{type:'evidence-audit',items:[verdict]},refs,read);
+  if(scenario==='valid'){assert.equal(s.facts.length,1,JSON.stringify(s.evidenceReport));assert.equal(s.facts[0].message,2);assert.equal(s.facts[0].quote,exact);assert.equal(s.facts[0].hidden,true);assert.deepEqual(s.facts[0].knows,[]);assert.equal(s.facts[0].auditRevision.previousMessage,4);}
+  else {assert.equal(s.facts.length,0,scenario);assert.equal(s.candidates[0]?.source.id??s.evidenceQuarantine[0]?.source.id,refs[3].id,scenario);}
+ }
+});

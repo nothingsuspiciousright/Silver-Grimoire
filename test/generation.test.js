@@ -1563,7 +1563,7 @@ for(const technical of [true,false])test('Recovery stops on no resolved candidat
  let calls=0;
  const extract=createEvidenceService(n,null,async(url,o)=>{calls++;const p=JSON.parse(JSON.parse(o.body).messages.at(-1).content);return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions:[{id:p.candidates[0].id,decision:technical?'approve':'quarantine',reason:technical?'Source confirmed but proof fields again omitted.':'Original scene omitted from retrieved excerpts.'}]})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n'])});
  const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
- assert.equal(calls,1);assert.equal(out.auditAccepted,0);assert.equal(out.auditTechnicalFailures,technical?1:0);assert.equal(out.auditProgress,false);assert.match(out.auditError,/no automatic continuation/i);
+ assert.equal(calls,1);assert.equal(out.auditAccepted,0);assert.equal(out.auditReturned,1);assert.equal(out.auditTechnicalFailures,technical?1:0);assert.equal(out.auditProgress,false);assert.match(out.auditError,/no automatic continuation/i);
  const memory=(await n.memory(story.id,out.revision)).memory;assert.equal(memory.facts.length,0);assert.equal(memory.evidenceQuarantine.length,1);
 });
 
@@ -1610,4 +1610,45 @@ test('Impersonate preempts a detached Orbit preview and sends exactly one real r
  releaseResolve();await cancelled;await job;
  assert.equal(calls,1);assert.equal(commits,1);assert(wire.messages.some(m=>String(m.content).includes('Original')||String(m.content).includes('Opening')));
  const after=await n.snapshot(story.id);assert.equal(after.revision,story.revision);assert.equal(after.messages,story.messages);assert.equal(s.compilerBusy(),false);
+});
+
+ test('recovery reuses exact primary proof supplied under the citation field without inventing audiences',async t=>{
+ const {n}=await setup(t);const {createEvidenceService}=await import('../lib/evidence-service.js');const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const original='Ада наедине сказала Беа, что карта спрятана в шкафу.',recap='Ada told Bea that the map was hidden in the cabinet.';
+ let story=await n.create({title:'Recap proof alias fixture',text:'<ru>'+original+'</ru><en><details closed><summary>recap</summary>'+recap+'</details></en>'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'Later.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'genesis',from:1,to:1,bundled:true,items:[{kind:'genesis',message:1,quote:recap,text:recap,category:'secret',scope:'current',hidden:true,knows:[]}]}});
+ const candidate=(await n.memory(story.id,story.revision)).memory.candidates[0];assert(candidate);
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:[{id:candidate.id,fingerprint:auditFingerprint(candidate),decision:'quarantine',reason:'Bundled recap locator requires original primary proof: Missing field'}]}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-requeue-recovery'}});
+ let calls=0;const extract=createEvidenceService(n,null,async(url,o)=>{calls++;const p=JSON.parse(JSON.parse(o.body).messages.at(-1).content),c=p.candidates[0];assert.equal(c.recapLocator,true);assert(c.approvalFields.some(k=>k.startsWith('originalProof')));assert(c.approvalFields.includes('permissionProof'));
+  const decisions=[{id:c.id,decision:'approve',reason:'Verified exact original; no holders asserted.',confirmedKnows:[],citationProofs:[{message:1,quote:original}]}];
+  return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ const m=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,1);assert.equal(out.auditAccepted,1);assert.equal(out.auditReturned,0);assert.equal(m.facts.length,1);assert.equal(m.facts[0].quote,original);assert.equal(m.facts[0].hidden,true);assert.deepEqual(m.facts[0].knows,[]);assert.equal(m.evidenceQuarantine.length,0);
+ });
+
+test('recovery sends explicit earlier source options and verifies corrected locator through provider receipt',async t=>{
+ const {n}=await setup(t);const {createEvidenceService}=await import('../lib/evidence-service.js');const {auditFingerprint}=await import('../lib/astral-auditor.js');
+ const exact='Ада сказала Беа: "Я подам квитанцию в понедельник."';
+ const row=(prose,recap)=>'<ru>'+prose+'</ru><en><details closed><summary>recap</summary>'+recap+'</details></en>';
+ let story=await n.create({title:'Wrong locator fixture',text:row(exact,'Ada promised Bea to file the receipt Monday.')});
+ for(const text of [row('Беа взяла сумку.','Bea took her bag.'),row('Беа проверила квитанцию.','Bea checked the receipt.')])story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'Later.'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'volume-draft',from:1,to:3}});
+ const draft=(await n.memory(story.id,story.revision)).memory.draft,items=[{kind:'anima',message:3,quote:'Ada will file the receipt Monday.',text:'Ada will file the receipt Monday.',category:'obligation',scope:'current',due:'Monday',hidden:true,knows:[]}];
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'volume-generated-edit',id:draft.id,text:'Three scenes.',jobId:'fixture-job',finish:'stop',bundledEvidence:{kind:'anima',items,questions:[]}}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'volume-apply',id:draft.id}});
+ const c=(await n.memory(story.id,story.revision)).memory.candidates[0];assert(c?.citationRepair?.length);
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Citation repair failed: message 3 lacks the exact original'}]}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-requeue-recovery'}});
+ let calls=0;const extract=createEvidenceService(n,null,async(url,o)=>{calls++;const packet=JSON.parse(JSON.parse(o.body).messages.at(-1).content),claim=packet.candidates[0];assert.deepEqual(claim.primaryRepairSources,[1,2]);assert(packet.evidence.some(e=>e.message===1&&e.original?.complete&&e.original.text.includes(exact)));
+ const decisions=[{id:claim.id,decision:'approve',reason:'Original clearly contains the same obligation',privacy:'restricted',confirmedKnows:[],permissionProof:[],primaryRepairProof:{message:1,quote:exact}}];
+ return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ const m=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,1);assert.equal(out.auditAccepted,1,JSON.stringify(m.evidenceReport));assert.equal(out.auditReturned,0);assert.equal(m.facts[0].message,1);assert.equal(m.facts[0].quote,exact);assert.equal(m.facts[0].hidden,true);assert.deepEqual(m.facts[0].knows,[]);
 });

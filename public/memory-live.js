@@ -149,8 +149,8 @@ export function auditShortcutState(pending,{busy=false,blocked=false,completed=f
  return {label:completed?'✓ Автоматическая проверка завершена':'✧ Нет записей для аудита',disabled:true,running:false};
 }
 
-export function recoveryShortcutState(pending,{resume=true,busy=false,blocked=false}={}){
- return {label:(busy?'✧ Проверка карантина… · осталось ':resume?'✦ Продолжить проверку · ':'✦ Проверить карантин · ')+pending,disabled:!!(busy||blocked||pending<=0),running:!!busy};
+export function recoveryShortcutState(pending,{resume=true,busy=false,blocked=false,quarantined=0}={}){
+ return {label:(busy?'✧ Проверка карантина… · осталось ':resume?'✦ Продолжить проверку · ':'✦ Проверить карантин · ')+pending+(resume&&quarantined>0?' · в карантине '+quarantined:''),disabled:!!(busy||blocked||pending<=0),running:!!busy};
 }
 
 // Browser-local paid-operation guard, scoped to a story and exact pending
