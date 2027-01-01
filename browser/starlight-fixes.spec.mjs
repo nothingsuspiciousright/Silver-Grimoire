@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {createHash} from 'node:crypto';
 import {auditFingerprint} from '../lib/astral-auditor.js';
 
 test('changing the target replans without API generation and deleting a draft pauses it',async({page})=>{
@@ -193,7 +194,7 @@ async function openQuarantine(page){
  await expect(status).toContainText('Ручная проверка');
  await expect(status).toBeInViewport();
  await expect(page.locator('.chronicle-dashboard [data-memory-view-key="quarantine"]')).toHaveJSProperty('open',true);
- return {read,candidates};
+ return {read,candidates,story};
 }
 test('local approval moves the original into facts and lets the user correct a recap-only citation',async({page})=>{
  const requests=[];
@@ -347,4 +348,17 @@ test('Verdict Repair automatically promotes an audited name on the same short ca
  await expect(page.getByRole('button',{name:/Astral Verdict Repair/})).toHaveCount(0);
  await expect.poll(async()=>(await read()).entities.map(e=>[e.id,e.en,e.ru])).toEqual([[id,'Mira Vale','Мира Вейл']]);
  expect((await read()).evidenceQuarantine).toEqual([]);expect(calls).toEqual([]);
+});
+
+test('offline reviewed proof file applies on the dashboard without a paid request',async({page})=>{
+ const requests=[];page.on('request',r=>{if(r.url().endsWith('/api/evidence/extract'))requests.push(r.url())});
+ const {read,candidates,story}=await openQuarantine(page);
+ const x=await page.evaluate(async({id,revision})=>(await fetch('/api/stories/'+id+'/history-export?revision='+revision+'&format=json&memory=1',{headers:{'X-Starlight-Import':'1'}})).json(),story);
+ const refs=x.rows.map(r=>r._memoryRef),c=candidates.find(c=>c.text==='Found key');
+ const pack={schema:'starlight-offline-evidence-review-v1',story:story.id,sourceDigest:createHash('sha256').update(JSON.stringify(refs.map(r=>[r.id,r.hash]))).digest('hex'),items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Offline source review',privacy:'public'}]};
+ await expect(page.getByRole('button',{name:'✦ Импорт проверенных решений · без API'})).toBeVisible();
+ page.once('dialog',d=>d.accept());
+ await page.locator('input[data-offline-review]').setInputFiles({name:'review.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(pack))});
+ await expect.poll(async()=>{const m=await read();return [m.facts.length,m.evidenceQuarantine.length]}).toEqual([1,1]);
+ expect(requests).toEqual([]);
 });

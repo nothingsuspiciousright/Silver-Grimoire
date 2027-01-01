@@ -820,6 +820,22 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    button(ledger,'Экспорт журнала и доказательств',run(async()=>{const full=await fullExport(data),m=full.memory;if(same())download({story:full.story,revision:full.revision,kind:'astral-ledger',facts:m.facts,candidates:m.candidates,quarantine:m.evidenceQuarantine,log:m.evidenceAuditLog,report:m.evidenceReport,checks:m.evidenceChecks})}));
    const quarantined=sortQuarantineNewest(s.evidenceQuarantine??[]);
    const recoveryPending=pendingRecovery,recoverable=quarantined.filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima','unclassified'].includes(c.kind)||c.kind==='entity'&&c.nominaProof));
+   if(quarantined.length&&!s.candidates.length&&!pendingAudit.length&&!recoveryPending.length&&!auditReceipt&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy){
+    const host=dashboardActions??auditorPanel,file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true;file.dataset.offlineReview='true';host.append(file);
+    const offline=button(host,'✦ Импорт проверенных решений · без API',()=>file.click());
+    file.addEventListener('change',run(async()=>{
+     const chosen=file.files?.[0];file.value='';if(!chosen)return;
+     if(chosen.size>150000)throw Error('Слишком большой файл проверенных решений.');
+     let pack;try{pack=JSON.parse(await chosen.text())}catch{throw Error('Некорректный JSON пакета.')}
+     if(pack?.schema!=='starlight-offline-evidence-review-v1'||pack.story!==story.id||!Array.isArray(pack.items)||!pack.items.length)throw Error('Пакет не относится к этой истории.');
+     if(!confirm('Применить '+pack.items.length+' проверенных решений из файла? Оригиналы, все прежние факты и права доступа будут проверены локально. API-запросов не будет.'))return;
+     const expected={...story};story=await saveMemory(expected,{type:'evidence-import-offline-review',package:pack});if(!same())return;
+     const fresh=await load();if(!fresh)return;
+     status.textContent='✧ Проверенные решения применены · '+pack.items.length+' · карантин '+(fresh.memory.evidenceQuarantine?.length??0)+' · без API';
+     storedStatus=status.textContent;syncOverview();
+    },{singleAudit:true}));
+    offline.title='Импорт файла независимой ручной проверки только для этой истории и точных оригиналов.';
+   }
    if(!auditReceipt&&shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
     const recover=run(async()=>{
      let toReview=recoverable.length;

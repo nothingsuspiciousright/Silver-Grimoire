@@ -964,3 +964,34 @@ test('recovery corrects only a failed scheduled-obligation primary within the sa
   else {assert.equal(s.facts.length,0,scenario);assert.equal(s.candidates[0]?.source.id??s.evidenceQuarantine[0]?.source.id,refs[3].id,scenario);}
  }
 });
+
+test('offline review package checks the entire selected history and applies all proofs atomically, without touching saved facts',async()=>{
+ const {createHash}=await import('node:crypto'),{evidenceAction}=await import('../lib/evidence-core.js');
+ const refs=[{id:'offline1',hash:'h1'},{id:'offline2',hash:'h2'},{id:'offline3',hash:'h3'}];
+ const rows=[{mes:'<ru>Ada privately told Bea: "The lantern is in the cupboard."</ru><en>Ada disclosed the lantern location.</en>'},{mes:'<ru>Ada and Bea checked the cupboard.</ru>'},{mes:'<ru>They went home.</ru>'}];
+ const read=async r=>rows[refs.findIndex(x=>x.id===r.id)];
+ let s={...emptyMemory(),mode:'chronicle'};
+ s=await memoryAction(s,{type:'evidence-batch',origin:'model',bundled:true,from:1,to:2,items:[candidate(1,'Ada disclosed the lantern location.','Ada told Bea the lantern was in the cupboard.',{hidden:true,knows:['Ada','Bea']}),candidate(2,'Ada and Bea checked the cupboard.','Ada and Bea checked the cupboard.',{hidden:true,knows:['Ada','Bea']})]},refs,read);
+ const cs=s.candidates;assert.equal(cs.length,2);
+ s=await memoryAction(s,{type:'evidence-audit',items:cs.map(c=>({id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Needs exact originals'}))},refs,read);
+ const seen=JSON.stringify(s),quote='Ada privately told Bea: "The lantern is in the cupboard."';
+ const items=cs.map((c,i)=>({id:c.id,fingerprint:auditFingerprint(c),decision:'approve',reason:'Offline source review',privacy:'restricted',confirmedKnows:['Ada','Bea'],permissionProof:['Ada','Bea'].map(name=>({name,message:i+1,quote:i?c.quote:quote})),...(i?{}:{originalProof:{message:1,quote}})}));
+ const pack={schema:'starlight-offline-evidence-review-v1',story:'fixture',sourceDigest:createHash('sha256').update(JSON.stringify(refs.map(r=>[r.id,r.hash]))).digest('hex'),items};
+ for(const scenario of ['digest','fingerprint','proof','widen','replace','duplicate','privacy']){
+  const p=structuredClone(pack);
+  if(scenario==='digest')p.sourceDigest='bad';
+  if(scenario==='fingerprint')p.items[1].fingerprint='bad';
+  if(scenario==='proof')p.items[1].permissionProof[0].quote='invented';
+  if(scenario==='widen'){p.items[1].confirmedKnows.push('Eve');p.items[1].permissionProof.push({name:'Eve',message:2,quote:cs[1].quote});}
+  if(scenario==='replace')p.items[1].replacement='Changed claim';
+  if(scenario==='duplicate')p.items.push(p.items[0]);
+  if(scenario==='privacy')p.items[1].privacy='public';
+  const working=structuredClone(s);await assert.rejects(evidenceAction(working,{type:'evidence-import-offline-review',package:p},refs,read),undefined,scenario);assert.equal(JSON.stringify(working),seen,scenario);
+ }
+ const edited=refs.map((r,i)=>i===2?{...r,hash:'changed later chronology'}:r);
+ await assert.rejects(memoryAction(s,{type:'evidence-import-offline-review',package:pack},edited,read));
+ const good=await memoryAction(s,{type:'evidence-import-offline-review',package:pack},refs,read);
+ assert.equal(good.facts.length,2);assert.equal(good.evidenceQuarantine.length,0);assert.equal(good.candidates.length,0);assert(good.facts.every(f=>f.hidden&&f.knows.length===2));
+ assert.equal(JSON.stringify(s),seen);
+ await assert.rejects(memoryAction(good,{type:'evidence-import-offline-review',package:pack},refs,read));
+});
