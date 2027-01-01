@@ -881,3 +881,14 @@ test('rich audit retains the complete long cited original for restricted and mut
  assert.equal(data.evidence[0].original.text,original);
  assert(result.budget.estimated<=result.budget.inputLimit);
 });
+
+test('dated obligation recovery selects complete later chronology immediately even after a citation error',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=[{mes:'<ru>Ada promised Bea to lend the atlas Friday.</ru><en>Ada offered the atlas Friday.</en>',_memoryRef:refs[0]},{mes:'<ru>They went home that Wednesday.</ru><en>They went home that Wednesday.</en>',_memoryRef:refs[1]}];
+ const c={...candidate(1,'Ada offered the atlas Friday.','Ada promised to lend Bea the atlas Friday.',{kind:'anima',category:'obligation',slot:'obligation:atlas',due:'Friday',hidden:true,knows:['Ada','Bea']}),id:'due',origin:'model',source:refs[0],citationRepair:[refs[0].id],recoveryPending:true,recoveryReason:'State or permission proof was not supplied in original prose'};
+ const other={...candidate(1,'Ada promised Bea to lend the atlas Friday.','Ada spoke to Bea.'),id:'other',origin:'model',source:refs[0],knows:[],recoveryPending:true,recoveryReason:'Check exact evidence'};
+ const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:100000,maxOutput:16000},{method:'fixture',measure:async m=>Math.ceil(JSON.stringify(m).length/3)},{revision:1,messages:2,memory:{candidates:[c,other],facts:[],entities:[]}});
+ const data=JSON.parse(p.messages[1].content);assert.deepEqual(p.candidates.map(c=>c.id),['due']);assert.deepEqual(p.omitted,[]);assert.equal(p.remaining,1);
+ assert.equal(data.records.find(r=>r.message===2).partial,undefined);
+ const original=data.evidence.find(e=>e.message===1);assert.equal(original.original.complete,true);assert(original.proofSpans.length);
+});

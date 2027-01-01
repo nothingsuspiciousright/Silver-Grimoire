@@ -66,12 +66,13 @@ test('Evidence streams provider output and saves only complete JSON',async t=>{
  const service=createEvidenceService(x.n,null,async(url,o)=>{
   const p=JSON.parse(o.body);assert.equal(p.stream,true);assert.equal(o.headers.Accept,'text/event-stream');
   const content=JSON.stringify({items:[candidate(1,'A blue lantern was found.','A blue lantern was found.')],questions:[]});
-  const frames=[{choices:[{delta:{content:content.slice(0,20)}}]},{choices:[{delta:{content:content.slice(20)},finish_reason:'stop'}]}];
+  const frames=[{model:'provider-reported-extractor',choices:[{delta:{content:content.slice(0,20)}}]},{choices:[{delta:{content:content.slice(20)},finish_reason:'stop'}]}];
   return new Response(frames.map(v=>'data: '+JSON.stringify(v)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
  });
  const body={story:x.id,revision:x.revision,from:1,to:2,context:24000,maxOutput:1000,progress:true,connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:false}};
  const result=await service(body,new AbortController().signal,e=>progress.push(e));
  assert(progress.some(x=>x.stage==='extraction'&&x.state==='receiving'));assert(progress.some(x=>x.state==='saving'));
+ const live=progress.filter(e=>e.type==='metrics');assert.equal(live[0].metrics.requestedModel,'gpt-5');assert.equal(live[0].metrics.providerModel,null);assert.equal(live.at(-1).metrics.providerModel,'provider-reported-extractor');assert.equal(live.at(-1).metrics.done,true);
  const m=(await x.n.memory(x.id,result.revision)).memory;assert.equal(m.candidates.length,1);assert.equal(m.facts.length,0);
 });
 test('524 reports extraction stage and does not save or retry',async t=>{
@@ -168,10 +169,10 @@ test('one audit call sends the whole pending batch, saves partial verdicts, neve
   assert(p.messages.some(m=>m.role==='system'&&m.content.includes('Return exactly '+packet.candidates.length+' decision objects')));
   const selected=packets.length===1?packet.candidates.slice(0,1):packet.candidates;
   const decisions=selected.map(c=>({id:c.id,decision:'approve',reason:'Exact original event.',privacy:'public'}));
-  return Response.json({choices:[{message:{content:JSON.stringify({decisions})},finish_reason:'stop'}]});
+  return Response.json({model:'provider-reported-auditor',choices:[{message:{content:JSON.stringify({decisions})},finish_reason:'stop'}]});
  });
  const body={story:x.id,revision:x.revision,auditOnly:true,context:100000,maxOutput:16000,connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:false}};
- const first=await service(body,new AbortController().signal);assert.equal(packets.length,1);assert.equal(packets[0].length,3);assert.equal(first.auditSent,3);assert.equal(first.auditVerdicts,1);assert.equal(first.auditMissingVerdicts,2);assert.equal(first.auditFinish,'stop');assert.equal(first.auditPending,2);assert.equal(first.auditNeedsConsent,true);
+ const auditEvents=[];const first=await service(body,new AbortController().signal,e=>auditEvents.push(e));const live=auditEvents.filter(e=>e.type==='metrics');assert.equal(live[0].stage,'audit');assert.equal(live[0].metrics.requestedModel,'gpt-5');assert.equal(live.at(-1).metrics.providerModel,'provider-reported-auditor');assert.equal(packets.length,1);assert.equal(packets[0].length,3);assert.equal(first.auditSent,3);assert.equal(first.auditVerdicts,1);assert.equal(first.auditMissingVerdicts,2);assert.equal(first.auditFinish,'stop');assert.equal(first.auditPending,2);assert.equal(first.auditNeedsConsent,true);
  const second=await service({...body,revision:first.revision},new AbortController().signal);assert.equal(packets.length,2);assert.equal(packets[1].length,2);assert(!packets[1].includes(packets[0][0]));assert.equal(second.auditPending,0);
 });
 

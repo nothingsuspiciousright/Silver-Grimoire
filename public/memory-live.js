@@ -22,6 +22,15 @@ export function memoryMetricsText(metric,elapsed=metric?.elapsedMs){
  const duration=Number.isFinite(elapsed)&&elapsed>=0?(elapsed/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' с':'—';
  return 'Ответ '+number(metric?.usage?.completion_tokens)+' · '+duration+' · Лимит '+number(metric?.maxOutput)+' · Рассуждения '+number(metric?.usage?.reasoning_tokens)+(metric?.reasoningEffort?' ('+metric.reasoningEffort+')':'');
 }
+// The request's selected model is known before streaming. A provider may
+// report a different identifier (or none); never treat a proxy's label as
+// independent proof of the underlying weights.
+const modelName=v=>typeof v==='string'&&v.trim()?v.trim().slice(0,200):'';
+export function memoryModelText(meta){
+ const requested=modelName(meta?.requestedModel),reported=modelName(meta?.providerModel),legacy=modelName(meta?.legacyModel);
+ if(!requested&&!reported)return legacy?'Модель сохранённого запроса: '+legacy:'Модель запроса: —';
+ return 'Модель: '+(requested||reported||'—')+(reported&&reported!==requested?' · API сообщил: '+reported:meta?.done&&!reported?' (API не указал модель)':'');
+}
 export function createMemoryLive(){
  const root=document.createElement('details');root.className='panel-card memory-live';root.hidden=true;
  const summary=document.createElement('summary');summary.textContent='✧ Живой поток памяти';
@@ -31,11 +40,12 @@ export function createMemoryLive(){
  const output=document.createElement('pre');output.className='memory-live-output';output.tabIndex=0;output.setAttribute('aria-label','Полученный текст модели');
  const foot=document.createElement('p');foot.className='panel-note';foot.textContent='Текст поступает от модели. Кандидаты и решения до сохранения предварительные.';
  root.append(summary,metrics,label,tabs,output,foot);
- let streams={},measurements={},selected='chronicle',active=null,lastStage=null,phase='',started=false,lastText=null,timer=null;
+ let streams={},measurements={},models={},bundledCandidates=false,selected='chronicle',active=null,lastStage=null,phase='',started=false,lastText=null,timer=null;
  function stopClock(){if(timer!==null){clearInterval(timer);timer=null}}
- function paintMetrics(){const metricStage=selected==='candidates'&&!measurements.candidates&&measurements.chronicle?'chronicle':selected,m=measurements[metricStage];const elapsed=m&&!m.done?m.elapsedMs+Math.max(0,performance.now()-m.receivedAt):m?.elapsedMs;metrics.textContent=memoryStreamPresentation({selected,metricStage}).metricsPrefix+memoryMetricsText(m,elapsed);}
+ function paintMetrics(){const metricStage=selected==='candidates'&&!measurements.candidates&&measurements.chronicle?'chronicle':selected,m=measurements[metricStage];const elapsed=m&&!m.done?m.elapsedMs+Math.max(0,performance.now()-m.receivedAt):m?.elapsedMs;metrics.textContent=memoryStreamPresentation({selected,metricStage}).metricsPrefix+memoryMetricsText(m,elapsed)+' · '+memoryModelText(modelFor(selected))+(active&&active!==selected?' | Сейчас: '+stageNames[active]+' · '+memoryModelText(modelFor(active)):'');}
  function updateClock(){stopClock();if(Object.values(measurements).some(m=>!m.done))timer=setInterval(()=>{if(!root.isConnected){stopClock();return}paintMetrics()},250);}
- function metric(key,value){if(!value)return;measurements[key]={...value,elapsedMs:Number.isFinite(value.elapsedMs)?value.elapsedMs:0,receivedAt:performance.now()};paintMetrics();updateClock();}
+ function modelFor(key){return key==='candidates'&&bundledCandidates?models.chronicle:models[key];}
+ function metric(key,value){if(!value)return;measurements[key]={...value,elapsedMs:Number.isFinite(value.elapsedMs)?value.elapsedMs:0,receivedAt:performance.now()};models[key]={...models[key],...(value.requestedModel!==undefined?{requestedModel:value.requestedModel}:{}),...(value.providerModel!==undefined?{providerModel:value.providerModel}:{}),done:value.done===true};paintMetrics();updateClock();}
  const buttons={};
  for(const [key,title] of Object.entries(labels)){const b=document.createElement('button');b.type='button';b.textContent=title;b.onclick=()=>{selected=key;render(true)};buttons[key]=b;tabs.append(b)}
  function render(force=false){
@@ -48,8 +58,9 @@ export function createMemoryLive(){
   if(force||lastText!==display){output.textContent=display;lastText=display;if(force||bottom)output.scrollTop=output.scrollHeight}
   summary.textContent=presentation.summary;
  }
- function begin(key,initial='',reset=false){
-  if(reset){streams={};measurements={};stopClock()}else{delete measurements[key];if(key==='candidates')delete measurements.chronicle;stopClock();}
+ function begin(key,initial='',reset=false,requestedModel=null){
+  if(reset){streams={};measurements={};models={};bundledCandidates=false;stopClock()}else{delete measurements[key];delete models[key];if(key==='candidates'){delete measurements.chronicle;bundledCandidates=false;}stopClock();}
+  if(modelName(requestedModel))models[key]={requestedModel};
   foot.textContent='Текст поступает от модели. Кандидаты и решения до сохранения предварительные.';streams[key]=initial;selected=active=lastStage=key;started=true;phase=labels[key]+' · '+(initial?'продолжение':'подготовка запроса');root.open=true;render(true);
  }
  function stage(key,state,characters=0){
@@ -60,7 +71,7 @@ export function createMemoryLive(){
   if(!started)begin(key);
   if(key==='chronicle'){
    const split=splitLiveVolume(value);streams.chronicle=split.chronicle;
-   if(split.candidates!==null){streams.candidates=split.candidates;if(active!=='candidates'){active=selected=lastStage='candidates';root.open=true}}
+   if(split.candidates!==null){bundledCandidates=true;streams.candidates=split.candidates;if(active!=='candidates'){active=selected=lastStage='candidates';root.open=true}}
    const k=split.candidates===null?'chronicle':'candidates';
    phase=memoryProgressText(k,'receiving',streams[k].length);
   }else{streams[key]=value;phase=memoryProgressText(key,'receiving',value.length)}
@@ -70,6 +81,7 @@ export function createMemoryLive(){
   if(!job||started)return;
   const key=job.kind==='epoch'?'epoch':'chronicle';begin(key,job.text??'',true);text(key,job.text??'');
   if(job.metrics)metric(key,{...job.metrics,done:true});
+  if(!models[key]?.requestedModel&&!models[key]?.providerModel&&modelName(job.model))models[key]={legacyModel:job.model,done:true};
   lastStage=active??key;active=null;root.open=false;
   phase=(job.status==='interrupted'?'Прервано':'Сохранённая контрольная точка')+' · '+(job.text?.length??0).toLocaleString('ru-RU')+' символов';render();
  }

@@ -194,3 +194,29 @@ test('Fresh extraction cannot silently include an attempted range in the same vo
  assert.equal(separate.batchRecovery,false);assert.equal(separate.count,2);
  assert.deepEqual(separate.ranges.map(p=>p.signature),['a']);
 });
+
+test('live model label follows the selected stage, combined appendix and last actual request',async()=>{
+ const {memoryModelText,createMemoryLive}=await import('../public/memory-live.js');
+ assert.equal(memoryModelText({requestedModel:'gemini-neon'}),'Модель: gemini-neon');
+ assert.equal(memoryModelText({requestedModel:'gemini-neon',providerModel:'gemini-carbon',done:true}),'Модель: gemini-neon · API сообщил: gemini-carbon');
+ assert.match(memoryModelText({requestedModel:'gemini-neon',done:true}),/API не указал модель/);
+ assert.equal(memoryModelText({legacyModel:'old-model'}),'Модель сохранённого запроса: old-model');
+ const doc={createElement(tag){return {tag,children:[],style:{},hidden:false,isConnected:true,scrollHeight:0,scrollTop:0,clientHeight:100,append(...x){this.children.push(...x)},setAttribute(){}}}};
+ const prior=globalThis.document;globalThis.document=doc;
+ let live;
+ try{
+  live=createMemoryLive();const metrics=live.root.children[1],tabs=live.root.children[3].children;
+  live.begin('chronicle','',true,'volume-model');assert.match(metrics.textContent,/Модель: volume-model/);
+  live.text('chronicle','Narrative\n<<<STARLIGHT_EVIDENCE_JSON>>>\n{"items":[]}');
+  assert.match(metrics.textContent,/Модель: volume-model/);
+  live.metric('chronicle',{requestedModel:'volume-model',providerModel:'volume-reported',done:true});
+  assert.match(metrics.textContent,/API сообщил: volume-reported/);
+  live.begin('candidates','',false,'extract-model');assert.doesNotMatch(metrics.textContent,/volume-reported/);
+  live.metric('candidates',{requestedModel:'extract-model',providerModel:'extract-reported',done:true});
+  live.begin('audit','',false,'audit-model');assert.match(metrics.textContent,/Модель: audit-model/);assert.doesNotMatch(metrics.textContent,/extract-reported/);
+  live.metric('audit',{requestedModel:'audit-model',providerModel:'audit-reported',done:true});
+  tabs[2].onclick();assert.match(metrics.textContent,/Модель: extract-model · API сообщил: extract-reported/);assert.match(metrics.textContent,/Сейчас: Аудит · Модель: audit-model/);
+  live.finish('Saved');assert.match(metrics.textContent,/Модель: audit-model · API сообщил: audit-reported/);
+  assert.equal(live.root.open,false);
+ }finally{live?.dispose();if(prior===undefined)delete globalThis.document;else globalThis.document=prior;}
+});

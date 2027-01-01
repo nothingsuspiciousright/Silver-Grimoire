@@ -19,11 +19,13 @@ test('Chronicle frozen stream, interruption, restart, backup and explicit draft 
  // counts bytes conservatively and the fixed source/permission protocol has grown.
  const body={story:id,revision:v.revision,draftId:m.draft.id,context:32000,maxOutput:1000,prompt:'Frozen instruction',connection:{endpoint:'https://example.test/v1',key:'fixture',model:'gpt-5',stream:true,verbosity:'high',webSearch:true,media:true,requestReasoning:true}};
  let c=createChronicleService(data,n,null,mock);
- await assert.rejects(c.generate({...body,op:'start'},new AbortController().signal,()=>{}));
+ const liveEvents=[];await assert.rejects(c.generate({...body,op:'start'},new AbortController().signal,e=>liveEvents.push(e)));
+ assert.equal(liveEvents.find(e=>e.type==='metrics').metrics.requestedModel,'gpt-5');assert.equal(liveEvents.filter(e=>e.type==='metrics').at(-1).metrics.providerModel,null);
  let state=await c.status(id);assert.equal(state.job.text,'Partial');assert.equal(state.job.status,'interrupted');assert.equal((await n.memory(id)).memory.volumes.length,0);
  const backup=join(root,'backup'),restored=join(root,'restored');await makeBackup(data,backup);await restoreBackup(backup,restored);const r=createNarrative(restored,createLibrary(restored));assert.equal((await createChronicleService(restored,r).status(id)).job.text,'Partial');
  c=createChronicleService(data,n,null,mock);
- await c.generate({...body,op:'resume',jobId:state.job.id,prompt:'Changed instruction',connection:{...body.connection,model:'new-model',stream:false}},new AbortController().signal,()=>{});
+ liveEvents.length=0;await c.generate({...body,op:'resume',jobId:state.job.id,prompt:'Changed instruction',connection:{...body.connection,model:'new-model',stream:false}},new AbortController().signal,e=>liveEvents.push(e));
+ assert.equal(liveEvents.find(e=>e.type==='metrics').metrics.requestedModel,'new-model');assert.equal(liveEvents.filter(e=>e.type==='metrics').at(-1).metrics.providerModel,'new-model');
  state=await c.status(id);assert.equal(state.job.text,'Partial continued [m2]');assert.match(requests[1].messages[0].content,/Frozen instruction/);assert.doesNotMatch(requests[1].messages[0].content,/Changed instruction/);assert.match(requests[0].messages[1].content,/Ordinary fallback/);assert.doesNotMatch(requests[0].messages[1].content,/FULL/);
  const saved=await c.mutate({story:id,revision:v.revision,jobId:state.job.id,op:'commit'});v=await n.snapshot(id);assert.equal(v.revision,saved.revision);assert.equal((await n.memory(id)).memory.draft.text,'Partial continued [m2]');assert.equal((await n.memory(id)).memory.volumes.length,0);assert.equal((await c.status(id)).job,null);
  await act({type:'volume-apply',id:m.draft.id});assert.equal((await n.memory(id)).memory.volumes[0].text,'Partial continued [m2]');

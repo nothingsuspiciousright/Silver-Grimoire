@@ -343,3 +343,27 @@ test('ordinary audit automatically consolidates an exact old public duplicate in
  assert.equal(s.evidenceReport.localRepairs,1);
  assert.equal(s.evidenceAuditLog.find(x=>x.id==='old-duplicate').duplicateOf,a.id);
 });
+
+test('private self-name already covered by a fully reviewed ECHO closes locally, never widens the audience',async()=>{
+ const words='Save it as Vale. That was my surname before moving.';
+ const reply='Bea heard Ada’s words and replied that she had saved the name Vale.';
+ const marker={source:'previous_user',canonical:'Ada',variant:'Vale',kind:'real-name',giver:'Ada',giverRole:'speaker',quote:'"'+words+'"',lang:'en',scope:'current',hidden:true,knows:['Ada','Bea']};
+ const rr=[{id:'utterance',hash:'a'},{id:'reply',hash:'b'}];
+ const rows=[{is_user:true,mes:marker.quote},{mes:'<ru>'+reply+'</ru>\n<!--SC_MEMORY\nNOMINA '+JSON.stringify(marker)+'\n-->\n<en><details closed><summary>recap</summary>Bea saved the name.</details></en>'}];
+ const read=async r=>rows[rr.findIndex(x=>x.id===r.id)];
+ const q={id:'name',kind:'genesis',category:'secret',scope:'current',slot:'',due:'',origin:'model',message:1,source:rr[0],quote:marker.quote,text:'Ada disclosed the real name of Ada as "Vale"',hidden:true,knows:['Ada','Bea'],audit:{status:'quarantine',reason:'Missing permissions'}};
+ const fact={...q,id:'echo',category:'quote',quote:words,text:'Ada → Bea: A conversation; significance: Ada shared her earlier surname.',approval:'astral-auditor',unconfirmedKnows:[],permissionProof:[{name:'Ada',message:1,quote:words,source:rr[0]},{name:'Bea',message:2,quote:reply,source:rr[1],reply:true}]};
+ delete fact.audit;
+ const base={...emptyMemory(),mode:'chronicle',facts:[fact],evidenceQuarantine:[q]};
+ const before=JSON.stringify(base.facts);
+ for(const wrong of [
+  {...fact,knows:['Ada'],permissionProof:fact.permissionProof.slice(0,1),unconfirmedKnows:['Bea']},
+  {...fact,approval:'manual-review'},
+  {...fact,quote:'That was my surname before moving.'},
+  {...fact,permissionProof:[fact.permissionProof[0],{...fact.permissionProof[1],source:{id:'reply',hash:'changed'}}]}
+ ]){const s=structuredClone({...base,facts:[wrong]});await evidenceAction(s,{type:'evidence-rescue-exact'},rr,read);assert.equal(s.evidenceQuarantine.length,1);}
+ const s=structuredClone(base);
+ await evidenceAction(s,{type:'evidence-rescue-exact'},rr,read);
+ assert.equal(s.evidenceQuarantine.length,0);assert.equal(s.candidates.length,0);assert.equal(s.entities.length,0);assert.equal(JSON.stringify(s.facts),before);
+ assert.equal(s.evidenceReport.results[0].duplicateOf,'echo');assert.equal(s.evidenceAuditLog[0].archivedCandidate.id,'name');
+});
