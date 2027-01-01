@@ -328,8 +328,22 @@ function bareSpeechEnd(s,start){
 // span, a quote at a word's opening boundary can introduce a nested quotation.
 // Keep the inner pair with its outer speech; never search across a line.
 const straightOpening=(s,i)=>/[\s\u2800([{«“„:—–]/u.test(s[i-1]??'')&&/[\p{L}\p{N}«“„(…—–]/u.test(s[i+1]??'');
+// An accidental space just inside a quoted label is common in typed
+// dialogue. Recognize it only with a bounded inner phrase and a grammatical
+// continuation; otherwise the ordinary closing quote keeps its meaning.
+function paddedStraightOpening(s,i){
+ const before=s.slice(Math.max(0,i-160),i);
+ if(!/[\p{L}\p{N}][\t \u00a0\u2800]+$/u.test(before))return false;
+ const after=s.slice(i+1,i+201);
+ const inner=/^[\t \u00a0\u2800]+([\p{L}\p{N}][^"«»“”„.!?…;:\r\n<>\[\]{}*~]{0,150})"(?=[,;:?!…]|[\t \u00a0\u2800]+\p{Ll})/u.exec(after);
+ if(!inner||speechCue.test(inner[1]))return false;
+ // A capitalized sentence followed by an apparent new spaced quote can
+ // instead be narration between replies. Require punctuation in that case.
+ if(/^[\t \u00a0\u2800]/u.test(after[inner[0].length]??'')&&/^\p{Lu}/u.test(inner[1]))return false;
+ return true;
+}
 function nestedStraightEnd(s,firstClose){
- const opens=i=>straightOpening(s,i);
+ const opens=i=>straightOpening(s,i)||paddedStraightOpening(s,i);
  if(!opens(firstClose))return {close:firstClose+1};
  let depth=2,i=firstClose+1;
  for(;i<s.length&&s[i]!=='\n'&&s[i]!=='\r';i++){

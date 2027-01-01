@@ -460,3 +460,19 @@ test('missing opening quote after a separate dialog turn receives a silver frame
  await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('padded inner quotes keep the user dialogue in one Celestial Whisper',async({page})=>{
+ await page.goto('/');
+ const first='"До завтра."',reply='"Спасибо. Я имею в виду друга, а не вежливое " мистер Лейн", я это запомнила."';
+ const mes=first+'\n\nОна улыбнулась.\n\n'+reply;
+ await page.locator('#file').setInputFiles({name:'padded-inner-whisper.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:true,name:'Ada'}))});
+ const row=page.locator('.message[data-id="0"]'),whispers=row.locator('.celestial-whisper');
+ for(const mode of ['story','book']){
+  await page.locator('#mode').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change'))},mode);
+  await expect(whispers).toHaveCount(2);
+  await expect.poll(()=>whispers.allTextContents()).toEqual([first,reply]);
+  await expect(row.locator('.body p')).toHaveText('Она улыбнулась.');
+ }
+ await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});

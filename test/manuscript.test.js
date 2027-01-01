@@ -531,3 +531,24 @@ test('Celestial Whisper recovers a missing opener after a complete speech withou
   const parts=speechParts(source);assert.equal(parts.map(x=>x.text).join(''),source);assert.deepEqual(parts.filter(x=>x.kind==='speech').map(x=>x.text),expected,source);
  }
 });
+
+test('padded inner straight quotes preserve a single speech and exact source',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ for(const [s,expected] of [
+  ['"Спасибо. Я имею в виду друга, а не вежливое " мистер Лейн", я это запомнила."',['"Спасибо. Я имею в виду друга, а не вежливое " мистер Лейн", я это запомнила."']],
+  ['"Это " название " и всё."',['"Это " название " и всё."']],
+  ['"Это⠀"⠀название",⠀не⠀имя."',['"Это⠀"⠀название",⠀не⠀имя."']],
+  ['"Это " название", а потом " другое", и всё."',['"Это " название", а потом " другое", и всё."']],
+  ['"Хорошо. " Она сказала "Нет".',['"Хорошо. "','"Нет".']],
+  ['"Да " " Нет."',['"Да "','" Нет."']],
+  ['"Да " — сказал он. "Нет."',['"Да "','"Нет."']],
+  ['"Да " Она сказала " и ушла."',['"Да "','" и ушла."']],
+  ['"Да " Она поднялась " и ушла."',['"Да "','" и ушла."']],
+  ['"Это " название", а продолжение без закрытия.',['"Это "']],
+  ['"Это " название"\n"Новая реплика."',['"Это "','"Новая реплика."']]
+ ]){
+  const parts=speechParts(s);
+  assert.equal(parts.map(x=>x.text).join(''),s);
+  assert.deepEqual(parts.filter(x=>x.kind==='speech').map(x=>x.text),expected,s);
+ }
+});
