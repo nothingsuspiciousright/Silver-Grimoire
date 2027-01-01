@@ -203,3 +203,25 @@ test('explicit cache-prefix calculation is local, scoped to the latest saved pay
  const other=await l.story();const wrong=await l.json('/api/observatory/precision?'+new URLSearchParams({story:other.id,audit:latest.id}),{});
  assert.equal(wrong.status,'unavailable');assert.equal(l.calls,2);
 });
+
+test('paid generation owns the full local compute window, including provider wait',{timeout:45000},async t=>{
+ const l=await local(t),s=await l.story(),body=l.gen(s);
+ const r=await l.req('/api/generate',body),pending=r.text();
+ await eventually(()=>l.calls===1,'provider waiting');
+ const preview={story:s.id,revision:s.revision,tokenizerModel:'gemini-4-neon',localTokenizer:true};
+ for(const [path,data] of [
+  ['/api/spectrum/preview',preview],
+  ['/api/observatory/preview-swipe',{story:s.id,revision:s.revision,connection:body.connection}],
+  ['/api/spectrum/preview',{...preview,navigatorQuery:'compass'}]
+ ]){
+  const blocked=await l.json(path,data,409);assert.match(blocked.error,/Дождись завершения генерации/);
+ }
+ assert.deepEqual(await l.json('/api/spectrum/tokens',{model:'gemini-4-neon',texts:['A small test']}),{status:'fallback',reason:'generation-active'});
+ assert.equal(l.calls,1);
+ l.finish();assert.match(await pending,/"type":"saved"/);
+ const latest=await l.json('/api/stories/'+s.id);
+ const ready=await l.json('/api/spectrum/preview',{...preview,revision:latest.revision});
+ assert.equal(ready.providerSent,false);assert.equal(l.calls,1);
+ const counted=await l.json('/api/spectrum/tokens',{model:'gemini-4-neon',texts:['A small test']});
+ assert.ok(['local-text','fallback'].includes(counted.status));assert.notEqual(counted.reason,'generation-active');
+});

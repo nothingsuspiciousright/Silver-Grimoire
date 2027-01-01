@@ -85,7 +85,15 @@ try{await syncAwakening((await narrative.chronicleSettings.get()).settings)}catc
 spectrum=createRoleplaySpectrum(root,narrative,identity);
 const scriptDialogs=createScriptDialogs();
 const runStoryScript=createStoryScriptService(narrative,identity,spectrum.variableStore,quickReplies,runScriptPreview,spectrum);
-let promptCounting=false;
+let promptCounting=null;
+async function stopPromptCount(){
+ const job=promptCounting;if(!job)return true;
+ job.controller.abort(new Error('Token count interrupted by generation'));
+ let exited=await job.done;
+ if(exited===false){try{exited=await job.tokenizer.close()}catch{exited=false}}
+ if(exited!==false&&promptCounting===job)promptCounting=null;
+ return exited!==false;
+}
 const linguisticInstaller=createLinguisticInstaller({onInstalled:()=>spectrum.resetLinguistics()});
 const observatory=createObservatory(root);
 function resumeOptionalIndexes(){sceneFinder.resumeBackground?.();}
@@ -637,7 +645,13 @@ const server=createServer(async(req,res)=>{
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!body||typeof body!=='object'||Array.isArray(body))throw new LibraryError('Invalid request');
       if(url.pathname==='/api/observatory/preview-swipe'){
-       observatory.cancelPrecision();json(res,200,await generate.previewSwipe(body));return;
+       if(generationJobs.hasActive())throw new LibraryError('Дождись завершения генерации для локального расчёта.',409);
+       observatory.cancelPrecision();
+       const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort(new Error('Swipe preview observer detached'))};
+       res.once('close',closed);
+       try{if(res.destroyed)closed();const result=await generate.previewSwipe(body,{signal:controller.signal});if(!res.destroyed)json(res,200,result)}
+       catch(e){if(!controller.signal.aborted)throw e}finally{res.removeListener('close',closed)}
+       return;
       }
       job=generationJobs.start(body);observatory.cancelPrecision();
       const controller=job.controller;
@@ -649,6 +663,7 @@ const server=createServer(async(req,res)=>{
        res.once('close',disconnected);if(res.destroyed)disconnected();
       }
       await generationReceipts.assertUnused(job.receipt.id);
+      if(!await stopPromptCount())throw new LibraryError('Локальный подсчёт токенов ещё завершает работу. Повтори отправку.',409);
       controller.signal.throwIfAborted();
       // Impersonate retains its separately recoverable draft on disconnect.
       res.setTimeout(0);
@@ -758,15 +773,19 @@ const server=createServer(async(req,res)=>{
         observatory.cancelPrecision();
         const {model,texts}=body;
         if(!Array.isArray(texts)||texts.length>512||texts.some(t=>typeof t!=='string')||texts.reduce((n,t)=>n+Buffer.byteLength(t),0)>4*1024*1024)throw new LibraryError('Invalid token-count batch',400);
+        if(generationJobs.hasActive()){json(res,200,{status:'fallback',reason:'generation-active'});return}
         if(promptCounting||typeof model!=='string'||model.length>200){json(res,200,{status:'fallback'});return}
-        promptCounting=true;const promptTokenizer=createIsolatedTokenizer();
+        const promptTokenizer=createIsolatedTokenizer();
         const controller=new AbortController(),closed=()=>{if(!res.writableEnded)controller.abort(new Error('Token count observer detached'))};
+        let resolveDone;const countJob={controller,tokenizer:promptTokenizer,done:new Promise(r=>{resolveDone=r})};promptCounting=countJob;
         res.once('close',closed);
         try{if(res.destroyed)closed();const measured=await promptTokenizer.measure(model,texts.map(content=>({role:'system',content})),[],{signal:controller.signal});if(!res.destroyed)json(res,200,measured.status==='local-text'?{status:'local-text',engine:measured.engine,approximate:measured.approximate,counts:measured.blocks.map(x=>x.tokens)}:{status:'fallback'})}
-        catch(e){if(!controller.signal.aborted)throw e}finally{res.removeListener('close',closed);promptTokenizer.close();promptCounting=false}
+        catch(e){if(!controller.signal.aborted)throw e;if(!res.destroyed&&!res.writableEnded)json(res,200,{status:'fallback',reason:'generation-active'})}
+        finally{res.removeListener('close',closed);let exited;try{exited=await promptTokenizer.close()}catch{exited=false}if(exited!==false&&promptCounting===countJob)promptCounting=null;resolveDone(exited!==false)}
         return;
        }
        if(id==='preview'){
+        if(generationJobs.hasActive())throw new LibraryError('Дождись завершения генерации для локального расчёта.',409);
         observatory.cancelPrecision();
         // A discarded inspector/Orbit request must not keep the local
         // compiler occupied while the player starts the next generation.
