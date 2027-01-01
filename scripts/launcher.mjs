@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {registerUpdaterSession} from '../lib/updater.js';
 import {ensureRuntimeDependencies} from '../lib/runtime-dependencies.js';
-import {runtimeFlags,nativeCrash,createRestartBudget,journalCrash} from '../lib/runtime-guard.js';
+import {runtimeFlags,nativeCrash,createRestartBudget,journalCrash,requestTermuxWakeLock} from '../lib/runtime-guard.js';
 const cwd=fileURLToPath(new URL('../',import.meta.url));
 let session,child,stopping=false,first=true;const dependencyAbort=new AbortController();
 const allowRestart=createRestartBudget(),flags=runtimeFlags();
@@ -13,6 +13,9 @@ try{session=await registerUpdaterSession(cwd)}catch(e){console.error('Starlight 
 const stop=signal=>{stopping=true;dependencyAbort.abort();try{child?.kill(signal)}catch{}};
 process.on('SIGINT',()=>stop('SIGINT'));process.on('SIGTERM',()=>stop('SIGTERM'));
 try{
+ const wakeLock=await requestTermuxWakeLock({signal:dependencyAbort.signal});
+ if(wakeLock==='requested')writeDiagnosticConsole('✧ Termux wake lock requested (app-wide; release with termux-wake-unlock when no longer needed).');
+ else if(wakeLock==='failed'||wakeLock==='unavailable')writeDiagnosticError('✧ Termux wake-lock request '+wakeLock+'; background execution may pause.');
  while(!stopping){
   try{await ensureRuntimeDependencies(cwd,{signal:dependencyAbort.signal,log:writeDiagnosticConsole})}catch{writeDiagnosticError('✧ Runtime dependency check failed; portable fallback remains available.')}
   if(stopping)break;
@@ -21,7 +24,7 @@ try{
    catch(e){console.error('✧ Original Custom Gateway unavailable: '+e.message+' · Run npm run gateway:install');process.exitCode=1;break}
   }
   const args=first?process.argv.slice(2):[...process.argv.slice(2).filter(x=>x!=='--open'&&x!=='--mobile'&&x!=='--no-open'),'--no-open'];first=false;
-  const env={...process.env,STARLIGHT_SUPERVISOR_PID:String(process.pid),STARLIGHT_SUPERVISOR_SESSION:session?.id??''};
+  const env={...process.env,STARLIGHT_WAKE_LOCK_RESULT:wakeLock,STARLIGHT_SUPERVISOR_PID:String(process.pid),STARLIGHT_SUPERVISOR_SESSION:session?.id??''};
   const result=await new Promise(resolve=>{
    child=drainChildConsole(spawn(process.execPath,[...flags,'server.js',...args],{cwd,env,stdio:['inherit','pipe','pipe']}));
    child.once('error',()=>resolve({code:1}));child.once('exit',(code,signal)=>resolve({code,signal}));

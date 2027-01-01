@@ -93,6 +93,8 @@ To follow ongoing development instead of the main snapshot, clone with `--branch
 
 Open **http://127.0.0.1:8787**. On Android run the commands inside Termux; on Windows the included `Start-Starlight.bat` launcher is another option. The launcher can install missing pinned runtime dependencies; the optional original SillyTavern gateway has its own setup and verification. No API key is needed for the test laboratory.
 
+On Termux, the launcher requests the app-wide Android wake lock once, with a bounded wait. The stability report records whether the request succeeded, failed or was unavailable; success does not guarantee that Android keeps the process scheduled. Disable the request with `STARLIGHT_TERMUX_WAKE_LOCK=off npm start`. Because the lock is shared with other Termux sessions, Starlight never releases it automatically. Run `termux-wake-unlock` when you no longer need it (this can affect other background Termux services).
+
 1. Set up a connection and select a model in Connections.
 2. Create a story or import a **copy** of a JSONL chat. Configure the character, persona, and preset.
 3. Choose memory settings appropriate to the story and available context. Use Observatory to preview the prompt before a paid request.

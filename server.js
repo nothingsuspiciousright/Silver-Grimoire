@@ -25,6 +25,7 @@ import {modelHealth} from './lib/model-health.js';
 import {createObservatory} from './lib/observatory.js';
 import {createGeneration} from './lib/generation.js';
 import {createStabilityTrace} from './lib/stability-trace.js';
+import {termuxWakeLockStatus} from './lib/runtime-guard.js';
 import {createGenerationJobs} from './lib/generation-jobs.js';
 import {createGenerationReceipts} from './lib/generation-receipts.js';
 import {createCorrespondence} from './lib/v-correspondence.js';
@@ -289,7 +290,7 @@ const server=createServer(async(req,res)=>{
     }
     if(url.pathname==='/api/diagnostics/stability'){
      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
-     json(res,200,{instance,...stability.report()});return;
+     json(res,200,{instance,termuxWakeLock:termuxWakeLockStatus(),...stability.report()});return;
     }
     if(updating){json(res,503,{error:'Starlight is updating; retry after restart'});return}
     activeRequests++;

@@ -65,3 +65,20 @@ test('mobile compiler retirement selects the native Termux environment, not desk
  assert.equal(isTermuxRuntime('linux',{PREFIX:'/usr/local'}),false);
  assert.equal(isTermuxRuntime('win32',{TERMUX_VERSION:'fixture'}),false);
 });
+
+test('Termux launcher requests the shared wake lock once, bounded and never releases it',async()=>{
+ const {requestTermuxWakeLock,termuxWakeLockStatus}=await import('../lib/runtime-guard.js');
+ const env={TERMUX_VERSION:'fixture'},calls=[];
+ const run=(file,args,options,done)=>{calls.push({file,args,timeout:options.timeout});done(null)};
+ assert.equal(await requestTermuxWakeLock({platform:'linux',env,run}),'requested');
+ assert.deepEqual(calls,[{file:'termux-wake-lock',args:[],timeout:4000}]);
+ assert.equal(await requestTermuxWakeLock({platform:'win32',env,run}),'not-termux');
+ assert.equal(await requestTermuxWakeLock({platform:'linux',env:{...env,STARLIGHT_TERMUX_WAKE_LOCK:'off'},run}),'disabled');
+ assert.equal(calls.length,1);
+ assert.equal(await requestTermuxWakeLock({platform:'android',env,run:(_f,_a,_o,done)=>done(Object.assign(Error('no command'),{code:'ENOENT'}))}),'unavailable');
+ assert.equal(await requestTermuxWakeLock({platform:'android',env,run:()=>{throw Error('failed')}}),'failed');
+ assert.equal(await requestTermuxWakeLock({platform:'android',env,run:()=>{},timeoutMs:1}),'failed');
+ assert.equal(termuxWakeLockStatus({...env,STARLIGHT_WAKE_LOCK_RESULT:'requested'},'linux'),'requested');
+ assert.equal(termuxWakeLockStatus({...env,STARLIGHT_WAKE_LOCK_RESULT:'private arbitrary data'},'linux'),'unknown');
+ assert.equal(termuxWakeLockStatus(env,'linux'),'unknown');
+});
