@@ -150,7 +150,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
   if(recover&&same())story=currentStory();
   const n=++seq,headers={'X-Starlight-Import':'1'},expected={...story};if(mode==='memory')await sharedSettingsQueue.catch(()=>{});
   const read=async()=>{const r=await fetch('/api/stories/'+expected.id+'/memory'+(mode==='memory'?'?view=review':''),{headers});if(!r.ok)throw Error('Память · HTTP '+r.status);const data=await r.json();
-   let jobState=null;if(mode==='memory'){try{const j=await fetch('/api/chronicle?story='+expected.id,{headers});if(!j.ok)throw Error('Контрольная точка · HTTP '+j.status);jobState=await j.json()}catch(e){jobState={error:e.message}}}return {data,jobState}};
+   let jobState=null;if(mode==='memory'){try{const j=await fetch('/api/chronicle?story='+expected.id+(!background?'&live=1':''),{headers});if(!j.ok)throw Error('Контрольная точка · HTTP '+j.status);jobState=await j.json()}catch(e){jobState={error:e.message}}}return {data,jobState}};
   const snapshot=recover===true?await recoverMemorySnapshot(expected,{read,current:()=>same()&&n===seq?currentStory():null,refresh:refreshMemoryStory}):await read();
   if(!same()||n!==seq)return;if(snapshot.story)story=snapshot.story;
   const {data,jobState}=snapshot;if(data.revision!==story.revision||jobState?.revision!==undefined&&jobState.revision!==story.revision){remoteStatus=null;storedStatus='История изменилась. Открой панель заново для проверки сохранения.';throw Error(storedStatus)};
@@ -379,7 +379,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
     const discard=button(dashboardActions,'Удалить сохранённый вердикт',localReceiptAction(true));discard.dataset.memoryCheckpoint='true';discard.dataset.memoryManual='true';
    }
 
-   if(live){dashboard.append(live.root);live.restore(jobState?.job)}
+   if(live){dashboard.append(live.root);if(!background&&!liveRun)live.syncRemoteAudit(jobState);live.restore(jobState?.job)}
    const pending=pendingAudit.length;
    const archived=s.volumes.reduce((n,v)=>n+(v.source?.length??0),0);
    note(settings,'Томов: '+s.volumes.length+' · подтверждённых фактов: '+s.facts.length+' · в архиве: '+archived+' сообщ.');

@@ -225,3 +225,22 @@ test('live model label follows the selected stage, combined appendix and last ac
  const metric={inputEstimated:54912,inputLimit:73872,tokenizerMethod:'Approximate UTF-8 bytes / 3 + 6 per block; 10% reserve + 128',maxOutput:16000,elapsedMs:0};
  const text=memoryMetricsText(metric);assert.match(text,/Ответ —/);assert(text.includes('Вход ≈ '+(54912).toLocaleString('ru-RU')+' / '+(73872).toLocaleString('ru-RU')));assert.match(text,/Approximate UTF-8 bytes \/ 3/);
  });
+
+test('reopened audit displays preparing before first symbol, streaming snapshot and actual end without a second run',async()=>{
+ const {createMemoryLive}=await import('../public/memory-live.js');
+ const prior=globalThis.document;globalThis.document={createElement(tag){return {tag,children:[],style:{},hidden:false,isConnected:true,scrollHeight:0,scrollTop:0,clientHeight:100,append(...x){this.children.push(...x)},setAttribute(){}}}};
+ const live=createMemoryLive();try{
+  const [summary,metrics,label,,output]=live.root.children;
+  const snap=(runId,state,body={})=>({runId,evidence:{busy:true,stage:'audit',state,characters:body.text?.length??0,live:body}});
+  live.syncRemoteAudit(snap('first','preparing',{requestedModel:'helium'}));
+  assert.equal(live.root.hidden,false);assert.equal(live.root.open,true);assert.match(summary.textContent,/Живой поток · Аудит/);assert.match(label.textContent,/подготовка источников/);assert.match(metrics.textContent,/Модель: helium/);
+  live.root.open=false;
+  live.syncRemoteAudit(snap('first','waiting',{requestedModel:'helium',batch:{sent:2,pending:3,estimated:100,inputLimit:500,method:'fixture'}}));
+  assert.equal(live.root.open,false);assert.match(label.textContent,/2 из 3 кандидатов/);
+  live.syncRemoteAudit(snap('first','receiving',{text:'partial verdict',metrics:{requestedModel:'helium',providerModel:'other',elapsedMs:1200,maxOutput:8192,done:false}}));
+  assert.equal(output.textContent,'partial verdict');assert.match(metrics.textContent,/API сообщил: other/);
+  live.syncRemoteAudit({...snap('first','saving',{text:'partial verdict'}),stopping:true});assert.match(label.textContent,/остановка/);
+  live.syncRemoteAudit({runId:null,evidence:{busy:false}});assert.match(summary.textContent,/Последний запрос · Аудит/);assert.match(label.textContent,/последний видимый фрагмент/);
+  live.syncRemoteAudit(snap('second','preparing',{requestedModel:'new-model'}));assert.equal(live.root.open,true);assert.doesNotMatch(output.textContent,/partial verdict/);assert.match(metrics.textContent,/Модель: new-model/);assert.doesNotMatch(metrics.textContent,/other/);
+ }finally{live.dispose();globalThis.document=prior}
+});

@@ -278,3 +278,18 @@ test('browser pulse times out against an actually suspended server and resumes w
  fire();await eventually(()=>pulse.report().ok===1,'resumed pulse',3000);
  assert.equal(pulse.report().sent,2);assert.equal(l.calls,0);pulse.setEnabled(false);
 });
+
+test('owned audit live snapshot survives original response detach and remains read-only and cancellable',{timeout:45000},async t=>{
+ const l=await local(t);let s=await l.story();s=await l.json('/api/stories/'+s.id,{revision:s.revision,op:'append',text:'Tail'});
+ const mutate=async action=>{s=await l.json('/api/stories/'+s.id,{revision:s.revision,op:'memory',action})};
+ await mutate({type:'settings',mode:'chronicle',recent:1,budget:20000});
+ await l.json('/api/chronicle/settings',{revision:0,settings:{profile:'fixture',context:100000,maxOutput:8192,prompt:'',recent:1,budget:20000,recapsPerVolume:1,autoPrepare:false,autoGenerate:false,autoApplyVolumes:false,askBeforeGeneration:true,autoExtractEvidence:false,autoEpoch:false,volumesPerEpoch:5,reservePercent:0,auditorMode:'intelligent'}});
+ await mutate({type:'evidence-batch',origin:'model',kind:'both',from:1,to:1,items:[{kind:'genesis',category:'event',scope:'current',message:1,quote:'Unchanged opening',text:'Unchanged opening'}]});
+ const runId=jobId(),path='/api/chronicle?story='+s.id,body={story:s.id,revision:s.revision,runId,auditOnly:true,progress:true,context:100000,maxOutput:8192,connection:l.gen(s).connection};
+ const r=await l.req('/api/evidence/extract',body);assert.equal(r.status,200);await r.body.cancel();
+ const first=await eventually(async()=>{const v=await l.json(path+'&live=1');return v.runId===runId&&v.evidence.live?.text.includes('Recovered fragment')?v:null},'detached audit live fragment');
+ assert.equal(first.busy,true);assert.equal(first.evidence.stage,'audit');assert.equal(first.evidence.live.metrics.requestedModel,'mock');assert.equal(first.evidence.live.batch.sent,1);assert.equal((await l.json(path)).evidence.live,undefined);
+ const later=await l.json(path+'&live=1');assert.equal(later.runId,runId);assert(later.evidence.live.metrics.elapsedMs>=first.evidence.live.metrics.elapsedMs);assert.equal(l.calls,1);
+ await l.json('/api/evidence/extract',{...body,runId:jobId()},409);assert.equal(l.calls,1);
+ await l.json('/api/chronicle',{op:'stop',story:s.id,runId});await eventually(async()=>!(await l.json(path)).busy,'audit stopped');assert.equal((await l.json(path+'&live=1')).evidence.live,undefined);assert.equal(l.calls,1);
+});

@@ -11,6 +11,7 @@ import {createTavernTransfer,cleanTavernTransfers} from './lib/tavern-transfer.j
 import {scanMigration} from './lib/migration-scan.js';
 import {migrationFolders} from './lib/migration-folders.js';
 import {inspectUpdate,applyUpdate,assertExclusiveLauncher} from './lib/updater.js';
+import {runningCommit} from './lib/running-build.js';
 import {createLibrarySelection} from './lib/library-selection.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {createDraftStore} from './lib/draft-store.js';
@@ -110,6 +111,19 @@ const chronicles=createChronicleService(root,narrative,observatory,fetch,memoryO
 // A Chronicle subscriber is not the owner of the paid request. Keep only
 // per-run cancellation handles here; checkpoints remain in ChronicleService.
 const chronicleRuns=new Map(),chronicleCancelled=new Map();
+// The owned audit already outlives its initiating response. Keep only the
+// latest display events until that exact run exits; no new job, disk write,
+// or periodic server work is introduced by an observer reopening a panel.
+function retainAuditLive(run,event){
+ const live=run.live;if(!live)return;
+ if(event.type==='text'&&event.stage==='audit'&&typeof event.text==='string')live.text=event.text.slice(0,200000);
+ if(event.type==='metrics'&&event.stage==='audit'){live.metrics=event.metrics;live.metricAt=performance.now()}
+ if(event.type==='audit-batch')live.batch={sent:event.sent,pending:event.pending,estimated:event.estimated,inputLimit:event.inputLimit,method:event.method};
+}
+function auditLiveSnapshot(run){
+ const {text='',metrics=null,metricAt,batch=null,requestedModel=null}=run.live??{};
+ return {text,requestedModel,batch,metrics:metrics?{...metrics,elapsedMs:metrics.elapsedMs+(!metrics.done&&Number.isFinite(metricAt)?Math.max(0,Math.round(performance.now()-metricAt)):0)}:null};
+}
 const validChronicleRun=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 function stopChronicleRun(story,runId){
  if(!validChronicleRun(story)||!validChronicleRun(runId))throw new LibraryError('Invalid Chronicle run',400);
@@ -123,7 +137,7 @@ const extractEvidence=createEvidenceService(narrative,observatory,fetch,memoryOp
 const seedDemo=createDemoSeeder(library,identity,narrative);
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value))};
 const project=fileURLToPath(new URL('./',import.meta.url)),instance=randomUUID();
-const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version;
+const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8')).version,buildCommit=await runningCommit(project);
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
 const starbridge=createStarbridge(selection.base,{version});
@@ -251,7 +265,7 @@ const server=createServer(async(req,res)=>{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
       if(url.pathname.endsWith('/status')){
        if(req.method!=='GET')throw new LibraryError('GET required',405);
-       json(res,200,{instance,version,supervised,updating,operations:requestActivity.summary()});return;
+       json(res,200,{instance,version,runningCommit:buildCommit,supervised,updating,operations:requestActivity.summary()});return;
       }
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>4096)throw new LibraryError('Request too large',413);chunks.push(chunk)}
@@ -267,7 +281,7 @@ const server=createServer(async(req,res)=>{
         // live separately and cannot change the checkout; don't wait for
         // an interrupted index write to report whether an update exists.
         const checked=await inspectUpdate(project,{fetchRemote:true,signal});
-        signal.throwIfAborted();if(!res.destroyed)json(res,200,{...checked,version,instance,supervised,operations:requestActivity.summary()});
+        signal.throwIfAborted();if(!res.destroyed)json(res,200,{...checked,version,instance,runningCommit:buildCommit,supervised,operations:requestActivity.summary()});
        }finally{res.removeListener('close',closed);checking=false}return;
       }
       observatory.cancelPrecision();await sceneFinder.waitForBackground?.();
@@ -290,7 +304,7 @@ const server=createServer(async(req,res)=>{
     }
     if(url.pathname==='/api/diagnostics/stability'){
      if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
-     json(res,200,{instance,termuxWakeLock:termuxWakeLockStatus(),...stability.report()});return;
+     json(res,200,{instance,runningCommit:buildCommit,termuxWakeLock:termuxWakeLockStatus(),...stability.report()});return;
     }
     if(updating){json(res,503,{error:'Starlight is updating; retry after restart'});return}
     activeRequests++;
@@ -558,7 +572,7 @@ const server=createServer(async(req,res)=>{
      const controller=new AbortController();let timer,ownedRun=null;
      try{
       if(req.headers['x-starlight-import']!=='1')throw new LibraryError('Local same-origin request required',403);
-      if(req.method==='GET'){const story=url.searchParams.get('story'),value=await service.status(story);const run=isChronicle?chronicleRuns.get(story):null;const evidence=isChronicle?await extractEvidence.status(story):null;json(res,200,isChronicle?{...value,busy:value.busy||!!run,runId:run?.id??null,stopping:run?.controller.signal.aborted??false,evidence:run?.kind==='audit'?{...evidence,busy:true,stage:evidence.stage??'audit',state:evidence.state??'preparing'}:evidence}:value);return}
+      if(req.method==='GET'){const story=url.searchParams.get('story'),value=await service.status(story);const run=isChronicle?chronicleRuns.get(story):null;const evidence=isChronicle?await extractEvidence.status(story):null;json(res,200,isChronicle?{...value,busy:value.busy||!!run,runId:run?.id??null,stopping:run?.controller.signal.aborted??false,evidence:run?.kind==='audit'?{...evidence,busy:true,stage:evidence.stage??'audit',state:evidence.state??'preparing',...(url.searchParams.get('live')==='1'?{live:auditLiveSnapshot(run)}:{})}:evidence}:value);return}
       if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')throw new LibraryError('Local same-origin request required',403);
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>1024*1024)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
@@ -614,14 +628,15 @@ const server=createServer(async(req,res)=>{
        if(!validChronicleRun(body.story)||!validChronicleRun(body.runId))throw new LibraryError('Invalid audit run',400);
        if(memoryOperationLocks.has(body.story))throw new LibraryError('Операция памяти уже выполняется',409);
        if(chronicleCancelled.has(body.story+':'+body.runId))throw new LibraryError('Запрос остановлен',409);
-       ownedRun={id:body.runId,story:body.story,kind:'audit',controller};chronicleRuns.set(body.story,ownedRun);
+       ownedRun={id:body.runId,story:body.story,kind:'audit',controller,live:{text:'',metrics:null,batch:null,requestedModel:null}};chronicleRuns.set(body.story,ownedRun);
        res.setTimeout(0);res.on('error',()=>{});
       }else res.on('close',()=>controller.abort());
       timer=setTimeout(()=>controller.abort(new Error('Timeout')),evidence?1200000:180000);
       const connection=localReceipt?undefined:await credentials.resolve(body.connection);controller.signal.throwIfAborted();
+      if(ownedRun?.live)ownedRun.live.requestedModel=connection?.model??null;
       const streaming=evidence&&body.progress===true;
       if(streaming&&!res.destroyed){res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.flushHeaders()}
-      const emit=e=>{if(streaming&&!res.destroyed&&!res.writableEnded){try{res.write(JSON.stringify(e)+'\n')}catch{/* observer detached */}}};
+      const emit=e=>{if(ownedRun?.live)retainAuditLive(ownedRun,e);if(streaming&&!res.destroyed&&!res.writableEnded){try{res.write(JSON.stringify(e)+'\n')}catch{/* observer detached */}}};
       const result=await service({...body,connection},controller.signal,emit);
       if(!res.destroyed){if(streaming){emit({type:'result',result});res.end()}else json(res,200,result)}
      }catch(e){const message=e instanceof LibraryError?e.message:controller.signal.aborted?'Auxiliary generation stopped or timed out':'Auxiliary generation failed';if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:message});else if(!res.destroyed&&!res.writableEnded){res.write(JSON.stringify({type:'error',message})+'\n');res.end()}}

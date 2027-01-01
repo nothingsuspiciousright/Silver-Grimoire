@@ -40,7 +40,7 @@ export function createMemoryLive(){
  const output=document.createElement('pre');output.className='memory-live-output';output.tabIndex=0;output.setAttribute('aria-label','Полученный текст модели');
  const foot=document.createElement('p');foot.className='panel-note';foot.textContent='Текст поступает от модели. Кандидаты и решения до сохранения предварительные.';
  root.append(summary,metrics,label,tabs,output,foot);
- let streams={},measurements={},models={},bundledCandidates=false,selected='chronicle',active=null,lastStage=null,phase='',started=false,lastText=null,timer=null;
+ let streams={},measurements={},models={},bundledCandidates=false,selected='chronicle',active=null,lastStage=null,phase='',started=false,lastText=null,timer=null,remoteAudit=null;
  function stopClock(){if(timer!==null){clearInterval(timer);timer=null}}
  function paintMetrics(){const metricStage=selected==='candidates'&&!measurements.candidates&&measurements.chronicle?'chronicle':selected,m=measurements[metricStage];const elapsed=m&&!m.done?m.elapsedMs+Math.max(0,performance.now()-m.receivedAt):m?.elapsedMs;metrics.textContent=memoryStreamPresentation({selected,metricStage}).metricsPrefix+memoryMetricsText(m,elapsed)+' · '+memoryModelText(modelFor(selected))+(active&&active!==selected?' | Сейчас: '+stageNames[active]+' · '+memoryModelText(modelFor(active)):'');}
  function updateClock(){stopClock();if(Object.values(measurements).some(m=>!m.done))timer=setInterval(()=>{if(!root.isConnected){stopClock();return}paintMetrics()},250);}
@@ -59,6 +59,7 @@ export function createMemoryLive(){
   summary.textContent=presentation.summary;
  }
  function begin(key,initial='',reset=false,requestedModel=null){
+  remoteAudit=null;
   if(reset){streams={};measurements={};models={};bundledCandidates=false;stopClock()}else{delete measurements[key];delete models[key];if(key==='candidates'){delete measurements.chronicle;bundledCandidates=false;}stopClock();}
   if(modelName(requestedModel))models[key]={requestedModel};
   foot.textContent='Текст поступает от модели. Кандидаты и решения до сохранения предварительные.';streams[key]=initial;selected=active=lastStage=key;started=true;phase=labels[key]+' · '+(initial?'продолжение':'подготовка запроса');root.open=true;render(true);
@@ -85,8 +86,25 @@ export function createMemoryLive(){
   lastStage=active??key;active=null;root.open=false;
   phase=(job.status==='interrupted'?'Прервано':'Сохранённая контрольная точка')+' · '+(job.text?.length??0).toLocaleString('ru-RU')+' символов';render();
  }
+ // Only this read-only observer is restored. The original request keeps its
+ // server-owned run ID and remains cancellable by the existing stop button.
+ function syncRemoteAudit(state){
+  if(!state||state.error)return;
+  const e=state.evidence,id=state.runId;
+  if(e?.busy&&e.stage==='audit'&&typeof id==='string'&&id){
+   const snapshot=e.live??{};
+   if(remoteAudit!==id){begin('audit',snapshot.text??'',true,snapshot.requestedModel);remoteAudit=id;}
+   if(modelName(snapshot.requestedModel))models.audit={...models.audit,requestedModel:snapshot.requestedModel};
+   if(typeof snapshot.text==='string')streams.audit=snapshot.text;
+   if(snapshot.metrics)metric('audit',snapshot.metrics);
+   phase=state.stopping?'Аудит · остановка · проверка сохранения':memoryProgressText('audit',e.state??'preparing',e.characters??0);
+   const b=snapshot.batch;if(Number.isFinite(b?.sent)&&Number.isFinite(b?.pending))phase+=' · '+b.sent+' из '+b.pending+' кандидатов'+(Number.isFinite(b.estimated)&&Number.isFinite(b.inputLimit)?' · вход ≈'+b.estimated+' / '+b.inputLimit+'t · '+(b.method??'оценка'):'');
+   render();return;
+  }
+  if(remoteAudit){remoteAudit=null;finish('Запрос больше не выполняется · последний видимый фрагмент; проверь состояние памяти.');}
+ }
  function finish(message){stopClock();for(const m of Object.values(measurements))if(!m.done){m.elapsedMs+=Math.max(0,performance.now()-m.receivedAt);m.done=true}if(!started)return;lastStage=active??lastStage;active=null;selected=lastStage??selected;phase=message;root.open=false;render(true)}
- return {root,begin,stage,text,restore,finish,metric,dispose:stopClock};
+ return {root,begin,stage,text,restore,syncRemoteAudit,finish,metric,dispose:stopClock};
 }
 
 export function memoryOperationStatus({operation=null,busy=false,remote=null,stored='',outcome=null}={}){

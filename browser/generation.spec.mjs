@@ -1213,6 +1213,8 @@ for(const scenario of ['panel','tab','stop','partial','changed'])isolatedTest('A
   // A second request must not start or disturb the first.
   const duplicate=await api.post(origin+'/api/evidence/extract',{headers,data:{story:story.id,revision:story.revision,runId:randomUUID().replaceAll('-',''),auditOnly:true}});expect(duplicate.status()).toBe(409);
   await open(page);await expect(page.locator('.chronicle-dashboard > .chronicle-status')).toContainText(/аудит/i);
+  const live=page.locator('.memory-live');await expect(live).toBeVisible();await expect(live.locator('summary')).toContainText('Живой поток · Аудит');await expect(live.locator('.memory-live-output')).toContainText(verdict.slice(0,10));await expect(live.locator('.memory-live-metrics')).toContainText('Модель: mock');
+  const observer=await (await api.get(origin+'/api/chronicle?story='+story.id+'&live=1',{headers})).json();expect(observer.runId).toBe(runId);expect(observer.evidence.live.text).toContain(verdict.slice(0,10));expect((await status()).evidence.live).toBeUndefined();
   if(scenario==='stop'){
    await page.locator('.chronicle-dashboard').getByRole('button',{name:'Остановить запрос',exact:true}).click();
    await expect.poll(()=>provider.closed).toBe(true);await expect.poll(async()=> (await status()).busy).toBe(false);expect((await state()).facts).toHaveLength(0);expect((await state()).candidates).toHaveLength(1);

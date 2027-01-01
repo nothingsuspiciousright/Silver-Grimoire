@@ -21,11 +21,16 @@ export function rememberUpdaterHandoff(instance,storage){try{if(typeof instance=
 export function consumeUpdaterHandoff(instance,storage){
  try{const store=storage??globalThis.sessionStorage,pending=store?.getItem(handoffKey);store?.removeItem(handoffKey);return typeof instance==='string'&&!!instance&&pending===instance}catch{return false}
 }
+const shortSha=value=>typeof value==='string'&&/^[a-f0-9]{40,64}$/.test(value)?value.slice(0,7):null;
+export function updaterVersionText(v){
+ const running=shortSha(v.runningCommit),head=shortSha(v.head);
+ return 'Версия '+v.version+(v.branch?' · '+v.branch:'')+' · '+(running??'коммит неизвестен')+(head&&v.head!==v.runningCommit?' · на диске '+head:'');
+}
 export function mountUpdater(host){
  const card=el('section','panel-card updater-card'),title=el('h3','panel-section','✧ Starlight Updater'),version=el('p','panel-note','Версия…'),status=el('p','panel-note','Проверка по твоей команде. Никаких фоновых загрузок.'),check=el('button','','Проверить обновления'),apply=el('button','','Обновить и перезапустить'),bar=el('div','library-bar');
  check.type=apply.type='button';apply.disabled=true;bar.append(check,apply);status.setAttribute('role','status');card.append(title,version,bar,status);host.append(card);
  let info=null,busy=false;
- api('status').then(v=>{if(busy||info)return;version.textContent='Версия '+v.version+(v.supervised?'':' · требуется запуск через npm start / новый BAT');const hint=operationHint(v.operations);if(hint)status.textContent=hint;}).catch(e=>{if(!busy&&!info)version.textContent=localReadError(e).message});
+ api('status').then(v=>{if(busy||info)return;version.textContent=updaterVersionText(v)+(v.supervised?'':' · требуется запуск через npm start / новый BAT');const hint=operationHint(v.operations);if(hint)status.textContent=hint;}).catch(e=>{if(!busy&&!info)version.textContent=localReadError(e).message});
  check.onclick=async()=>{
   if(busy)return;busy=true;info=null;apply.disabled=check.disabled=true;status.textContent='Проверяю текущую ветку…';
   const loader=beginLoading('✧ Starlight Updater',{sky:'updater',detail:'Проверка обновлений в Git…'});
@@ -33,7 +38,7 @@ export function mountUpdater(host){
   const cancel=el('button','','Отменить проверку');cancel.type='button';cancel.onclick=()=>controller.abort();document.getElementById('starlight-loading')?.append(cancel);
   try{
    const v=await api('check',{},signal);info=v;
-   version.textContent='Версия '+v.version+' · '+v.branch+' · '+v.head.slice(0,7);
+   version.textContent=updaterVersionText(v);
    status.textContent=v.blocked?v.blocked:v.available?('Доступно обновление · '+v.behind+' коммит(ов) · '+v.target.slice(0,7)):'Ты на актуальной версии';
    if(!v.supervised)status.textContent+=' · Запусти новый launcher для автообновления.';const hint=operationHint(v.operations);if(hint)status.textContent+=' · '+hint;
   }catch(e){status.textContent=controller.signal.aborted?'Проверка отменена. Код не изменён.':deadline.aborted?'Локальный сервер или Git не ответил за 45 секунд. Код не изменён, можно повторить.':e.message}
