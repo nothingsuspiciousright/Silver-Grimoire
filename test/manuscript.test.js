@@ -504,3 +504,30 @@ test('many unmatched multiline opening glyphs remain literal and bounded',async(
  const raw='«word\n'.repeat(20000),p=speechParts(raw);
  assert.deepEqual(p,[{kind:'text',text:raw}]);
 });
+
+test('Celestial Whisper recovers a missing opener after a complete speech without changing the source',async()=>{
+ const {speechParts}=await import('../public/manuscript-core.js');
+ const first='"Хорошо,"',second='"Где встретимся?"',last='Встретимся у библиотеки. Я уже там буду."';
+ const text=first+' — ответил он. '+second+' '+last;
+ for(const source of [text,text.replaceAll(' ','\u2800')]){
+  const expected=source===text?[first,second,last]:[first,second,last].map(t=>t.replaceAll(' ','\u2800'));
+  const got=speechParts(source);
+  assert.deepEqual(got.filter(x=>x.kind==='speech').map(x=>x.text),expected);
+  assert.equal(got.map(x=>x.text).join(''),source);
+ }
+ for(const [source,expected] of [
+  ['"First." I can meet you there."', ['"First."','I can meet you there."']],
+  ['"First." "I can meet you there."', ['"First."','"I can meet you there."']],
+  ['"First." The door opened."', ['"First."']],
+  ['"First." She read the word "blue" aloud.', ['"First."','"blue"']],
+  ['"First." Do you know the place? "Cafe" was its name.', ['"First."','"Cafe"']],
+  ['"First." I can meet you there.', ['"First."']],
+  ['"First."\n\nI can meet you there."', ['"First."']],
+  ['"First." *I can meet you there.*"', ['"First."']],
+  ['"First." I can meet you there." — replied Ada.', ['"First."','I can meet you there."']],
+  ['Он ответил: «Хорошо.» Я буду там.»', ['«Хорошо.»','Я буду там.»']],
+  ['«Хорошо.» Я буду там.»', []]
+ ]){
+  const parts=speechParts(source);assert.equal(parts.map(x=>x.text).join(''),source);assert.deepEqual(parts.filter(x=>x.kind==='speech').map(x=>x.text),expected,source);
+ }
+});

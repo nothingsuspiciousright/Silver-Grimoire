@@ -445,3 +445,18 @@ test('multiline bilingual user dialogue retains silver frame, verse breaks and e
  await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('missing opening quote after a separate dialog turn receives a silver frame without changing raw',async({page})=>{
+ await page.goto('/');
+ const first='"Хорошо,"',second='"Где встретимся?"',last='Встретимся у библиотеки. Я уже там буду."';
+ const mes='<ru>'+first+' — ответил он. '+second+' '+last+'</ru>';
+ await page.locator('#file').setInputFiles({name:'orphan-whisper.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:false,name:'Narrator'}))});
+ const row=page.locator('.message[data-id="0"]'),whispers=row.locator('.celestial-whisper');
+ for(const mode of ['story','book']){
+  await page.locator('#mode').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change'))},mode);
+  await expect(whispers).toHaveCount(3);
+  await expect.poll(()=>whispers.allTextContents()).toEqual([first,second,last]);
+ }
+ await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});

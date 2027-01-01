@@ -357,6 +357,30 @@ function multilineSpeechEnd(s,start,opener,nextClose){
  if(opener==='"'&&straightOpening(s,at))return null;
  return at+1;
 }
+// Some model replies close the previous speech normally, then omit only
+// the opening glyph of a new turn on that same line. Recover a narrowly
+// bounded residual spoken span, not arbitrary narrated prose. Require a
+// complete preceding sentence, an unambiguous terminal closing glyph and
+// a speaking cue (direct pronoun, question or short response).
+const directTurnCue=/(?:^|[^\p{L}\p{N}])(?:я|мы|ты|вы|меня|мне|мной|нам|нас|тебе|тебя|тобой|вам|вас|мой|моя|моё|мои|наш|наша|наше|наши|твой|твоя|ваш|ваша|i|me|my|mine|we|us|our|ours|you|your|yours)(?![\p{L}\p{N}])/iu;
+function omittedTurnOpener(s,from,previousClose){
+ const closer=s[previousClose-1];
+ if(!['"','»','”','“'].includes(closer)||!/[.!?…]/u.test(s[previousClose-2]??''))return null;
+ const tail=s.slice(from,from+2048);
+ const gap=/^[\t \u00a0\u2800]+/u.exec(tail)?.[0];
+ if(!gap)return null;
+ const start=from+gap.length,rest=tail.slice(gap.length),at=rest.indexOf(closer);
+ if(at<2)return null;
+ const body=rest.slice(0,at);
+ if(!/^\p{Lu}/u.test(body)||!/[.!?…]$/u.test(body)||/["«»“”„\r\n<>\[\]{}\x60*~]/u.test(body))return null;
+ if(!directTurnCue.test(body)&&!body.includes('?')&&!/^(?:Да|Нет|Ладно|Хорошо|Yes|No|Okay|Sure)[.!?…]+$/iu.test(body))return null;
+ const end=start+at+1,after=s.slice(end,end+320);
+ // The orphan closer must terminate the line or have its own explicit
+ // author attribution. Never steal the opener of the next quoted phrase.
+ const trailing=/^[\t \u00a0\u2800]*/u.exec(after)[0];
+ if(end+trailing.length!==s.length&&!/^[\t \u00a0\u2800]*\r?\n/u.test(after)&&!speechAttribution(s,end))return null;
+ return {start,end};
+}
 export function speechParts(s){
  const out=[],nextClose=new Map();let end=0,exhaustedUntil=0,quotedResume=null;
  // A complete Markdown span owns its contents: quotation marks inside an
@@ -387,6 +411,9 @@ export function speechParts(s){
   if(Number.isInteger(resume)&&resume>end){
    const resumedEnd=bareSpeechEnd(s,resume);
    if(resumedEnd>resume){out.push({kind:'text',text:s.slice(end,resume)});out.push({kind:'speech',text:s.slice(resume,resumedEnd)});end=resumedEnd;}
+  }else if(!attribution){
+   const orphan=omittedTurnOpener(s,end,close);
+   if(orphan){out.push({kind:'text',text:s.slice(end,orphan.start)});out.push({kind:'speech',text:s.slice(orphan.start,orphan.end)});end=orphan.end;}
   }
   re.lastIndex=end;
  }
