@@ -18,3 +18,16 @@ test('episode recall uses prepared local senses only in the original clause',asy
  assert.equal(recall('маяк рядом с фонарём',prepared),false);
  assert.equal(recall('маяк',await e.prepare('маяк')),false);
 });
+
+test('dictionary cache seed is bounded metadata, validates paths, and reopens only a touched shard',async()=>{
+ const original=engine();await original.engine.prepare('фонарём маяк');
+ const seed=original.engine.snapshotShards();
+ assert(seed.entries.length>0);assert(seed.entries.every(([path,size])=>/^(ru|en)\/[0-9a-f]{2}\.json$/.test(path)&&Number.isSafeInteger(size)));
+ assert(!JSON.stringify(seed).includes('фонарь'));assert(!JSON.stringify(seed).includes('lantern'));
+ const restored=engine();assert.equal(restored.engine.seedShards({...seed,entries:[['../private.json',2]]}),false);
+ assert.equal(restored.engine.seedShards({...seed,entries:[...seed.entries,seed.entries[0]]}),false);
+ assert.equal(restored.engine.seedShards(seed),true);assert.deepEqual(restored.reads,[]);
+ const a=await original.engine.prepare('фонарём'),b=await restored.engine.prepare('фонарём');
+ assert.deepEqual(b.anchors,a.anchors);assert.equal(b.status.attemptsThisQuery,a.status.attemptsThisQuery);
+ assert(restored.reads.includes('ru/'+linguisticShard('фонарь')+'.json'));
+});

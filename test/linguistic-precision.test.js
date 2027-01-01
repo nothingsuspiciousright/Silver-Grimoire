@@ -85,3 +85,48 @@ test('closing service invalidates a request waiting for an old worker without la
  const waiting=svc.prepare('waiting'),close=svc.close();finish(1);
  assert.equal((await waiting).status.state,'closed');assert.equal(await close,true);assert.equal(created,1);
 });
+
+test('mobile linguistic process exits before each result is released to the compiler',async()=>{
+ const {createProcessLinguisticService}=await import('../lib/linguistic-service.js');
+ let live=0,peak=0,created=0,release;
+ const svc=createProcessLinguisticService({createClient:opts=>{assert.equal(opts.heapMb,128);assert.match(opts.runtimeEntry.pathname,/linguistic-process\.js$/);created++;live++;peak=Math.max(peak,live);let closed=false;return {
+  async request(op,{query}){assert.equal(op,'linguistic');return {result:{anchors:[query],status:{state:'ready'}},shards:null}},
+  close(){if(closed)return true;return new Promise(r=>{release=()=>{closed=true;live--;r(true);release=null}})}
+ }}});
+ const a=svc.prepare('first');await new Promise(r=>setImmediate(r));assert.equal(live,1);assert.equal((await svc.prepare('parallel')).status.state,'busy fallback');release();assert.deepEqual((await a).anchors,['first']);assert.equal(live,0);
+ const b=svc.prepare('second');await new Promise(r=>setImmediate(r));assert.equal(live,1);release();assert.deepEqual((await b).anchors,['second']);assert.equal(peak,1);assert.equal(created,2);await svc.close();
+});
+test('mobile linguistic process never permits compiler admission after an unconfirmed exit',async()=>{
+ const {createProcessLinguisticService}=await import('../lib/linguistic-service.js');
+ let created=0,canExit=false;
+ const svc=createProcessLinguisticService({createClient:()=>{created++;return {request:async()=>({result:{anchors:[],status:{state:'ready'}},shards:null}),close:async()=>canExit}}});
+ await assert.rejects(svc.prepare('one'),/has not exited/);await assert.rejects(svc.prepare('two'),/has not exited/);assert.equal(created,1);
+ canExit=true;assert.equal((await svc.prepare('three')).status.state,'ready');assert.equal(created,2);await svc.close();
+});
+test('real mobile dictionary process and thread produce identical Russian anchors',async()=>{
+ const {createProcessLinguisticService}=await import('../lib/linguistic-service.js');
+ const thread=createLinguisticService({timeoutMs:10000}),child=createProcessLinguisticService({timeoutMs:10000});
+ try{for(const q of ['деревянный мост, шерстяные перчатки и старый серебряный компас','Механик отказался от предложения, оставил запечатанное письмо и фотографию старого дома.']){
+  const a=await thread.prepare(q),b=await child.prepare(q);
+  assert.equal(a.status.state,'ready');assert.equal(b.status.state,'ready');
+  assert.deepEqual(a.anchors,b.anchors);assert.deepEqual(a.windows,b.windows);
+ }}finally{await Promise.all([thread.close(),child.close()])}
+});
+
+test('mobile dictionary preserves warm shard-budget semantics without retaining dictionary objects or query text',async()=>{
+ const {createProcessLinguisticService}=await import('../lib/linguistic-service.js');
+ const thread=createLinguisticService({timeoutMs:10000}),child=createProcessLinguisticService({timeoutMs:10000});
+ const windows=[
+  'Утром учитель проверил библиотечную карточку, школьную тетрадь, механический карандаш, деревянный проектор, серебряный браслет, фарфоровую вазу, винтажное платье, морской компас, кожаный чемодан, хрустальный бокал, тяжёлую скатерть.',
+  'Вечером сосед помнил старый договор, двоюродную сестру, аптечную мазь, неподписанное письмо, просроченную квитанцию, рецепт шарлотки, глубокую реку, сосновый лес, железную дорогу, прилив, песчаный берег, любимую книгу.',
+  'На рассвете бежали из больницы, собирали документы, слушали иностранную музыку, обсуждали старинную фотографию, переплетали дневник, прятали инструменты, чинили часы, выбирали цветы, забирали посылку, осматривали мост, собирали грибы, открывали замок.',
+  'Наблюдатели удивились незнакомому человеку, случайному знакомству, неудобному движению, позднему автобусу, неожиданному снегопаду, погасшему фонарю, чужому пакету, забытому ключу, странной привычке, неправильному адресу, испорченному ужину, холодному ветру.'
+ ];
+ try{
+  for(const q of [windows.at(-1),windows.join('\n')]){
+   const a=await thread.prepare(q),b=await child.prepare(q);
+   assert.deepEqual(b.anchors,a.anchors);assert.deepEqual(b.windows,a.windows);assert.equal(b.status.attemptsThisQuery,a.status.attemptsThisQuery);
+  }
+  const a=await thread.prepare(windows.join('\n'));assert.equal(a.status.attemptsThisQuery,96);
+ }finally{await Promise.all([thread.close(),child.close()])}
+});
