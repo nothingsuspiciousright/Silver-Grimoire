@@ -251,3 +251,30 @@ test('stability recorder captures real suspended server during mock provider wai
  assert.ok(completed.events.some(x=>x.operation==='generation'&&x.phase==='saved'));
  assert.equal(completed.active.some(x=>x.operation==='generation'),false);
 });
+
+test('local pulse requires pinned instance, creates no work, and does not interfere with a paid generation',{timeout:45000},async t=>{
+ const l=await local(t),s=await l.story(),body=l.gen(s);
+ const p='/api/diagnostics/pulse';
+ assert.equal((await fetch(l.origin+p)).status,403);
+ assert.equal((await fetch(l.origin+p,{headers:{'X-Starlight-Import':'1','X-Starlight-Instance':'stale'}})).status,409);
+ const first=await l.req(p);assert.equal(first.status,204);assert.equal(await first.text(),'');assert.equal(first.headers.get('cache-control'),'no-store');
+ const r=await l.req('/api/generate',body),pending=r.text();
+ await eventually(()=>l.calls===1,'provider waiting');
+ for(let i=0;i<25;i++)assert.equal((await l.req(p)).status,204);
+ const trace=await l.json('/api/diagnostics/stability');
+ assert.equal(trace.pulse.received,26);assert.equal(trace.active.length,1);
+ assert.equal(trace.active[0].operation,'generation');assert.equal(l.calls,1);
+ l.finish();assert.match(await pending,/"type":"saved"/);assert.equal(l.calls,1);
+ const latest=await l.json('/api/stories/'+s.id);assert.equal(latest.messages,3);
+});
+test('browser pulse times out against an actually suspended server and resumes without generation',{timeout:15000,skip:process.platform==='win32'},async t=>{
+ const l=await local(t),{createLocalPulse}=await import('../public/stability-trace.js');
+ let task=null;
+ const pulse=createLocalPulse({visible:()=>true,deadline:180,schedule:fn=>{task=fn;return 1},cancel:()=>{task=null},fetcher:(path,opt)=>fetch(l.origin+path,{...opt,headers:{...opt.headers,'X-Starlight-Instance':l.instance}})});
+ const fire=()=>{assert.equal(typeof task,'function');const fn=task;task=null;fn()};
+ pulse.setEnabled(true);
+ l.signal('SIGSTOP');try{fire();await eventually(()=>pulse.report().failed===1,'bounded pulse timeout',3000)}finally{l.signal('SIGCONT')}
+ assert.equal(pulse.report().sent,1);assert.equal(l.calls,0);
+ fire();await eventually(()=>pulse.report().ok===1,'resumed pulse',3000);
+ assert.equal(pulse.report().sent,2);assert.equal(l.calls,0);pulse.setEnabled(false);
+});

@@ -141,11 +141,18 @@ function restartUpdatedServer(){
 }
 const server=createServer(async(req,res)=>{
     const host=req.headers.host;if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)){json(res,403,{error:'Localhost only'});return}
+    const url=new URL(req.url,'http://'+host);
+    // Opt-in liveness signal is deliberately outside index scheduling, work
+    // accounting and maintenance admission. No file, model or library work.
+    if(url.pathname==='/api/diagnostics/pulse'){
+     if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
+     if(req.headers['x-starlight-instance']!==instance){json(res,409,{code:'STALE_LIBRARY_SESSION',error:'Библиотека или сервер изменились. Сохрани черновик отдельно и обнови страницу.'});return}
+     stability.pulse();res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
+    }
     // Foreground HTTP work always wins over optional derived index maintenance.
     sceneIndexRequests++;sceneFinder.pauseBackground?.();let sceneIndexFinished=false;
     const finishSceneIndexRequest=()=>{if(sceneIndexFinished)return;sceneIndexFinished=true;sceneIndexRequests--;if(!sceneIndexRequests)resumeOptionalIndexes();};
     res.once('finish',finishSceneIndexRequest);res.once('close',finishSceneIndexRequest);
-    const url=new URL(req.url,'http://'+host);
     // Maintenance requires any pre-admission derived-cache write to settle.
     if(req.method==='POST'&&/^(?:\/api\/(?:backup|starbridge|migration)\/)/.test(url.pathname))await sceneFinder.waitForBackground?.();
     // Browser documents pin their server instance at HTML load. A stale tab

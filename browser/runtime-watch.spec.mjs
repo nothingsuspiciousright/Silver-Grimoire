@@ -21,3 +21,14 @@ test('stability report downloads only on demand and retains browser evidence whe
  await page.route('**/api/diagnostics/stability',r=>r.abort());
  const fallback=await download();expect(fallback.status).toBe('unavailable');expect(fallback.server).toBeNull();expect(fallback.browser.schema).toBe(1);expect(requests).toHaveLength(2);
 });
+
+test('local pulse requires explicit opt-in and stops immediately when switched off',async({page})=>{
+ const requests=[];page.on('request',r=>{if(new URL(r.url()).pathname==='/api/diagnostics/pulse')requests.push(r.url())});
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Обсерватория'}).click();
+ await page.getByText('Диагностика зависаний',{exact:true}).click();
+ const toggle=page.getByRole('checkbox',{name:'Сигнал жизни · эксперимент Termux'});await expect(toggle).not.toBeChecked();expect(requests).toEqual([]);
+ const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/diagnostics/pulse');await toggle.check();expect((await reply).status()).toBe(204);expect(requests).toHaveLength(1);
+ await toggle.uncheck();await page.reload();
+ await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Обсерватория'}).click();
+ await page.getByText('Диагностика зависаний',{exact:true}).click();await expect(toggle).not.toBeChecked();expect(requests).toHaveLength(1);
+});

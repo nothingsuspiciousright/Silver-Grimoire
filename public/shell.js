@@ -1,4 +1,4 @@
-import {downloadStabilityReport} from './stability-trace.js';
+import {downloadStabilityReport,initLocalPulse,localPulseEnabled,setLocalPulseEnabled} from './stability-trace.js';
 import {eventSource,event_types,nexus_events} from './nexus.js';
 import {getGuardian, mountGuardianChoice, mountGuardianSettings, paintGuardian} from './home-guardian.js';
 import {applyWonders, mountWondersSettings, mountWinterLetter, showChapter, dismissChapter} from './gentle-wonders.js';
@@ -214,7 +214,7 @@ function show(id,remember=true,diagnostic=null){
  if(id==='memory'||id==='palimpest')mountMemory(content,id);
  if(id==='summary')mountSummary(content,()=>show('providers',false),()=>show('palimpest',false));
  if(id==='providers')stage(()=>mountConnections(content,currentStory()));
- if(id==='observatory'){const stabilityDrawer=el('details','panel-card');stabilityDrawer.append(el('summary','','Диагностика зависаний'),el('p','panel-note','Только этапы, время и паузы сервера. Без текста, ключей и запросов к моделям. Скачай после зависания, не обновляя страницу и не перезапуская сервер.'),button('Скачать отчёт зависания',()=>void downloadStabilityReport()));content.append(stabilityDrawer);void mountObservatory(content,currentStory());const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
+ if(id==='observatory'){const stabilityDrawer=el('details','panel-card');stabilityDrawer.append(el('summary','','Диагностика зависаний'),el('p','panel-note','Только этапы, время и паузы сервера. Без текста, ключей и запросов к моделям. Скачай после зависания, не обновляя страницу и не перезапуская сервер.'),button('Скачать отчёт зависания',()=>void downloadStabilityReport()));const pulseLabel=el('label','panel-note'),pulseToggle=document.createElement('input');pulseToggle.type='checkbox';pulseToggle.checked=localPulseEnabled();pulseToggle.onchange=()=>setLocalPulseEnabled(pulseToggle.checked);pulseLabel.append(pulseToggle,document.createTextNode(' Сигнал жизни · эксперимент Termux'));stabilityDrawer.append(pulseLabel,el('p','panel-note','Только пока эта вкладка видима: один пустой локальный запрос примерно раз в 10 секунд. Не запускает модели, память или фоновые задачи; выключено по умолчанию. Может помочь при фоновой заморозке, но не гарантирует её устранение.'));content.append(stabilityDrawer);void mountObservatory(content,currentStory());const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
  if(id==='migration')stage(()=>mountMigration(content));
  if(id==='starbridge')mountStarbridge(content,{currentStory,flushIdentityEdits});
  if(id==='backup'){mountSettingsCheckpoint(content,{currentStory,saveSpectrum,saveMemory,flushIdentityEdits});mountBackups(content,()=>show('migration',false))}
@@ -314,5 +314,6 @@ const orbit=$('orbit-menu'),orbitToggle=$('orbit-toggle');function closeOrbit(){
  consumeUpdaterHandoff(document.querySelector('meta[name="starlight-instance"]')?.content);showHome();
  document.addEventListener('starlight:new-story',e=>{if(currentStory()?.id===e.detail.id&&!currentStory()?.assistant)showChapter(e.detail.title)});
  document.addEventListener('starlight:opening',dismissChapter);document.addEventListener('starlight:closed',dismissChapter);
+initLocalPulse();
 // Shell initialization complete; late subscribers receive upstream sticky events.
 void (async()=>{await initializeExtensions();await eventSource.emit(event_types.APP_INITIALIZED);await eventSource.emit(event_types.APP_READY);const moved=sessionStorage.getItem('starbridge-open-story');if(moved){sessionStorage.removeItem('starbridge-open-story');try{await openStory(moved)}catch{showStatus('Переезд завершён. Открой историю из библиотеки.',{ttl:12000})}}})();
