@@ -476,3 +476,20 @@ test('padded inner quotes keep the user dialogue in one Celestial Whisper',async
  await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
  await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
 });
+
+test('rich display Regex preserves all clear inline transitions and exact raw source',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(()=>localStorage.setItem('starlight-display-rules-v1',JSON.stringify([{name:'cosmetic prefix',pattern:'SCENE_TOKEN',flags:'g',replacement:'Она закрыла дверь.',enabled:true}])));
+ await page.reload();
+ const mes='<ru>SCENE_TOKEN⠀[LOCATION⠀CHANGE⠀-⠀Дом,⠀3-й⠀этаж]⠀Она⠀вошла.⠀[TIMESKIP⠀-⠀Later]⠀Она⠀открыла⠀окно.⠀[MEANWHILE - Столовая]⠀Другой⠀персонаж⠀читал.⠀[MEANWHILE - END]⠀Снова⠀тихо.\n\n"Это цитата. [LOCATION CHANGE - Example] Не переход."</ru>';
+ await page.locator('#file').setInputFiles({name:'rich-inline-transitions.jsonl',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({mes,is_user:false}))});
+ const row=page.locator('.message[data-id="0"]');
+ for(const mode of ['story','book']){
+  await page.locator('#mode').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change'))},mode);
+  await expect(row.locator('.scene-transition-label')).toHaveText(['LOCATION CHANGE · Дом, 3-й этаж','TIMESKIP · Later','MEANWHILE · Столовая','MEANWHILE · END']);
+  await expect(row.locator('.body')).toContainText('Она вошла.');
+  await expect(row.locator('.celestial-whisper')).toContainText('[LOCATION CHANGE - Example]');
+ }
+ await page.locator('#mode').evaluate(e=>{e.value='raw';e.dispatchEvent(new Event('change'))});
+ await expect.poll(()=>row.locator('.body').textContent()).toBe(mes);
+});

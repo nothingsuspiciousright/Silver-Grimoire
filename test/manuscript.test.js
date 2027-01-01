@@ -552,3 +552,42 @@ test('padded inner straight quotes preserve a single speech and exact source',as
   assert.deepEqual(parts.filter(x=>x.kind==='speech').map(x=>x.text),expected,s);
  }
 });
+
+test('rich display recognizes native inline scene transitions at sentence boundaries only',()=>{
+ const labels=['TIMESKIP','DATE CHANGE','TIME OF DAY CHANGE','WEATHER CHANGE','LOCATION CHANGE','POV CHANGE','INTERLUDE','MEANWHILE','FLASHBACK','DREAM','MEMORY','WORLDBUILDING','RUMOR','NEWS','FORESHADOW','SPECULATION','SPOILER','FACTS','TRIVIA'];
+ for(const label of labels){
+  const before='Дверь закрылась.',after='Она вошла.',marker='['+label+' - Комната, 3-й этаж]';
+  for(const gap of [' ','\u2800','']){
+   const source='<ru>'+before+gap+marker.replaceAll(' ',gap||' ')+gap+after+'</ru><en>Before '+marker+' after.</en>';
+   const expected=[{kind:'prose',text:before},{kind:'transition',text:label+' · Комната, 3-й этаж'},{kind:'prose',text:after},{kind:'recap',text:'Before '+marker+' after.'}];
+   assert.deepEqual(splitMessage(source,0,false,true).parts,expected,source);
+  }
+ }
+ for(const source of [
+  'A [LOCATION CHANGE - Pier] B',
+  'Она читала. [LOCATION CHANGE - Pier] is a label.',
+  '"Гляди. [LOCATION CHANGE - Pier] Она вошла."',
+  'Она читала «Гляди. [LOCATION CHANGE - Pier] Она вошла.»',
+  'Без открытия. [MEANWHILE - END]',
+  '*Мысль. [LOCATION CHANGE - Pier] Она вошла.*',
+  'Текст. `[LOCATION CHANGE - Pier]` Она вошла.',
+  'Текст. \\[LOCATION CHANGE - Pier] Она вошла.',
+  '<span title="[LOCATION CHANGE - Pier]">Текст.</span> [LOCATION CHANGE - Other] Она вошла.',
+  'Текст. [LETTER] Она вошла.',
+  'Текст. [UNKNOWN] Она вошла.'
+ ]){
+  assert.equal(splitMessage(source,0,false,true).parts.some(p=>p.kind==='transition'),false,source);
+ }
+ for(const source of [
+  '[LOCATION CHANGE - Pier] Она вошла.',
+  'Текст. [TIMESKIP - Later] [LOCATION CHANGE - Pier] Она вошла.',
+  'Текст. [MEANWHILE - Pier] Другой текст. [MEANWHILE - END] Она вошла.',
+  '"Пойдём?"[LOCATION CHANGE - Pier] Она вошла.',
+  'Текст. [LOCATION CHANGE - Pier]'
+ ]){
+  assert.ok(splitMessage(source,0,false,true).parts.some(p=>p.kind==='transition'),source);
+ }
+ const protectedDoc='[LETTER]\nA note. [LOCATION CHANGE - Pier] The next line.\n[LETTER - END]\nAfter.';
+ assert.deepEqual(splitMessage(protectedDoc,0,false,true).parts.map(x=>x.kind),['paper','prose']);
+ assert.deepEqual(splitMessage('A. [LOCATION CHANGE - Pier] B.',0,false,true,true).parts,[{kind:'prose',text:'A. [LOCATION CHANGE - Pier] B.'}]);
+});

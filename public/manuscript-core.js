@@ -171,6 +171,8 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
   // Model transitions retain their exact vocabulary. Only the user's own
   // standalone bracketed directions may use free-form wording.
   const lines=displaySpaces(userDirections?text:displayMeanwhileClosers(text)).split(/\r?\n/);let buf=[],paper=null,fenced=false;
+  const activeTransitions=new Set();
+  const rememberTransition=(name,detail)=>{if(/^END$/iu.test(detail?.trim()??''))activeTransitions.delete(name);else activeTransitions.add(name);};
   const flush=()=>{push('prose',buf.join('\n'));buf=[]};
   const finishUnclosed=()=>{const text=paper.lines.join('\n');if(isSolaDocumentMarkup(text)){flush();push('paper',text,{label:paper.label})}else buf.push(paper.original,...paper.lines);paper=null};
   for(let index=0;index<lines.length;index++){
@@ -212,7 +214,7 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
    if(m&&transitions.has(m[1].trim())){
     flush();const name=m[1].trim(),label=name+(m[2]?' · '+m[2]:'');
     if(['DIARY','LETTER','NOTE','DISPLAY'].includes(name)&&!/^END$/i.test(m[2]||'')){paper={name,label,lines:[],original:line,closed:lines.slice(index+1).some(l=>{const end=/^\s*\[(NOTE|LETTER|DIARY|DISPLAY)\s*[-–—:]\s*END\]\s*$/i.exec(l);return end?.[1].toUpperCase()===name})};continue}
-    push('transition',label);continue
+    rememberTransition(name,m[2]);push('transition',label);continue
    }
    if(userDirections){
     const direction=!fenced&&/^\s*\[([^\[\]<>\n]{1,500})\]\s*$/.exec(line);
@@ -224,12 +226,29 @@ export function splitMessage(source,depth=0,partial=false,rich=false,userDirecti
    // of giving it a dedicated line. Split the display projection only.
    // Do not interpret inline code, HTML attributes or document delimiters.
    let offset=0;
-   if(!rich&&!/<\/?[a-z][^>]*>/i.test(line)){
-    for(const hit of line.matchAll(/\x60+[^\x60]*\x60+|\[([A-Z][A-Z ]{1,40})(?:[ \t]*[-–—:][ \t]*([^\[\]]{0,500}))?\]/g)){
+   if((!rich||!userDirections)&&!/<\/?[a-z][^>]*>/i.test(line)){
+    // Display Regex can change an unrelated word and mark the entire message
+    // rich. Only a clear sentence boundary licenses a native inline divider
+    // there, and never inside speech, styled thoughts, code or imported HTML.
+    const tokens=rich?/\x60+[^\x60]*\x60+|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~|\[([A-Z][A-Z ]{1,40})(?:[ \t]*[-–—:][ \t]*([^\[\]]{0,500}))?\]/g:/\x60+[^\x60]*\x60+|\[([A-Z][A-Z ]{1,40})(?:[ \t]*[-–—:][ \t]*([^\[\]]{0,500}))?\]/g;
+    let protectedSpeech,speechIndex=0,quotedWords,wordIndex=0;
+    for(const hit of line.matchAll(tokens)){
      const name=hit[1]?.trim();
      if(!transitions.has(name)||['DIARY','LETTER','NOTE','DISPLAY'].includes(name)||line[hit.index-1]==='\\')continue;
+     if(rich){
+      const before=line.slice(Math.max(offset,hit.index-256),hit.index),after=line.slice(hit.index+hit[0].length,hit.index+hit[0].length+256);
+      if(!(hit.index-offset<=256&&/^\s*$/u.test(before))&&!/[.!?…]["»”’]?[ \t]*$/u.test(before))continue;
+      if(/^END$/iu.test(hit[2]?.trim()??'')&&!activeTransitions.has(name))continue;
+      if(!/^[ \t]*(?:$|[\p{Lu}\p{N}"«“„—–\[])/u.test(after))continue;
+      protectedSpeech??=(()=>{let at=0;return speechParts(line).flatMap(p=>{const start=at;at+=p.text.length;return p.kind==='speech'?[{start,end:at}]:[]})})();
+      while(speechIndex<protectedSpeech.length&&protectedSpeech[speechIndex].end<=hit.index)speechIndex++;
+      if(protectedSpeech[speechIndex]?.start<=hit.index)continue;
+      quotedWords??=[...line.matchAll(/«[^»]+»|“[^”]+”|„[^“]+“/gu)].map(m=>({start:m.index,end:m.index+m[0].length}));
+      while(wordIndex<quotedWords.length&&quotedWords[wordIndex].end<=hit.index)wordIndex++;
+      if(quotedWords[wordIndex]?.start<=hit.index)continue;
+     }
      buf.push(line.slice(offset,hit.index));flush();
-     push('transition',name+(hit[2]?' · '+hit[2].trim():''));
+     rememberTransition(name,hit[2]);push('transition',name+(hit[2]?' · '+hit[2].trim():''));
      offset=hit.index+hit[0].length;
     }
    }
