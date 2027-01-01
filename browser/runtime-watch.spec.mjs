@@ -9,3 +9,15 @@ test('temporary freeze diagnostics are absent while normal observatory stays ava
  await expect(page.getByRole('checkbox',{name:'Включить Console Trace'})).toBeVisible();
  expect(requests).toEqual([]);
 });
+
+test('stability report downloads only on demand and retains browser evidence when server is unavailable',async({page})=>{
+ const requests=[];page.on('request',r=>{if(new URL(r.url()).pathname==='/api/diagnostics/stability')requests.push(r.url())});
+ await page.goto('/');await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu').getByRole('button',{name:'Обсерватория'}).click();
+ const section=page.getByText('Диагностика зависаний',{exact:true});await section.click();
+ const button=page.getByRole('button',{name:'Скачать отчёт зависания',exact:true});await expect(button).toBeVisible();expect(requests).toEqual([]);
+ const {readFile}=await import('node:fs/promises');
+ const download=async()=>{const promise=page.waitForEvent('download');await button.click();const file=await promise;expect(file.suggestedFilename()).toBe('starlight-stability.json');return JSON.parse(await readFile(await file.path(),'utf8'))};
+ const report=await download();expect(report.status).toBe('ok');expect(report.server.schema).toBe(1);expect(report.browser.schema).toBe(1);expect(requests).toHaveLength(1);
+ await page.route('**/api/diagnostics/stability',r=>r.abort());
+ const fallback=await download();expect(fallback.status).toBe('unavailable');expect(fallback.server).toBeNull();expect(fallback.browser.schema).toBe(1);expect(requests).toHaveLength(2);
+});

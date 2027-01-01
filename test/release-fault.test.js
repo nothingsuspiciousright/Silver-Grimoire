@@ -47,7 +47,7 @@ async function local(t){
  const vault=s=>json('/api/recovery?story='+s.id).then(x=>x.entries);
  const history=async s=>{const r=await req('/api/stories/'+s.id+'/jsonl?revision='+s.revision);assert.equal(r.status,200);return (await r.text()).trim().split('\n').map(JSON.parse)};
  const finish=()=>{response?.end('data: '+JSON.stringify({model:'mock',choices:[{delta:{content:' complete'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n')};
- return {data,start,stop,req,get instance(){return instance},get origin(){return origin},json,story,gen,receipt,vault,history,finish,setMode:m=>{mode=m},get calls(){return calls}};
+ return {data,start,stop,req,signal:sig=>child.kill(sig),get instance(){return instance},get origin(){return origin},json,story,gen,receipt,vault,history,finish,setMode:m=>{mode=m},get calls(){return calls}};
 }
 test('release fault lab: crash with a durable checkpoint restores once, rejects stale replay and blocks backup/edit during generation',{timeout:45000},async t=>{
  const l=await local(t),s=await l.story(),request=l.gen(s);
@@ -224,4 +224,30 @@ test('paid generation owns the full local compute window, including provider wai
  assert.equal(ready.providerSent,false);assert.equal(l.calls,1);
  const counted=await l.json('/api/spectrum/tokens',{model:'gemini-4-neon',texts:['A small test']});
  assert.ok(['local-text','fallback'].includes(counted.status));assert.notEqual(counted.reason,'generation-active');
+});
+
+test('stability recorder captures real suspended server during mock provider wait and credential switch',{timeout:45000,skip:process.platform==='win32'},async t=>{
+ const l=await local(t),s=await l.story(),body=l.gen(s);
+ const id=randomUUID(),endpoint=body.connection.endpoint,key='TRACE-TEST-KEY';
+ await l.json('/api/credentials',{op:'set',id,endpoint,key});
+ await l.json('/api/credentials',{op:'list',id,endpoint});
+ await l.json('/api/models/health',{endpoint,profileId:id});
+ const r=await l.req('/api/generate',body),pending=r.text();
+ await eventually(()=>l.calls===1,'provider waiting');
+ const before=await l.json('/api/diagnostics/stability');
+ assert.ok(before.active.some(x=>x.operation==='generation'&&['provider-wait','provider-headers','first-delta'].includes(x.phase)));
+ assert.equal(before.instance,l.instance);
+ assert.ok(before.events.some(x=>x.operation==='credentials'&&x.phase==='credentials'));
+ assert.ok(before.events.some(x=>x.operation==='model-health'&&x.phase==='health-lookup'));
+ assert.equal(l.calls,1);
+ l.signal('SIGSTOP');try{await pause(3800)}finally{l.signal('SIGCONT')}
+ const after=await eventually(async()=>{
+  const report=await l.json('/api/diagnostics/stability');
+  return report.gaps.some(x=>x.monotonicMs>=3500&&x.active.some(v=>v.operation==='generation'))?report:null
+ },'suspension report');
+ assert.doesNotMatch(JSON.stringify(after),/TRACE-TEST-KEY|fixture-only|Pending draft|Recovered fragment|Fault fixture|localhost|127\.0\.0\.1/);
+ l.finish();assert.match(await pending,/"type":"saved"/);assert.equal(l.calls,1);
+ const completed=await l.json('/api/diagnostics/stability');
+ assert.ok(completed.events.some(x=>x.operation==='generation'&&x.phase==='saved'));
+ assert.equal(completed.active.some(x=>x.operation==='generation'),false);
 });

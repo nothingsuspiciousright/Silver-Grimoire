@@ -24,6 +24,7 @@ import {discoverModels,probeExplicitCache,probeSyntheticCache} from './lib/model
 import {modelHealth} from './lib/model-health.js';
 import {createObservatory} from './lib/observatory.js';
 import {createGeneration} from './lib/generation.js';
+import {createStabilityTrace} from './lib/stability-trace.js';
 import {createGenerationJobs} from './lib/generation-jobs.js';
 import {createGenerationReceipts} from './lib/generation-receipts.js';
 import {createCorrespondence} from './lib/v-correspondence.js';
@@ -125,7 +126,7 @@ const version=JSON.parse(await readFile(new URL('./package.json',import.meta.url
 const supervisorPid=Number(process.env.STARLIGHT_SUPERVISOR_PID),supervisorSession=process.env.STARLIGHT_SUPERVISOR_SESSION;
 const supervised=!!supervisorSession&&supervisorPid===process.ppid;
 const starbridge=createStarbridge(selection.base,{version});
-const requestActivity=createRequestActivity();
+const requestActivity=createRequestActivity(),stability=createStabilityTrace();
 await cleanTavernTransfers(selection.base).catch(()=>{});
 tavernTransfer=createTavernTransfer(selection.base,{allowLoopback:process.env.STARLIGHT_TEST_FIXTURES==='1',canReceive:()=>!updating&&!checking&&!restarting,beginActivity:()=>{activeRequests++;const activity=requestActivity.begin('POST','/api/migration/tavern/transfer');return {finish(){activeRequests--;activity.finish()}}}});
 function restartUpdatedServer(){
@@ -279,9 +280,13 @@ const server=createServer(async(req,res)=>{
       }catch(e){updating=false;throw e}
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:e.public?e.status:500,{error:e instanceof LibraryError||e.public?e.message:'Update unavailable; no forced reset performed'})}return;
     }
+    if(url.pathname==='/api/diagnostics/stability'){
+     if(req.method!=='GET'||req.headers['x-starlight-import']!=='1'){json(res,403,{error:'Local same-origin request required'});return}
+     json(res,200,{instance,...stability.report()});return;
+    }
     if(updating){json(res,503,{error:'Starlight is updating; retry after restart'});return}
     activeRequests++;
-    const activity=requestActivity.begin(req.method,url.pathname,{staticAsset:routes.has(url.pathname)});
+    const activity=requestActivity.begin(req.method,url.pathname,{staticAsset:routes.has(url.pathname)}),flight=stability.begin(url.pathname);
     if(activity.controller){const cancel=()=>{if(!req.complete)req.destroy()};activity.controller.signal.addEventListener('abort',cancel,{once:true})}
     try{
     if(url.pathname==='/api/migration/audit'){
@@ -454,7 +459,7 @@ const server=createServer(async(req,res)=>{
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>32768)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!b||typeof b!=='object'||Array.isArray(b))throw new LibraryError('Invalid request');
-      if(b.op==='set')json(res,200,await credentials.set(b.id,b.endpoint,b.key,b.name))
+      flight.phase('credentials');if(b.op==='set')json(res,200,await credentials.set(b.id,b.endpoint,b.key,b.name))
       else if(b.op==='list')json(res,200,await credentials.list(b.id,b.endpoint))
       else if(b.op==='attach')json(res,200,await credentials.attach(b.id,b.endpoint,b.entryId))
       else if(b.op==='rebind')json(res,200,await credentials.rebind(b.id,b.fromEndpoint,b.endpoint,b.consent))
@@ -516,7 +521,7 @@ const server=createServer(async(req,res)=>{
       let n=0,chunks=[];for await(const chunk of req){n+=chunk.length;if(n>32768)throw new LibraryError('Request too large',413);chunks.push(chunk)}
       let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw new LibraryError('Invalid JSON')}
       if(!b||typeof b!=='object'||Array.isArray(b))throw new LibraryError('Invalid request');
-      const resolved=await credentials.resolve(b);json(res,200,await modelHealth(resolved));
+      flight.phase('credentials');const resolved=await credentials.resolve(b);flight.phase('health-lookup');json(res,200,await modelHealth(resolved));
      }catch(e){if(!res.destroyed&&!res.headersSent)json(res,e instanceof LibraryError?e.status:502,{error:e instanceof LibraryError?e.message:'Health unavailable'})}return;
     }
     if(url.pathname==='/api/models/sync'){
@@ -662,8 +667,8 @@ const server=createServer(async(req,res)=>{
        const disconnected=()=>{if(!res.writableEnded&&job.receipt.state==='running'&&job.receipt.savedRevision===undefined)generationJobs.stop(job.receipt.story,job.receipt.id)};
        res.once('close',disconnected);if(res.destroyed)disconnected();
       }
-      await generationReceipts.assertUnused(job.receipt.id);
-      if(!await stopPromptCount())throw new LibraryError('Локальный подсчёт токенов ещё завершает работу. Повтори отправку.',409);
+      flight.phase('receipt');await generationReceipts.assertUnused(job.receipt.id);
+      flight.phase('token-retirement');if(!await stopPromptCount())throw new LibraryError('Локальный подсчёт токенов ещё завершает работу. Повтори отправку.',409);
       controller.signal.throwIfAborted();
       // Impersonate retains its separately recoverable draft on disconnect.
       res.setTimeout(0);
@@ -676,10 +681,10 @@ const server=createServer(async(req,res)=>{
        const data=useSse&&event.type==='delta'?{type:'delta',choices:[{delta:{content:event.text}}]}:event;
        writeGenerationFrame(res,useSse?'data: '+JSON.stringify(data)+'\n\n':JSON.stringify(data)+'\n');
       };
-      const connection=await credentials.resolve(body.connection);
+      flight.phase('credentials');const connection=await credentials.resolve(body.connection);
       controller.signal.throwIfAborted();
       if(body.mode==='impersonate')await drafts.assertCurrent(body.story,body.expectedDraft);
-      const saved=await generate({...body,connection},controller.signal,emit,{beforeProvider:()=>generationReceipts.markStarted(job.receipt.id),draftProvenance:body.mode==='send'?await drafts.impersonationProvenance(body.story,body.draftAt,body.draft,body.draftImpersonateId):null,commitDraft:body.mode==='impersonate'?async(snap,text,signal,model)=>drafts.replaceIfCurrent(snap.id,body.expectedDraft,text,async()=>{signal.throwIfAborted();if((await narrative.snapshot(snap.id)).revision!==snap.revision)throw new LibraryError('История изменилась; черновик не сохранён',409);signal.throwIfAborted()},model):null});
+      const saved=await generate({...body,connection},controller.signal,emit,{phase:flight.phase,beforeProvider:()=>generationReceipts.markStarted(job.receipt.id),draftProvenance:body.mode==='send'?await drafts.impersonationProvenance(body.story,body.draftAt,body.draft,body.draftImpersonateId):null,commitDraft:body.mode==='impersonate'?async(snap,text,signal,model)=>drafts.replaceIfCurrent(snap.id,body.expectedDraft,text,async()=>{signal.throwIfAborted();if((await narrative.snapshot(snap.id)).revision!==snap.revision)throw new LibraryError('История изменилась; черновик не сохранён',409);signal.throwIfAborted()},model):null});
       if(saved.draftReady)generationJobs.finish(job,'draft-ready');else generationJobs.finish(job,'saved',{savedRevision:saved.revision});if(!res.destroyed&&!res.writableEnded)res.end();
      }catch(e){
       const signal=job?.controller.signal,message=e instanceof LibraryError?e.message:signal?.aborted?'Generation stopped':'Generation failed',recoverable=e?.vaultRecoverable===true||recoverableInterruption(e,signal);
@@ -1026,7 +1031,7 @@ const server=createServer(async(req,res)=>{
     if(req.method!=='GET'||!route){res.writeHead(404);res.end('Not found');return}
     try{let data=await readFile(new URL('./public/'+route[0],import.meta.url));if(pathname==='/')data=Buffer.from(data.toString('utf8').replace('content="STARLIGHT_INSTANCE_PLACEHOLDER"','content="'+instance+'"').replace('content="STARLIGHT_DRAFT_SCOPE_PLACEHOLDER"','content="'+draftScope+'"').replace('content="STARBRIDGE_PENDING_PLACEHOLDER"','content="'+(await pendingStarbridgeBrowser(selection.base)?'1':'0')+'"'));res.writeHead(200,{'Content-Type':route[1]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; worker-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors "+(pathname==='/'?"'self'":"'none'")+"; frame-src 'self'; base-uri 'none'"});res.end(data)}
     catch{res.writeHead(500);res.end('Read error')}
-    }finally{activity.finish();activeRequests--;if(!sceneIndexRequests)resumeOptionalIndexes();}
+    }finally{flight.finish();activity.finish();activeRequests--;if(!sceneIndexRequests)resumeOptionalIndexes();}
 });
 // Large local ZIP uploads may take longer than the default five-minute limit.
 server.requestTimeout=3600000;

@@ -1,3 +1,4 @@
+import {downloadStabilityReport} from './stability-trace.js';
 import {eventSource,event_types,nexus_events} from './nexus.js';
 import {getGuardian, mountGuardianChoice, mountGuardianSettings, paintGuardian} from './home-guardian.js';
 import {applyWonders, mountWondersSettings, mountWinterLetter, showChapter, dismissChapter} from './gentle-wonders.js';
@@ -213,7 +214,7 @@ function show(id,remember=true,diagnostic=null){
  if(id==='memory'||id==='palimpest')mountMemory(content,id);
  if(id==='summary')mountSummary(content,()=>show('providers',false),()=>show('palimpest',false));
  if(id==='providers')stage(()=>mountConnections(content,currentStory()));
- if(id==='observatory'){void mountObservatory(content,currentStory());const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
+ if(id==='observatory'){const stabilityDrawer=el('details','panel-card');stabilityDrawer.append(el('summary','','Диагностика зависаний'),el('p','panel-note','Только этапы, время и паузы сервера. Без текста, ключей и запросов к моделям. Скачай после зависания, не обновляя страницу и не перезапуская сервер.'),button('Скачать отчёт зависания',()=>void downloadStabilityReport()));content.append(stabilityDrawer);void mountObservatory(content,currentStory());const drawer=el('details','panel-card');drawer.append(el('summary','','Диагностика читателя'));const d=window.starlightReaderDiagnostics?.();if(d)drawer.append(el('p','panel-note',d.messages+' сообщений · max DOM '+d.maxDom+' · max cache '+d.maxCache));drawer.append(button('Скачать отчёт читателя',()=>$('report').click()));content.append(drawer)}
  if(id==='migration')stage(()=>mountMigration(content));
  if(id==='starbridge')mountStarbridge(content,{currentStory,flushIdentityEdits});
  if(id==='backup'){mountSettingsCheckpoint(content,{currentStory,saveSpectrum,saveMemory,flushIdentityEdits});mountBackups(content,()=>show('migration',false))}

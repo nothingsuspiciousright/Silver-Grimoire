@@ -1,3 +1,4 @@
+import {stabilityMark} from './stability-trace.js';
 import {hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {parseCommand,findReply} from './command-core.js';
 import {replyRequest,bindQuickReplies,quickRepliesEnabled} from './quick-replies.js';
@@ -556,14 +557,14 @@ async function generateImpersonate(){
  }
 }
 async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
- if(!active||busy)return;
+ if(!active||busy)return;stabilityMark('generation:click');
  const targetTicket=targetRow?editTicket(targetRow):null;
  if(targetRow&&!targetTicket)return;
  if(hasPendingIdentityEdits()){const expected=active;try{await flushIdentityEdits()}catch(e){showStatus('Правки карточки не сохранены: '+e.message,{ttl:12000});return}if(active?.id!==expected.id||busy)return}
  const a=active,value=draft.value,preflight={controller:new AbortController(),id:a.id,preflight:true,submitted:false,stopping:false};let config;
  clearStatus();generation=preflight;busy=true;sync();commandStatus('✧ Читаю настройки генерации…',{owner:preflight,ttl:null});
- try{config=await narrativeConnection(a,{signal:preflight.controller.signal})}
- catch(e){if(generation===preflight)commandStatus('Настройки генерации: '+e.message,{ttl:12000});return}
+ try{stabilityMark('generation:preflight');config=await narrativeConnection(a,{signal:preflight.controller.signal});stabilityMark('generation:preflight-done')}
+ catch(e){stabilityMark('generation:error');if(generation===preflight)commandStatus('Настройки генерации: '+e.message,{ttl:12000});return}
  finally{if(generation===preflight){clearStatus(preflight);generation=null;busy=false;sync()}}
  if(preflight.controller.signal.aborted||active!==a||draft.value!==value||opening)return;
  if(targetTicket&&(a.id!==targetTicket.story||a.revision!==targetTicket.revision||a.rowIds[targetRow.id]!==targetTicket.message)){commandStatus('История изменилась. Открой сообщение заново.');return}
@@ -611,8 +612,8 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   saveDraft(true);
   if(mode==='send'&&draftState.impersonate){const transfer=draftTransfers.get(a.id);if(transfer&&!await transfer)throw Error('Не удалось сохранить метку черновика');controller.signal.throwIfAborted();}
   g.submitted=true;
-   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,draftAt:draftState.updatedAt,...(mode==='send'&&draftState.impersonate?{draftImpersonateId:draftState.impersonate.id}:{}),...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
-  if(!response.ok||!response.body){let detail='';try{const v=await response.json();if(typeof v.error==='string')detail=v.error.slice(0,600)}catch{}throw Error('Локальный HTTP '+response.status+(detail?' · '+detail:''))}
+   stabilityMark('generation:dispatch');const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1','Accept':'text/event-stream'},signal:controller.signal,body:JSON.stringify({story:a.id,revision:a.revision,mode,jobId,draftAt:draftState.updatedAt,...(mode==='send'&&draftState.impersonate?{draftImpersonateId:draftState.impersonate.id}:{}),...(targetTicket?{message:targetTicket.message}:{}),...(swipe?{swipe:true}:{}),draft:mode==='send'?value:'',connection:config,cognitiveTools:!targetRow&&!a.assistant&&cognitiveEnabled(a.id),magic,macroRuntime:macroRuntime(),allowMedia:config.media&&count>0})});
+  stabilityMark('generation:headers');if(!response.ok||!response.body){let detail='';try{const v=await response.json();if(typeof v.error==='string')detail=v.error.slice(0,600)}catch{}throw Error('Локальный HTTP '+response.status+(detail?' · '+detail:''))}
   // Older local callers and browser fixtures may still return NDJSON.
   // Production uses SSE directly, with the original upstream transform.
   let wire=response.body;
@@ -631,8 +632,8 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
   g.releaseLocalStream=()=>{if(cancelled)return;cancelled=true;void reader.cancel().catch(()=>{})};
   const event=async line=>{
    const e=JSON.parse(line);
-   if(e.type==='error'){if(e.stopped===true)g.explicitStop=true;const err=Error(e.message);err.recoverable=e.recoverable===true;err.serverReported=true;throw err}
-   if(e.type==='saved'){if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;if(valid())setHiddenStreamActive(false);presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});commitNotice=lifecycle.commit(saved).catch(()=>{});return}
+   if(e.type==='error'){stabilityMark('generation:error');if(e.stopped===true)g.explicitStop=true;const err=Error(e.message);err.recoverable=e.recoverable===true;err.serverReported=true;throw err}
+   if(e.type==='saved'){stabilityMark('generation:saved');if(e.story!==a.id||typeof e.revision!=='string'&&typeof e.revision!=='number')throw Error('Некорректное подтверждение сохранения');if(valid())clearEmptySendHint();saved=e;if(valid())setHiddenStreamActive(false);presenter?.flush();void revisionEvents.committed(a,{id:a.id,revision:e.revision,messages:a.messages+(mode==='send'?2:['opening','reply'].includes(mode)?1:0)},{op:'generated',mode});commitNotice=lifecycle.commit(saved).catch(()=>{});return}
    if(!valid())return;
    if(e.type==='vault'&&typeof e.id==='string')vaultId=e.id;
    if(e.type==='vault-warning')commandStatus('Recovery Vault: не удалось записать контрольную точку. Скопируй текст перед закрытием.',{ttl:15000});
@@ -644,7 +645,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
     partial+=text;lastDelta=performance.now();deltaCount++;
     if(!displayStreaming&&config.stream!==false&&!g.stopping)setHiddenStreamActive(true);
     await lifecycle.token(partial);
-    if(firstDelta===null){firstDelta=lastDelta;if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else paint()}}
+    if(firstDelta===null){stabilityMark('generation:first-delta');firstDelta=lastDelta;if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else paint()}}
     else if(displayStreaming&&!g.stopping){if(presenter)presenter.offer(partial);else await sw.tick(paint)}
    }
   };
@@ -664,7 +665,7 @@ async function generate(mode,clearCommand=false,swipe=false,targetRow=null){
    if((mode==='send'||clearCommand)&&draft.value===value){draft.value='';saveDraft(true)}
    const restored=await recoverSaved();if(restored&&active?.id===a.id&&!controller.signal.aborted){playChime();runAfterAnswer=!targetRow;}else if(!restored)warnSaved();if(saved.globalVariableWarning)commandStatus('Ответ сохранён, но глобальные переменные не записаны: конфликт ревизии или ошибка хранилища.',{ttl:15000});
   }
- }catch(e){presenter?.dispose();if(valid()){
+ }catch(e){stabilityMark('generation:error');presenter?.dispose();if(valid()){
    setHiddenStreamActive(false);
    let failureMessage=e.message,recoverable=e.recoverable===true;
    if(!saved&&!g.direct&&g.submitted&&(!controller.signal.aborted||g.stopReconcile)&&!e.serverReported){

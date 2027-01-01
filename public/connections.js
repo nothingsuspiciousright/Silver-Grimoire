@@ -1,3 +1,4 @@
+import {stabilityMark} from './stability-trace.js';
 import {createIdentityAutosave,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {panelPaint} from './loading.js';
 import {profilePromptMode} from './prompt-transport.js';
@@ -70,7 +71,7 @@ export function mountConnections(parent,story){
    function saveSafety(policy){try{persist({...state,geminiSafety:geminiSafetyPolicy(policy)});safetyStatus.textContent='Общие настройки Gemini сохранены.';for(const [category,input] of safetyInputs)input.value=state.geminiSafety[category]}catch(e){safetyStatus.textContent=e.message}}
    safetyPanel.append(button('Сохранить настройки Gemini',()=>saveSafety(Object.fromEntries(safetyInputs.map(([category,input])=>[category,input.value])))),button('Сбросить пороги Gemini',()=>saveSafety({})),safetyStatus);
   const pick=select(body,'Профиль подключения',[['','Ручной режим'],...state.profiles.map(p=>[p.id,p.name]),['__new__','＋ Новый профиль']],id??selected?.id??'');
-  pick.onchange=async()=>{const next=pick.value;pick.disabled=true;try{await flushIdentityEdits();if(next!=='__new__')persist({...state,selected:next||null,lastEdited:next||state.lastEdited});render(next)}catch(e){pick.value=profile.id??(id==='__new__'?'__new__':'');say(e.message)}finally{pick.disabled=false}};
+  pick.onchange=async()=>{const next=pick.value;pick.disabled=true;stabilityMark('connection:flush');try{await flushIdentityEdits();stabilityMark('connection:persist');if(next!=='__new__')persist({...state,selected:next||null,lastEdited:next||state.lastEdited});stabilityMark('connection:render');render(next);stabilityMark('connection:done')}catch(e){stabilityMark('connection:error');pick.value=profile.id??(id==='__new__'?'__new__':'');say(e.message)}finally{pick.disabled=false}};
   let profile=state.profiles.find(p=>p.id===pick.value)??blank();const draftId=profile.id??crypto.randomUUID(),card=el('div','panel-card');body.append(card);
   const name=field(card,'Название подключения',profile.name),endpoint=field(card,'Базовый URL API',profile.endpoint),key=field(card,'API ключ','','password');
   const keyStatus=el('p','panel-note credential-status');key.parentElement.after(keyStatus);let stored=false,storedAddress='',retained=false,endpointEditing=false,approvedOrigin='',declinedOrigin='',keyTicket=0,poolBusy=false,poolData={entries:[],attachedId:null,passwordConfigured:false};
@@ -95,7 +96,7 @@ export function mountConnections(parent,story){
   });reuseKey.hidden=true;keyStatus.after(reuseKey);
   function keyHint(text){key.placeholder='•••••••• · сохранён';keyStatus.textContent=text}
   async function checkKey(health=true){
-   const ticket=++keyTicket,address=endpoint.value.trim(),previous=profile.endpoint;
+   stabilityMark('connection:key-check');const ticket=++keyTicket,address=endpoint.value.trim(),previous=profile.endpoint;
    if(!sameOrigin(storedAddress,address)){retained=retained||stored;stored=false}
    reuseKey.hidden=true;
    if(retained||stored)keyHint('Сохранённый ключ остаётся в профиле.');else{key.placeholder='Проверка…';keyStatus.textContent='Проверяю хранилище ключей…'}
@@ -114,7 +115,7 @@ export function mountConnections(parent,story){
     keyStatus.textContent=key.value?'Новый ключ ещё не сохранён'+(retained?' · предыдущий ключ сохранён':''):stored?'Ключ сохранён в зашифрованном пуле. Пустое поле оставляет его без изменений.':previousSaved?'Прежний ключ сохранён. Он не сбрасывается при изменении адреса.':'Ключ не сохранён';
     reuseKey.hidden=!(previousSaved&&!stored&&!key.value);
     if(health&&!endpointEditing)void refreshHealth();
-   }catch(e){if(ticket===keyTicket&&key.isConnected){key.placeholder=retained||stored?'•••••••• · сохранён':'Введи API-ключ';keyStatus.textContent=retained||stored?'Сохранённый ключ не изменён. '+e.message:'Не удалось проверить ключ: '+e.message}}
+   }catch(e){if(ticket===keyTicket&&key.isConnected){key.placeholder=retained||stored?'•••••••• · сохранён':'Введи API-ключ';keyStatus.textContent=retained||stored?'Сохранённый ключ не изменён. '+e.message:'Не удалось проверить ключ: '+e.message}}finally{stabilityMark('connection:key-done')}
   }
   async function saveEnteredKey(){
    const secret=key.value,address=endpoint.value.trim();if(!secret)throw Error('Введи API-ключ');
@@ -198,8 +199,8 @@ export function mountConnections(parent,story){
   }
   async function refreshHealth(force=false){
    if(!root.isConnected||endpointEditing||!endpoint.value||(!stored&&!key.value&&!keyless.checked))return;
-   const scope=catalogScope(endpoint.value,discovery.value),ticket=++healthTicket;if(!scope)return;const inputKey=key.value;pulse.disabled=true;
-   try{const r=await fetch('/api/models/health',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:inputKey,profileId:stored?draftId:undefined,keyless:keyless.checked,force:force===true}),signal:AbortSignal.timeout(15000)});const v=await r.json();if(ticket!==healthTicket||scope!==catalogScope(endpoint.value,discovery.value)||inputKey!==key.value||!picker.isConnected)return;health=r.ok?v:{status:'unavailable',rows:[],local:[]};paint()}catch(e){if(ticket===healthTicket&&picker.isConnected){health={status:'unavailable',rows:[],local:[]};paint()}}finally{if(ticket===healthTicket)pulse.disabled=false}
+   const scope=catalogScope(endpoint.value,discovery.value),ticket=++healthTicket;if(!scope)return;const inputKey=key.value;pulse.disabled=true;stabilityMark('connection:health');
+   try{const r=await fetch('/api/models/health',{method:'POST',headers:{'Content-Type':'application/json','X-Starlight-Import':'1'},body:JSON.stringify({endpoint:endpoint.value,key:inputKey,profileId:stored?draftId:undefined,keyless:keyless.checked,force:force===true}),signal:AbortSignal.timeout(15000)});const v=await r.json();if(ticket!==healthTicket||scope!==catalogScope(endpoint.value,discovery.value)||inputKey!==key.value||!picker.isConnected)return;health=r.ok?v:{status:'unavailable',rows:[],local:[]};paint()}catch(e){if(ticket===healthTicket&&picker.isConnected){health={status:'unavailable',rows:[],local:[]};paint()}}finally{stabilityMark('connection:health-done');if(ticket===healthTicket)pulse.disabled=false}
   }
   const entry=()=>catalogs[catalogScope(endpoint.value,discovery.value)]??{models:[],pins:[],errors:[]};
   function routeProtocol(m){return m?.protocol==='gemini'?'Native Gemini':m?.protocol==='anthropic'?'Native Anthropic':'OpenAI-compatible'}
