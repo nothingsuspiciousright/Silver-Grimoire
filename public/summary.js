@@ -1,6 +1,6 @@
 import {panelPaint} from './loading.js';
 import {currentStory,saveMemory,adoptMemoryRevision,saveSpectrum} from './narrative.js';
-import {auxiliaryProfiles,auxiliaryConnection,selectedConnection} from './connections.js';
+import {auxiliaryProfiles,auxiliaryConnection,selectedConnection,globalPromptPostProcessing} from './connections.js';
 const el=(tag,cls,t)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(t!==undefined)n.textContent=t;return n};
 const headers={'Content-Type':'application/json','X-Starlight-Import':'1'},KEY='starlight-summary-settings-v1';
 function readPrefs(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch{return {}}}
@@ -44,7 +44,7 @@ export function mountSummary(parent,openProfiles,openLegacy){
   button(profiles,'Удалить API-пресет',run(async()=>{const p=prefs.micro.find(p=>p.id===micro.value);if(!p||!confirm('Удалить профиль, предназначенный только для Summary?'))return;await json('/api/credentials',{op:'clear',id:p.id});prefs.micro=prefs.micro.filter(x=>x.id!==p.id);if(prefs.profile==='micro:'+p.id)prefs.profile='';persist();await load()}));
   button(profiles,'Управление сохранёнными подключениями',()=>{if(!busy)openProfiles?.()});
   note(profiles,'Профили Summary не изменяют RP-подключение. Ключи хранятся отдельно на локальном сервере и не попадают в экспорт браузера.');
-  function chosen(){if(profile.value.startsWith('micro:')){const p=prefs.micro.find(p=>p.id===profile.value.slice(6));return p?{...p,profileId:p.id,key:'',media:false}:null}return profile.value?auxiliaryConnection(profile.value):selectedConnection(story.id)}
+  function chosen(){if(profile.value.startsWith('micro:')){const p=prefs.micro.find(p=>p.id===profile.value.slice(6));return p?{...p,promptPostProcessing:globalPromptPostProcessing(),profileId:p.id,key:'',media:false}:null}return profile.value?auxiliaryConnection(profile.value):selectedConnection(story.id)}
   button(profiles,'Проверить подключение',run(async()=>{const connection=chosen();if(!connection)throw Error('Выбери сохранённое подключение');if(!confirm('Отправить небольшой тестовый запрос без данных истории?'))return;const r=await json('/api/summary',{op:'test',connection});report('✧ Подключение работает · '+r.model)}));
   const book=section(body,'Текущая книга памяти');
   const current=field(book,'Текущая книга памяти',active?.text??'','textarea');current.placeholder='Здесь появится сгенерированный Summary…';

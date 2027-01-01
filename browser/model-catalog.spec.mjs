@@ -71,10 +71,17 @@ test('compact model rows show distinct IDs only and expand health details inline
  const dot=row.getByRole('button',{name:'Статус neon'});await dot.click();await expect(row.locator('.model-health-detail')).toContainText('HTTP 200');await expect(dot).toHaveAttribute('aria-expanded','true');await dot.click();await expect(row.locator('.model-health-detail')).toBeHidden();
 });
 
-test('Prompt Post-Processing is saved per connection and survives reload',async({page})=>{
+test('Prompt Post-Processing is one global choice across profiles, auxiliary requests, new drafts and reload',async({page})=>{
+ const first='10000000-0000-4000-8000-000000000011',second='10000000-0000-4000-8000-000000000012';
+ await page.addInitScript(([first,second])=>{if(!localStorage.getItem('starlight-connections-v1'))localStorage.setItem('starlight-connections-v1',JSON.stringify({profiles:[{id:first,name:'First',model:'fixture-one',endpoint:'https://example.invalid/v1',keyless:true,promptPostProcessing:'merge'},{id:second,name:'Second',model:'fixture-two',endpoint:'https://example.invalid/v1',keyless:true,promptPostProcessing:'none'}],selected:first,stories:{}}))},[first,second]);
  await page.goto('/');await page.locator('.header-actions > [data-panel="providers"]').click();
- await page.getByLabel('Название подключения').fill('Role formatting fixture');await page.getByLabel('Базовый URL API').fill('https://example.invalid/v1');await page.getByLabel('ID модели').fill('fixture');await page.getByLabel('Сервер без API-ключа').check();
- const mode=page.getByLabel('Prompt Post-Processing',{exact:true});await mode.selectOption('strict');await expect(page.getByRole('button',{name:'Сохранить подключение',exact:true})).toHaveCount(0);await expect(page.locator('.connection-save-status')).toContainText('сохранён');await page.reload();await page.locator('.header-actions > [data-panel="providers"]').click();await expect(mode).toHaveValue('strict');
+ const mode=page.getByLabel('Prompt Post-Processing',{exact:true}),pick=page.getByLabel('Профиль подключения',{exact:true});
+ await expect(mode).toHaveValue('merge');await mode.selectOption('strict');
+ await expect.poll(()=>page.evaluate(()=>localStorage.getItem('starlight-prompt-post-processing-v1'))).toBe('strict');
+ await pick.selectOption(second);await expect(page.getByLabel('ID модели')).toHaveValue('fixture-two');await expect(mode).toHaveValue('strict');
+ const actual=await page.evaluate(async first=>{const c=await import('/connections.js');return [c.selectedConnection().promptPostProcessing,c.auxiliaryConnection(first).promptPostProcessing,c.chronicleConnection('@current').promptPostProcessing]},first);expect(actual).toEqual(['strict','strict','strict']);
+ await pick.selectOption('__new__');await expect(mode).toHaveValue('strict');await mode.selectOption('semi'); // even an incomplete profile does not make the global save depend on its key
+ await pick.selectOption(first);await expect(mode).toHaveValue('semi');await page.reload();await page.locator('.header-actions > [data-panel="providers"]').click();await expect(mode).toHaveValue('semi');
 });
 
 isolatedTest('Generation options persist in the built-in preset rather than connection profiles',async({page})=>{

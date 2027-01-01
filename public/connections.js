@@ -2,7 +2,7 @@ import {localReadSignal,localReadError,createReadSlot} from './local-read.js';
 import {stabilityMark} from './stability-trace.js';
 import {createIdentityAutosave,hasPendingIdentityEdits,flushIdentityEdits} from './identity-autosave.js';
 import {panelPaint} from './loading.js';
-import {profilePromptMode} from './prompt-transport.js';
+import {profilePromptMode,readGlobalPromptMode,writeGlobalPromptMode} from './prompt-transport.js';
 import {generationKey,withGenerationOptions} from './preset-generation.js';
 import {geminiSafetySettings,geminiSafetyThresholds,geminiSafetyPolicy} from './gemini-safety.js';
 // Non-secret profiles in browser; secrets are write-only through the local server.
@@ -12,6 +12,9 @@ function sameOrigin(a,b){try{return new URL(a).origin===new URL(b).origin}catch{
 function sameHost(a,b){try{const x=new URL(a),y=new URL(b);return x.hostname===y.hostname&&x.protocol===y.protocol}catch{return false}}
 function read(){try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');return {profiles:Array.isArray(v.profiles)?v.profiles.filter(p=>p&&typeof p.id==='string'&&typeof p.endpoint==='string'&&typeof p.model==='string').slice(0,30):[],geminiSafety:geminiSafetyPolicy(v.geminiSafety),showReasoning:v.showReasoning!==false,consoleTrace:v.consoleTrace===true,selected:v.selected??null,lastEdited:v.lastEdited??null,stories:v.stories&&typeof v.stories==='object'?v.stories:{}}}catch{return {profiles:[],geminiSafety:geminiSafetyPolicy(),showReasoning:true,consoleTrace:false,selected:null,lastEdited:null,stories:{}}}}
 let state=read();
+export function globalPromptPostProcessing(){const p=state.profiles.find(p=>p.id===state.selected),legacy=p?(p.promptPostProcessing??'preset'):undefined;let storage;try{storage=globalThis.localStorage}catch{}return readGlobalPromptMode(storage,legacy)}
+// Capture the original active profile before any new profile selection.
+globalPromptPostProcessing();
 function applyReasoningDisplay(){if(typeof document!=='undefined')document.documentElement.dataset.reasoningDisplay=state.showReasoning===false?'off':'on'}
 applyReasoningDisplay();
 const catalogKey='starlight-model-catalog-v1';let catalogs=null;
@@ -20,8 +23,8 @@ function saveCatalogs(){try{while(Object.keys(catalogs).length>12)delete catalog
 function catalogScope(value,mode){try{const u=new URL(value);let p=u.pathname.replace(/\/+$/,'').replace(/\/(?:chat\/completions|models)$/,'');if(mode==='proxy'||mode==='auto'&&(!p||/\/proxy(?:\/|$)/.test(p)))p=p.replace(/\/proxy(?:\/.*)?$/,'');return JSON.stringify([u.origin+p,mode])}catch{return ''}}
 function persist(next=state){try{localStorage.setItem(KEY,JSON.stringify(next))}catch{throw Error('Не удалось записать профиль в хранилище браузера. Настройки не сохранены.')}state=next;applyReasoningDisplay();document.dispatchEvent(new Event('starlight:connections'))}
 export function auxiliaryProfiles(){return state.profiles.map(({id,name,model})=>({id,name,model}))}
-export function auxiliaryConnection(id){const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:'',media:false,webSearch:false,requestReasoning:false,saveReasoning:false,verbosity:''}:null}
-export function selectedConnection(story){const id=state.selected;const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,promptPostProcessing:profilePromptMode(p.promptPostProcessing),inheritPresetSettings:p.inheritPresetSettings??(profilePromptMode(p.promptPostProcessing)==='preset'),geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:''}:null}
+export function auxiliaryConnection(id){const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,promptPostProcessing:globalPromptPostProcessing(),geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:'',media:false,webSearch:false,requestReasoning:false,saveReasoning:false,verbosity:''}:null}
+export function selectedConnection(story){const id=state.selected;const p=state.profiles.find(x=>x.id===id);return p?{...p,consoleTrace:state.consoleTrace===true,promptPostProcessing:globalPromptPostProcessing(),inheritPresetSettings:p.inheritPresetSettings??(profilePromptMode(p.promptPostProcessing)==='preset'),geminiSafety:geminiSafetyPolicy(state.geminiSafety),profileId:p.id,key:''}:null}
 export function consoleTraceEnabled(){return state.consoleTrace===true}
 export function setConsoleTrace(enabled){persist({...state,consoleTrace:enabled===true})}
 export function reasoningDisplayEnabled(){return state.showReasoning!==false}
@@ -57,7 +60,7 @@ export function mountConnections(parent,story){
  const root=el('section','spectrum-view'),status=el('p','library-status'),body=el('div','connection-body');root.append(status,body);parent.append(root);
  const say=t=>status.textContent=t;
  root.starlightDirty=hasPendingIdentityEdits;root.starlightFlush=flushIdentityEdits;
- const blank=()=>({id:null,name:'Новый профиль',endpoint:'',model:'',stream:true,media:false,usage:false,keyless:false,reasoning:'',discoveryMode:'auto',adaptSystem:false,promptPostProcessing:'preset',inheritPresetSettings:true,temperature:'',top_p:'',frequency_penalty:'',presence_penalty:''});
+ const blank=()=>({id:null,name:'Новый профиль',endpoint:'',model:'',stream:true,media:false,usage:false,keyless:false,reasoning:'',discoveryMode:'auto',adaptSystem:false,inheritPresetSettings:true,temperature:'',top_p:'',frequency_penalty:'',presence_penalty:''});
  let cancelPanelReads=()=>{};
  function render(id){
   cancelPanelReads();const keyRead=createReadSlot(),healthRead=createReadSlot();cancelPanelReads=()=>{keyRead.cancel();healthRead.cancel()};
@@ -67,6 +70,10 @@ export function mountConnections(parent,story){
   const activeLabel=el('p','panel-note');
   function updateActive(){const a=selectedConnection(story?.id);activeLabel.textContent='Активный профиль: '+(a?.name??'ручной режим')+(a&&!a.keyless?' · ключ из профиля':'');}
   updateActive();body.append(activeLabel);
+  const post=select(body,'Prompt Post-Processing',[['preset','Как в пресете SillyTavern'],['none','None · исходные роли'],['merge','Объединять соседние сообщения одинаковых ролей'],['semi','Полустрогий · чередующиеся роли'],['strict','Строгий · пользователь первым, затем чередование ролей'],['single','Одно сообщение пользователя']],globalPromptPostProcessing());
+  const postStatus=el('p','panel-note','Общий режим для всех подключений, моделей и запросов памяти. При выборе «Как в пресете» RP наследует его формат, вспомогательные запросы без RP-пресета используют None.');body.append(postStatus);
+  post.onfocus=()=>{post.value=globalPromptPostProcessing()};
+  post.onchange=()=>{try{writeGlobalPromptMode(localStorage,post.value);postStatus.textContent='✧ Общий формат сохранён для всех подключений и памяти.';document.dispatchEvent(new Event('starlight:connections'))}catch{post.value=globalPromptPostProcessing();postStatus.textContent='Не удалось сохранить общий формат. Прежний выбор не изменён.'}};
    const safetyPanel=el('details','connection-help panel-card');safetyPanel.append(el('summary','','Gemini · Safety Settings'),el('p','panel-note','Общие пороги для всех native Gemini-подключений, включая новые модели и вспомогательные запросы. Встроенные ограничения Google остаются активными.'));body.append(safetyPanel);
    const safetyLabels=['Блокировать большинство · низкий уровень и выше','Блокировать часть · средний уровень и выше','Блокировать только высокий уровень','Off'];
    const safetyInputs=geminiSafetySettings(state.geminiSafety).map(({category,threshold})=>[category,select(safetyPanel,category.replace('HARM_CATEGORY_','').replaceAll('_',' '),geminiSafetyThresholds.map((t,i)=>[t,safetyLabels[i]]),threshold)]);
@@ -145,8 +152,7 @@ export function mountConnections(parent,story){
   const keyless=field(card,'Сервер без API-ключа',profile.keyless===true,'checkbox');
   const adapt=field(card,'Разрешить преобразование внутренних system-блоков для native API',profile.adaptSystem===true,'checkbox');
  card.append(el('p','panel-note','Gemini и Anthropic не поддерживают произвольные system-роли внутри истории. Без разрешения несовместимый запрос остановится до отправки; с разрешением такие блоки станут явно помеченным user-текстом. При None OpenAI-compatible маршрут сохраняет роли.'));
- const post=select(card,'Prompt Post-Processing',[['preset','Как в пресете SillyTavern'],['none','None · исходные роли'],['merge','Объединять соседние сообщения одинаковых ролей'],['semi','Полустрогий · чередующиеся роли'],['strict','Строгий · пользователь первым, затем чередование ролей'],['single','Одно сообщение пользователя']],profilePromptMode(profile.promptPostProcessing));
- card.append(el('p','panel-note','Режим задаёт формат сообщений. Модель задаёт профиль подключения.'));
+
   card.append(el('p','panel-note','Параметры генерации настраиваются в Prompt Engine · активный пресет.'));
   const saveStatus=el('p','panel-note');
   let saving=false,keyRevision=0;
@@ -154,7 +160,7 @@ export function mountConnections(parent,story){
     const u=new URL(endpoint.value.trim());if(u.username||u.password||u.search||u.hash||!(u.protocol==='https:'||u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)))throw Error('Нужен HTTPS или локальный HTTP');
     if(!name.value.trim()||!model.value.trim())throw Error('Укажи название и ID модели');if(!profile.id&&state.profiles.length>=30)throw Error('До 30 профилей');
     // Keep legacy request values for auxiliary calls and presets not yet migrated.
-    const v={...profile,id:draftId,name:name.value.trim().slice(0,160),endpoint:u.toString(),model:model.value.trim().slice(0,200),consoleTrace:false,keyless:keyless.checked,discoveryMode:discovery.value,adaptSystem:adapt.checked,promptPostProcessing:post.value};delete v.selection;
+    const v={...profile,id:draftId,name:name.value.trim().slice(0,160),endpoint:u.toString(),model:model.value.trim().slice(0,200),consoleTrace:false,keyless:keyless.checked,discoveryMode:discovery.value,adaptSystem:adapt.checked};delete v.selection;
     if(selection&&selection.id===v.model)v.selection={id:selection.id,name:selection.name,route:selection.route,label:selection.label,protocol:selection.protocol,base:selection.base,key:selection.key};
     return {v,keyRevision};
   }
@@ -262,7 +268,7 @@ export function mountConnections(parent,story){
   }
   showSelection();paint();if(profile.keyless)void refreshHealth();
   for(const input of [name,endpoint,model])input.addEventListener('input',()=>changed());
-  for(const input of [discovery,keyless,adapt,post])input.addEventListener('change',()=>changed(true));
+  for(const input of [discovery,keyless,adapt])input.addEventListener('change',()=>changed(true));
   key.addEventListener('input',()=>{keyRead.cancel();keyRevision++;keyTicket++;keyStatus.textContent=key.value?'Новый ключ ещё не сохранён':'Проверяю хранилище ключей…';if(!key.value)void checkKey()});
   key.addEventListener('change',()=>changed(true));
   model.addEventListener('change',()=>changed(true));

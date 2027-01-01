@@ -9,7 +9,7 @@ export function pushCheckpoint(record,value){
 
 // Browser-global preferences only. Per-story appearance and memory profile
 // keys are intentionally not rolled back by a library checkpoint.
-export const checkpointKeys=Object.freeze(['starlight-workspace-v1','starlight-appearance-v1','starlight-theme-profiles-v1','starlight-quick-replies-enabled','starlight-recent-message-limit','starlight-poetic-streaming-v1','starlight-reading-mode','starlight-atmosphere-v1','starlight-soundscape-v1','starlight-summary-settings-v1','starlight-home-guardian-v1']);
+export const checkpointKeys=Object.freeze(['starlight-workspace-v1','starlight-appearance-v1','starlight-theme-profiles-v1','starlight-quick-replies-enabled','starlight-recent-message-limit','starlight-poetic-streaming-v1','starlight-reading-mode','starlight-atmosphere-v1','starlight-soundscape-v1','starlight-summary-settings-v1','starlight-home-guardian-v1','starlight-prompt-post-processing-v1']);
 export const checkpointKey=scope=>scope+':global';
 export function globalizeCheckpoint(value,scope){
  if(value?.schema!==1||value.scope!==scope||!Object.hasOwn(value,'shared')||!Object.hasOwn(value,'chronicle')||!value.regex||!value.browser||!Array.isArray(value.presets)||!Number.isFinite(Date.parse(value.createdAt)))return null;

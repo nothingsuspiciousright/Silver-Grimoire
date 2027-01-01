@@ -845,7 +845,7 @@ test('recovery of local incomplete chronology uses the later timeline instead of
  const counter={method:'fixture',measure:async messages=>messages.reduce((n,m)=>n+m.content.length,0)};
  const p=await buildAuditInput({async *contextRows(){yield* rows}},{story:'s',context:100000,maxOutput:16000},counter,record);
  const data=JSON.parse(p.messages[1].content);
- assert.deepEqual(p.candidates.map(c=>c.id),['parcel']);assert.equal(p.remaining,1);
+ assert.deepEqual(p.candidates.map(c=>c.id),['parcel','other']);assert.equal(p.remaining,0);
  assert.deepEqual(p.omitted,[]);
  assert.match(data.records.find(r=>r.message===2).text,/Ada returned the parcel\./);
  assert.equal(data.candidates[0].recovery,true);
@@ -888,7 +888,44 @@ test('dated obligation recovery selects complete later chronology immediately ev
  const c={...candidate(1,'Ada offered the atlas Friday.','Ada promised to lend Bea the atlas Friday.',{kind:'anima',category:'obligation',slot:'obligation:atlas',due:'Friday',hidden:true,knows:['Ada','Bea']}),id:'due',origin:'model',source:refs[0],citationRepair:[refs[0].id],recoveryPending:true,recoveryReason:'State or permission proof was not supplied in original prose'};
  const other={...candidate(1,'Ada promised Bea to lend the atlas Friday.','Ada spoke to Bea.'),id:'other',origin:'model',source:refs[0],knows:[],recoveryPending:true,recoveryReason:'Check exact evidence'};
  const p=await buildAuditInput({async *contextRows(){yield*rows}},{story:'s',context:100000,maxOutput:16000},{method:'fixture',measure:async m=>Math.ceil(JSON.stringify(m).length/3)},{revision:1,messages:2,memory:{candidates:[c,other],facts:[],entities:[]}});
- const data=JSON.parse(p.messages[1].content);assert.deepEqual(p.candidates.map(c=>c.id),['due']);assert.deepEqual(p.omitted,[]);assert.equal(p.remaining,1);
+ const data=JSON.parse(p.messages[1].content);assert.deepEqual(p.candidates.map(c=>c.id),['due','other']);assert.deepEqual(p.omitted,[]);assert.equal(p.remaining,0);
  assert.equal(data.records.find(r=>r.message===2).partial,undefined);
  const original=data.evidence.find(e=>e.message===1);assert.equal(original.original.complete,true);assert(original.proofSpans.length);
+});
+
+test('tight chronology packet compacts only generic retrieval hints and may fill spare budget with a separately proved restricted candidate',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const {resolveAuditProof}=await import('../lib/audit-source-packet.js');
+ const refs=Array.from({length:5},(_,i)=>({id:'s'+(i+1),hash:'hash'+(i+1)}));
+ const known='Ada received the silver parcel earlier.';
+ const generic='The silver parcel was mentioned beside the large wooden table.';
+ const original1='Earlier conversation. '+('Background detail. '.repeat(400))+known;
+ const original2='Optional scene. '+('Long narrative detail. '.repeat(400))+generic;
+ const primary='Ada took the silver parcel.';
+ const secret='I hid the second map in the cabinet.';
+ const response='Bea said, "I understand; the second map is in the cabinet." Ada returned the silver parcel.';
+ const rows=[{mes:'<ru>'+original1+'</ru><en>'+known+'</en>',_memoryRef:refs[0]},{mes:'<ru>'+original2+'</ru><en>'+generic+'</en>',_memoryRef:refs[1]},
+ {mes:'<ru>'+primary+'</ru><en>'+primary+'</en>',_memoryRef:refs[2]},
+ {mes:secret,is_user:true,_memoryRef:refs[3]},
+ {mes:'<ru>'+response+'</ru>',_memoryRef:refs[4]}];
+ const base={origin:'model',scope:'current',recoveryPending:true,hidden:true,knows:['Ada']};
+ const state={...base,id:'state',kind:'anima',category:'object',slot:'object:parcel:custody',message:3,source:refs[2],quote:primary,text:'Ada took the silver parcel.',recoveryReason:'Incomplete later timeline; verify the silver parcel custody'};
+ const other={...base,id:'secret',kind:'genesis',category:'secret',message:4,source:refs[3],quote:secret,text:'Ada told Bea she hid the second map in the cabinet.',knows:['Ada','Bea'],recoveryReason:'Secret requires an explicit restricted verdict'};
+ const earlier={...base,id:'earlier',kind:'anima',category:'object',slot:state.slot,message:1,source:refs[0],quote:known,text:known,recoveryPending:false};
+ const record={revision:1,messages:rows.length,memory:{candidates:[state,other],facts:[earlier],entities:[]}};
+ const narrative={async *contextRows(){yield* rows}};
+ let refuseSupplement=false;
+ const counter={method:'fixture',measure:async m=>{const p=JSON.parse(m[1].content);const generic=p.evidence.find(e=>e.message===2);if(!generic||generic.original?.complete!==false)return 90000;if(refuseSupplement&&p.candidates.some(c=>c.id==='secret'))return 90000;return 50000;}};
+ const body={story:'fixture',context:100000,maxOutput:16000};
+ const p=await buildAuditInput(narrative,body,counter,record),packet=JSON.parse(p.messages[1].content);
+ assert.deepEqual(p.candidates.map(c=>c.id),['state','secret']);assert.match(p.budget.format,/compact-hints|tight-hints/);assert.deepEqual(p.omitted,[]);
+ assert.deepEqual(packet.records.map(r=>r.message),[3,4,5]);assert(packet.records.every(r=>!r.partial));
+ assert.equal(packet.evidence.find(e=>e.message===1).original.complete,true);assert.equal(packet.evidence.find(e=>e.message===1).original.text,original1);
+ assert.equal(packet.evidence.find(e=>e.message===2).original.complete,false);
+ assert(packet.evidence.find(e=>e.message===2).original.excerpts.every(e=>original2.slice(e.from,e.to)===e.text));
+ for(const [message,text] of [[3,primary],[4,secret],[5,response]]){const evidence=packet.evidence.find(e=>e.message===message)?.original,record=packet.records.find(r=>r.message===message);assert(evidence?.complete&&evidence.text===text||record?.sourceKind==='original'&&!record.partial&&record.text===text);assert.deepEqual(resolveAuditProof(p.proofPacket,{message,quote:text},p.proofOriginals),{message,quote:text});}
+ assert.deepEqual(packet.candidates.map(c=>[c.id,c.hidden,c.knows]),[['state',true,['Ada']],['secret',true,['Ada','Bea']]]);assert.equal(packet.existing.find(c=>c.id==='earlier').quote,known);
+ assert.deepEqual(resolveAuditProof(p.proofPacket,{message:5,quote:'Ada returned the silver parcel.'},p.proofOriginals),{message:5,quote:'Ada returned the silver parcel.'});assert.equal(resolveAuditProof(p.proofPacket,{message:5,quote:'Ada gave the parcel away.'},p.proofOriginals),null);
+ // The chronology lane is never displaced or truncated just to fit the extra.
+ refuseSupplement=true;const tight=await buildAuditInput(narrative,body,counter,record);assert.deepEqual(tight.candidates.map(c=>c.id),['state']);assert.deepEqual(tight.omitted,[]);assert.equal(tight.remaining,1);
 });

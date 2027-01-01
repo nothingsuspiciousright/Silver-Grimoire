@@ -2,6 +2,20 @@
 
 
 export const promptModes = ['none', 'merge', 'semi', 'strict', 'single'];
+export const GLOBAL_PROMPT_MODE_KEY='starlight-prompt-post-processing-v1';
+
+// Separate from profile autosaves (including stale tabs). Migrate exactly
+// once from the currently active legacy profile, then only an explicit global
+// choice changes the transport format. Undefined is legacy preset inheritance.
+export function readGlobalPromptMode(storage,legacyMode){
+ let fallback='preset';try{fallback=profilePromptMode(legacyMode)}catch{}
+ try{const saved=storage?.getItem(GLOBAL_PROMPT_MODE_KEY);if(saved!==null&&saved!==undefined){try{return profilePromptMode(saved)}catch{}}
+  if(legacyMode!==undefined)storage?.setItem(GLOBAL_PROMPT_MODE_KEY,fallback);
+ }catch{/* read-only storage: keep legacy/default without inventing a save */}
+ return fallback;
+}
+export function writeGlobalPromptMode(storage,value){const mode=profilePromptMode(value);storage.setItem(GLOBAL_PROMPT_MODE_KEY,mode);return mode;}
+
 
 export function normalizePromptMode(value, presetValue, Failure=Error) {
  if (value === 'preset') value = presetValue;
