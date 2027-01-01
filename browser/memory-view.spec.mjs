@@ -49,7 +49,8 @@ test('saved volume retries stay in advanced controls alongside a usable quaranti
  await page.locator('#orbit-toggle').click();
  await page.locator('#orbit-menu [data-panel=memory]').click();
  const panel=page.locator('.chronicle-dashboard');
- await expect(panel.getByRole('button',{name:/Разобрать карантин · 17/})).toBeVisible();
+ await expect(panel.getByRole('button',{name:/(?:Проверить|Разобрать) карантин · 17/})).toHaveCount(1);
+ await expect(panel.getByRole('button',{name:/(?:Проверить|Разобрать) карантин · 17/})).toBeVisible();
  await expect(panel.locator('.chronicle-status')).toBeHidden();
  await expect(panel).not.toContainText('Повторить проверку источников');
  await expect(panel).not.toContainText('59 сообщ.');

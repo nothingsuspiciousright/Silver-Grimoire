@@ -120,7 +120,7 @@ export function auditShortcutState(pending,{busy=false,blocked=false,completed=f
 }
 
 export function recoveryShortcutState(pending,{resume=true,busy=false,blocked=false}={}){
- return {label:(busy?'✧ Восстановление… · осталось ':resume?'✦ Продолжить восстановление · ':'✦ Восстановить карантин · ')+pending,disabled:!!(busy||blocked||pending<=0),running:!!busy};
+ return {label:(busy?'✧ Проверка карантина… · осталось ':resume?'✦ Продолжить проверку · ':'✦ Проверить карантин · ')+pending,disabled:!!(busy||blocked||pending<=0),running:!!busy};
 }
 
 // Browser-local paid-operation guard, scoped to a story and exact pending

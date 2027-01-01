@@ -822,9 +822,19 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
    const recoveryPending=pendingRecovery,recoverable=quarantined.filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima','unclassified'].includes(c.kind)||c.kind==='entity'&&c.nominaProof));
    if(!auditReceipt&&shared&&auditorSetting()!=='manual'&&s.mode==='chronicle'&&!s.memoryPaused&&!remoteStatus?.busy&&!jobState?.error&&(recoveryPending.length||!pendingAudit.length&&recoverable.length)){
     const recover=run(async()=>{
+     let toReview=recoverable.length;
+     if(!recoveryPending.length){
+      // Try only source-bound local maintenance first. This cannot queue
+      // an audit or send anything to an API, even when no profile is set.
+      operation={text:'Карантин · локальная проверка',stopping:false};outcome=null;syncOverview();
+      story=await saveMemory(story,{type:'evidence-rescue-exact'});if(!same())return;
+      const fresh=await load(false,true);if(!fresh)return;
+      toReview=(fresh.memory.evidenceQuarantine??[]).filter(c=>c.origin==='model'&&['quarantine','reject'].includes(c.audit?.status)&&(['genesis','anima','unclassified'].includes(c.kind)||c.kind==='entity'&&c.nominaProof)).length;
+      if(!toReview){status.textContent='✧ Локальная проверка завершена · без API'+(fresh.memory.evidenceQuarantine?.length?' · ручных записей '+fresh.memory.evidenceQuarantine.length:' · карантин пуст');storedStatus=status.textContent;return}
+     }
      const connection=chronicleConnection(shared.profile.value,story.id);
      if(!connection){revealStatus(true);throw Error('Выбери профиль API для Хроники.')}
-     if(!confirm('Astral Recovery: сверить по указанным оригиналам '+(recoveryPending.length||recoverable.length)+' записей по архиву? При нехватке контекста реплики добавятся ближайшие оригинальные сообщения. Отправляется максимально большой пакет. Разрешить следующие платные пакеты только при успешном уменьшении числа оставшихся записей? Ошибка или отсутствие прогресса остановит проверку.'))return;
+     if(!confirm('Карантин: '+(recoveryPending.length||toReview)+' записей требуют независимой проверки. Отправить платный запрос по оригиналам? Следующие пакеты только при успешном прогрессе; ошибка или отсутствие прогресса остановит проверку.'))return;
      if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
      reviewing=false;
      operation={text:'Astral Recovery · подготовка оригиналов',stopping:false};outcome=null;syncOverview();revealStatus(true);
@@ -924,16 +934,9 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      if(reviewing&&dashboardActions)dashboardActions.after(q);
     }
     note(q,'Сначала свежие события · по номеру исходного сообщения.');
-    note(q,ready?'Аудит завершён. Подтверди или отклони записи вручную. Это не требует API. Непроверенные сведения остаются вне контекста.':'Ручные решения доступны после завершения всех пакетов аудита.');note(q,'Сначала свежие события · от последних сообщений к первым.');
+    note(q,ready?'Ручная проверка необязательна. Непроверенные сведения остаются вне контекста; поддержанные записи сохраняются.':'Ручные решения доступны после завершения всех пакетов аудита.');
     if(quarantined.some(c=>c.audit?.status==='quarantine'&&c.auditPolicy!==5))button(q,'✦ Rescue legacy candidates · без API',run(async()=>{if(!confirm('Вернуть старые Genesis/Anima на проверку по новым правилам, включая частные договорённости и доказательства поздних изменений? Том не изменится. Повторный аудит расходует квоту; сущности не возвращаются.'))return;story=await saveMemory(story,{type:'evidence-requeue-history'});await load();status.textContent='✧ Старые кандидаты подготовлены · следующий аудит исправит подтверждённую часть'}));
-    const technical=quarantined.filter(c=>c.audit?.status==='quarantine'&&c.origin==='model'&&(c.kind==='entity'&&c.nominaProof&&c.audit.reason?.startsWith('Nomina: name overlap · ')||c.category==='quote'&&/narration|spoken words|exact original words/i.test(c.audit.reason??'')||['genesis','anima'].includes(c.kind)&&(/^(?:Public knowledge classification required;|State or permission proof was not supplied in original prose(?:;| \[)|Secret requires an explicit restricted verdict:|Restricted claim needs original evidence and explicit permissions:)/.test(c.audit.reason??'')||c.slot?.startsWith('condition:profile:')&&c.audit.reason?.startsWith('Personae: profile owner changed or missing')||c.kind==='anima'&&c.scope==='meanwhile'&&c.slot&&c.audit.reason?.startsWith('Historical conversion requires a main-timeline state and an explicit past assertion:'))));
-    if(ready&&technical.length)button(q,'✦ Astral Verdict Repair · '+technical.length,run(async()=>{
-     if(!confirm('Восстановить технически неполные вердикты? Подтверждённые варианты одного имени объединятся локально; прочие исправимые записи будут подготовлены к отдельному аудиту. Сейчас API не вызывается.'))return;
-     if(!holdAuditConsent(localStorage,story.id))throw Error('Не удалось сохранить защиту платного запроса.');
-     story=await saveMemory(story,{type:'evidence-requeue-verdict-repair'});if(!same())return;
-     const fresh=await load();const results=fresh?.memory?.evidenceReport?.results??[];
-     const queued=results.filter(x=>x.status==='queued').length;status.textContent='✧ Verdict Repair · объединено '+results.filter(x=>x.status==='consolidated').length+' · подготовлено '+queued+' · оставлено '+results.filter(x=>x.status==='retained').length+(queued?' · запусти аудит вручную':'');
-    }));
+    note(q,'Локальные точные дубли и однозначные имена исправляются автоматически. Независимая повторная проверка нужна только там, где не хватает доказательств.');
     mountMemoryPages(q,quarantined,(c,page)=>{const d=details(page,(c.audit?.status==='reject'?'Отклонено аудитором':'На ручной проверке')+' · '+c.text.slice(0,80),'record:'+c.id);note(d,c.text);note(d,'Вердикт: '+(c.audit?.reason??'—'));note(d,'Источник: #'+(c.message??'—')+' · '+c.quote);note(d,'Модуль: '+c.kind+' · '+c.scope+(c.slot?' · '+c.slot:''));if(c.hidden)note(d,'HIDDEN · '+(c.knows?.join(', ')||'НЕТ ПОДТВЕРЖДЁННЫХ'));for(const x of c.support??[])note(d,'Доп. источник #'+x.message+' · '+x.quote);
      if(c.nominaProof)note(d,'Имя в оригинале · '+c.nominaProof.ruQuote);
      if(c.kind==='anima'&&c.slot?.startsWith('condition:psyche:'))note(d,'Если аудитор обнаружил лишь ситуативное чувство или сомнение, не обязательно превращать его в устойчивое состояние Anima. «Отклонить» убирает только неподтверждённого кандидата; оригинальная сцена и её заметки Psyche сохраняются. Повторная проверка нужна только при наличии новых доказательств.');
@@ -1090,7 +1093,7 @@ export function mountMemory(parent,mode,{background=false,onSettled=()=>{},onSta
      storedStatus='Ручная проверка · в карантине '+s.evidenceQuarantine.length;
      syncOverview();revealStatus();
     });
-    b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';
+    if(!quickAuditRecovery)b.dataset.memoryCheckpoint='true';b.dataset.memoryManual='true';
    }
    stopButton(dashboardActions,'Остановить запрос');
   }

@@ -159,6 +159,17 @@ test('slow home widgets never reopen the full-screen loader after startup, updat
  }
 });
 
+async function openManualQuarantine(page){
+ const direct=page.locator('.chronicle-dashboard').getByRole('button',{name:/Разобрать карантин/});
+ const recovery=page.locator('.chronicle-dashboard').getByRole('button',{name:/Проверить карантин/});
+ await expect(direct.or(recovery)).toBeVisible();
+ if(await recovery.isVisible()){
+  await expect(direct).toHaveCount(0);
+  const drawer=page.getByText('Расширенные настройки',{exact:true}).first();
+  if(!await drawer.evaluate(el=>el.parentElement.open))await drawer.click();
+ }
+ await page.getByRole('button',{name:/Разобрать карантин/}).click();
+}
 async function openQuarantine(page){
  await page.goto('/');
  const request=async(path,data)=>page.evaluate(async({path,data})=>{
@@ -177,7 +188,7 @@ async function openQuarantine(page){
  expect((await read()).evidenceQuarantine).toHaveLength(2);
  await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
- await page.getByRole('button',{name:/Разобрать карантин/}).click();
+ await openManualQuarantine(page);
  const status=page.locator('.chronicle-dashboard .chronicle-status');
  await expect(status).toContainText('Ручная проверка');
  await expect(status).toBeInViewport();
@@ -301,7 +312,7 @@ test('Nomina quarantine confirmation adds the two spelling variants to the exist
  await action({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Nomina: name overlap'}]});
  await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
- await page.getByRole('button',{name:/Разобрать карантин/}).click();
+ await openManualQuarantine(page);
  const card=page.locator('[data-memory-view-key="quarantine"] [data-memory-view-key="record:'+c.id+'"]');
  await card.locator('summary').first().click();
  const calls=[];page.on('request',r=>{if(/^\/api\/(evidence|chronicle)$/.test(new URL(r.url()).pathname)&&r.method()==='POST')calls.push(r.url())});
@@ -311,7 +322,7 @@ test('Nomina quarantine confirmation adds the two spelling variants to the exist
  const after=await read();expect(after.entities).toHaveLength(1);expect(after.entities[0].id).toBe(before.entities[0].id);expect(after.evidenceQuarantine).toEqual([]);expect(calls).toEqual([]);
 });
 
-test('Verdict Repair promotes an audited full name locally on the existing short card',async({page})=>{
+test('Verdict Repair automatically promotes an audited name on the same short card without a second confirmation',async({page})=>{
  await page.goto('/');
  const request=async(path,data)=>page.evaluate(async({path,data})=>{
   const r=await fetch('/api/'+path,{headers:{'X-Starlight-Import':'1','Content-Type':'application/json'},...(data?{method:'POST',body:JSON.stringify(data)}:{})});
@@ -332,10 +343,8 @@ test('Verdict Repair promotes an audited full name locally on the existing short
  await action({type:'evidence-audit',items:[{id:c.id,fingerprint:auditFingerprint(c),decision:'quarantine',reason:'Nomina: name overlap · Both spellings verified.'}]});
  await page.evaluate(async id=>{await (await import('/narrative.js')).openStory(id)},story.id);
  await page.locator('#orbit-toggle').click();await page.locator('#orbit-menu [data-panel=memory]').click();
- await page.getByRole('button',{name:/Разобрать карантин/}).click();
- const btn=page.getByRole('button',{name:/Astral Verdict Repair · 1/});await expect(btn).toBeVisible();
  const calls=[];page.on('request',r=>{if(/^\/api\/(evidence|chronicle)$/.test(new URL(r.url()).pathname)&&r.method()==='POST')calls.push(r.url())});
- page.once('dialog',d=>d.accept());await btn.click();
+ await expect(page.getByRole('button',{name:/Astral Verdict Repair/})).toHaveCount(0);
  await expect.poll(async()=>(await read()).entities.map(e=>[e.id,e.en,e.ru])).toEqual([[id,'Mira Vale','Мира Вейл']]);
  expect((await read()).evidenceQuarantine).toEqual([]);expect(calls).toEqual([]);
 });

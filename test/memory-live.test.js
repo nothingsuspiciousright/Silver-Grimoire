@@ -140,8 +140,8 @@ test('quarantine is sorted by newest story message before pagination without mut
 
 import {recoveryShortcutState} from '../public/memory-live.js';
 test('recovery shortcut explicitly resumes the remaining archive pass and disables while busy',()=>{
- assert.deepEqual(recoveryShortcutState(51),{label:'✦ Продолжить восстановление · 51',disabled:false,running:false});
- assert.deepEqual(recoveryShortcutState(56,{resume:false}),{label:'✦ Восстановить карантин · 56',disabled:false,running:false});
+ assert.deepEqual(recoveryShortcutState(51),{label:'✦ Продолжить проверку · 51',disabled:false,running:false});
+ assert.deepEqual(recoveryShortcutState(56,{resume:false}),{label:'✦ Проверить карантин · 56',disabled:false,running:false});
  assert.equal(recoveryShortcutState(51,{busy:true}).disabled,true);
  assert.equal(recoveryShortcutState(51,{blocked:true}).disabled,true);
  assert.equal(recoveryShortcutState(0).disabled,true);

@@ -865,3 +865,19 @@ test('chronology recovery selects a smaller complete batch before a larger trunc
  assert.equal(p.candidates.length,1);assert.equal(p.remaining,1);assert.deepEqual(p.omitted,[]);
  assert.match(JSON.parse(p.messages[1].content).records.find(r=>r.message===2).text,/Ada returned the parcel\./);
 });
+
+test('rich audit retains the complete long cited original for restricted and mutable claims when it fits',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const quote='Witness Ada explicitly knew the silver key was hidden.';
+ const original='Opening context. '+('Earlier detail. '.repeat(470))+quote+(' Later detail.'.repeat(470))+' Exit context.';
+ const row={mes:'<ru>'+original+'</ru><en>'+quote+'</en>',_memoryRef:{id:'long',hash:'selected'}};
+ const a={...candidate(1,quote,quote,{hidden:true,category:'secret',knows:['Ada']}),id:'hidden',origin:'model',source:row._memoryRef};
+ const b={...candidate(1,quote,'The key was last known to be hidden.',{category:'object',kind:'anima',slot:'object:silver-key:location',hidden:true,knows:['Ada']}),id:'state',origin:'model',source:row._memoryRef};
+ const counter={method:'fixture',measure:async m=>Math.ceil(JSON.stringify(m).length/3)},record={revision:1,messages:1,memory:{candidates:[a,b],facts:[],entities:[]}};
+ const result=await buildAuditInput({async *contextRows(){yield row}},{story:'s',context:100000,maxOutput:8192},counter,record);
+ const data=JSON.parse(result.messages[1].content);
+ assert.equal(result.candidates.length,2);
+ assert.equal(data.evidence[0].original.complete,true);
+ assert.equal(data.evidence[0].original.text,original);
+ assert(result.budget.estimated<=result.budget.inputLimit);
+});

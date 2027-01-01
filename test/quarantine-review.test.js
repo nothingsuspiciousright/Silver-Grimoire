@@ -309,3 +309,37 @@ test('recovery state transition accepts exact support only before its independen
  const c=s.candidates[0];await evidenceAction(s,{type:'evidence-audit',items:[{...audit(c,'approve'),privacy:'public',replacement:'Ada handed Ben the written recipe.',historyOnly:true,lifecycle:'fulfilled',stateProof:{message:3,quote:rows[2].mes},supportProof:[{message:1,quote:rows[0].mes},{message:2,quote:rows[1].mes},{message:3,quote:rows[2].mes}]}]},refs,localRead);
  assert.equal(s.facts.length,1,JSON.stringify(s.evidenceReport));const f=s.facts[0];assert.equal(f.message,3);assert.equal(f.lifecycle,'fulfilled');assert.deepEqual(f.support.map(p=>p.message),[1,2]);assert.equal(f.quote,rows[2].mes);
 });
+
+test('free verdict repair archives already rejected exact annotation and same-name marker without granting knowledge or queuing API',async()=>{
+ const annotation='Ada privately worried about the atlas.';
+ const marker={source:'self',kind:'real-name',canonical:'Milo',variant:'Milo',giver:'Ada',giverRole:'speaker',quote:'Milo is my rabbit.',hidden:true,knows:['Ada','Bea'],scope:'current',lang:'en'};
+ const rows=[
+  {mes:'<ru>Ada looked uneasy.</ru>\n<!--SC_MEMORY\nINTERIOR [PRIVATE | owner: Ada | known: Ada]: '+annotation+'\n-->\n<en><details closed><summary>recap</summary>They spoke.</details></en>'},
+  {mes:'<ru>Milo is my rabbit.</ru>\n<!--SC_MEMORY\nNOMINA '+JSON.stringify(marker)+'\n-->\n<en><details closed><summary>recap</summary>Ada introduced Milo.</details></en>'},
+  {mes:'Bea found the atlas.'}
+ ];
+ const rr=rows.map((_,i)=>({id:'repair-'+i,hash:'source-'+i})),read=async r=>rows[rr.findIndex(x=>x.id===r.id)];
+ const common={kind:'genesis',scope:'current',hidden:true,origin:'model',slot:'',due:'',audit:{status:'reject'}};
+ const a={...common,id:'annotation',category:'condition',message:1,source:rr[0],quote:annotation,text:'Ada was worried about the atlas.',knows:['Ada']};
+ const b={...common,id:'same-name',category:'secret',message:2,source:rr[1],quote:marker.quote,text:'Ada disclosed the real name of Milo as "Milo"',knows:marker.knows};
+ const other={...a,id:'wrong-owner',knows:['Bea']},unresolved={...b,id:'model-uncertain',audit:{status:'quarantine'}};
+ const s={...emptyMemory(),mode:'chronicle',evidenceQuarantine:[a,b,other,unresolved],candidates:[]};
+ const stale=structuredClone(s);await evidenceAction(stale,{type:'evidence-rescue-exact'},rr.map(r=>({...r,hash:'changed'})),read);
+ assert.equal(stale.evidenceQuarantine.length,4);
+ await evidenceAction(s,{type:'evidence-rescue-exact'},rr,read);
+ assert.deepEqual(s.evidenceQuarantine.map(c=>c.id),['wrong-owner','model-uncertain']);
+ assert.equal(s.candidates.length,0);assert.equal(s.facts.length,0);assert.equal(s.entities.length,0);
+ assert.deepEqual(s.evidenceAuditLog.map(x=>x.archivedCandidate.id).sort(),['annotation','same-name']);
+ assert.deepEqual(s.evidenceReport.results.map(x=>x.status),['psyche-only','dismissed']);
+ const before=structuredClone(s);await evidenceAction(s,{type:'evidence-rescue-exact'},rr,read);assert.deepEqual(s,before);
+});
+
+test('ordinary audit automatically consolidates an exact old public duplicate in the same transaction',async()=>{
+ const s=await fixture(),[a,b,c]=s.candidates;
+ s.evidenceQuarantine=[{...a,id:'old-duplicate',audit:{status:'quarantine'}},{...a,id:'private-duplicate',hidden:true,knows:['Ada'],audit:{status:'quarantine'}}];
+ await evidenceAction(s,{type:'evidence-audit',items:[{...audit(a,'approve'),privacy:'public'},audit(b),audit(c)]},refs,read);
+ assert.equal(s.facts.length,1);assert.equal(s.candidates.length,0);
+ assert.deepEqual(s.evidenceQuarantine.map(x=>x.id).sort(),['private-duplicate',b.id,c.id].sort());
+ assert.equal(s.evidenceReport.localRepairs,1);
+ assert.equal(s.evidenceAuditLog.find(x=>x.id==='old-duplicate').duplicateOf,a.id);
+});
