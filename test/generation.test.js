@@ -1652,3 +1652,33 @@ test('recovery sends explicit earlier source options and verifies corrected loca
  const out=await extract({story:story.id,revision:story.revision,auditOnly:true,recoveryOnly:true,connection:config,context:100000,maxOutput:8192},signal());
  const m=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,1);assert.equal(out.auditAccepted,1,JSON.stringify(m.evidenceReport));assert.equal(out.auditReturned,0);assert.equal(m.facts[0].message,1);assert.equal(m.facts[0].quote,exact);assert.equal(m.facts[0].hidden,true);assert.deepEqual(m.facts[0].knows,[]);
 });
+
+test('ordinary compact Genesis disclosure selects exact adjacent listener proof in one request',async t=>{
+ const {n}=await setup(t);const {createEvidenceService}=await import('../lib/evidence-service.js');
+ let story=await n.create({title:'Compact disclosure fixture',text:'Ada and Bea sat down.'});
+ const spoken='I hid the lantern in the cupboard.';
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'user',text:'"'+spoken+'"'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'append',role:'assistant',text:'<ru>Bea heard the secret about the lantern and replied: "I will remember."</ru>'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',kind:'genesis',from:2,to:2,items:[{kind:'genesis',message:2,quote:spoken,text:'Ada told Bea where the lantern was hidden.',category:'event',scope:'current',hidden:true,knows:['Ada','Bea']}]}});
+ let calls=0;const extract=createEvidenceService(n,null,async(url,o)=>{calls++;const packet=JSON.parse(JSON.parse(o.body).messages.at(-1).content),claim=packet.candidates[0];assert(claim.compactReview);assert.deepEqual(claim.echoReplySources,[3]);assert(packet.evidence.some(e=>e.message===3&&e.proofSpans?.length));
+ const decisions=[{id:claim.id,decision:'approve',reason:'Speaker and listener established',review:{audience:[['Ada','2:1'],['Bea','3:1']]}}];
+ return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const out=await extract({story:story.id,revision:story.revision,auditOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ const m=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,1);assert.equal(out.auditAccepted,1,JSON.stringify(m.evidenceReport));assert.equal(m.facts[0].message,2);assert.deepEqual(m.facts[0].knows,['Ada','Bea']);assert.equal(m.facts[0].permissionProof.find(p=>p.name==='Bea').reply,true);assert.equal(m.evidenceQuarantine.length,0);
+});
+
+test('bad compact proof leaves only the technical candidate pending without quarantining or retrying it',async t=>{
+ const {n}=await setup(t);const {createEvidenceService}=await import('../lib/evidence-service.js');
+ const exact='Ada found the lantern. Bea found a key.';
+ let story=await n.create({title:'Compact partial receipt fixture',text:'<ru>'+exact+'</ru><en>Ada found a lantern. Bea found a key.</en>'});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'settings',mode:'chronicle',recent:1,budget:20000}});
+ story=await n.mutate(story.id,{revision:story.revision,op:'memory',action:{type:'evidence-batch',origin:'model',bundled:true,kind:'genesis',from:1,to:1,items:[{kind:'genesis',message:1,quote:'Ada found a lantern.',text:'Ada found a lantern.',category:'event',scope:'current',hidden:true,knows:['Ada']},{kind:'genesis',message:1,quote:'Bea found a key.',text:'Bea found a key.',category:'event',scope:'current',hidden:true,knows:['Bea']}]}});
+ let calls=0;const extract=createEvidenceService(n,null,async(url,o)=>{calls++;const packet=JSON.parse(JSON.parse(o.body).messages.at(-1).content);assert(packet.candidates.every(c=>c.compactReview));
+ const [a,b]=packet.candidates,decisions=[{id:a.id,decision:'approve',reason:'Exact proof',review:{source:'1:1',audience:[['Ada','1:1']]}},{id:b.id,decision:'approve',reason:'Reference typo',review:{audience:[['Bea','1:999']]}}];
+ return streamResponse([event({choices:[{delta:{content:JSON.stringify({decisions})},finish_reason:'stop'}]}),'data: [DONE]\r\n\r\n']);
+ });
+ const out=await extract({story:story.id,revision:story.revision,auditOnly:true,connection:config,context:100000,maxOutput:8192},signal());
+ const m=(await n.memory(story.id,out.revision)).memory;assert.equal(calls,1);assert.equal(out.auditAccepted,1);assert.equal(out.auditPending,1);assert.equal(m.facts.length,1);assert.equal(m.evidenceQuarantine.length,0);assert(out.auditInvalidVerdicts.some(v=>v.field==='compact proof reference'));assert.equal(m.candidates[0].text,'Bea found a key.');
+});

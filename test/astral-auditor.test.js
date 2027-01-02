@@ -995,3 +995,47 @@ test('offline review package checks the entire selected history and applies all 
  assert.equal(JSON.stringify(s),seen);
  await assert.rejects(memoryAction(good,{type:'evidence-import-offline-review',package:pack},refs,read));
 });
+
+test('compact verdict expands only candidate-bound exact proof references and explicit audiences',async()=>{
+ const {expandCompactAuditReview}=await import('../lib/evidence-service.js');
+ const c={...candidate(4,'English recap','Ada told Bea a secret',{hidden:true,knows:['Ada','Bea']}),id:'compact',origin:'model',recoveryPending:true};
+ const claim={id:c.id,message:4,kind:'genesis',recapLocator:true,compactReview:true,support:[{message:2}],echoReplySources:[5]};
+ const r={id:c.id,decision:'approve',reason:'Independently reviewed',review:{source:'4:1-2',support:['2:1'],audience:[['Ada','4:1'],['Bea','5:1']]}};
+ const parse=v=>parseAuditResponse(JSON.stringify({decisions:[v]}),[c.id])[0],resolve=p=>p&&[2,4,5].includes(p.message)?p:null;
+ const good=expandCompactAuditReview(parse(r),c,claim,resolve);
+ assert.deepEqual(good.originalProof,{message:4,quote:'@proof:1-2'});assert.deepEqual(good.confirmedKnows,['Ada','Bea']);assert.deepEqual(good.permissionProof[1],{name:'Bea',message:5,quote:'@proof:1'});assert.equal(good.privacy,'restricted');assert.equal(good.review,undefined);const disclosed=expandCompactAuditReview(parse({...r,review:{source:'5:1',audience:[['Ada','4:1'],['Bea','5:1']]}}),c,{...claim,recapLocator:false,echoReplySources:[],dialogueSources:[5]},resolve);assert.deepEqual(disclosed.disclosureProof,{message:5,quote:'@proof:1'});
+ assert.equal(expandCompactAuditReview(parse({...r,review:{...r.review,audience:[['Eve','5:1']]}}),c,claim,resolve),null);
+ assert.equal(expandCompactAuditReview(parse({...r,review:{...r.review,source:'99:1'}}),c,claim,p=>p),null);
+ assert.equal(expandCompactAuditReview(parse({...r,review:{...r.review,source:undefined}}),c,claim,resolve),null);
+ assert.equal(expandCompactAuditReview(parse({...r,review:{...r.review,audience:'public'}}),c,claim,resolve),null);
+ assert.equal(expandCompactAuditReview(parse(r),c,{...claim,compactReview:false},resolve),null);const ordinary=expandCompactAuditReview(parse(r),{...c,recoveryPending:false},claim,resolve);assert(ordinary);assert.equal(ordinary.supportProof,undefined);assert.equal(expandCompactAuditReview(parse(r),{...c,recoveryPending:false},{...claim,support:[],continuitySources:[2]},resolve),null);
+ assert.deepEqual(parse({...r,privacy:'restricted',confirmedKnows:['Bea','Ada']}),parse(r));assert.throws(()=>parse({...r,privacy:'public'}));assert.throws(()=>parse({...r,confirmedKnows:['Ada','Eve']}));assert.throws(()=>parse({...r,review:{...r.review,audience:['Bea']}}));
+ const {resolveAuditProof}=await import('../lib/audit-source-packet.js');
+ const text='First sentence. Second sentence. Third sentence.',rows=new Map([[4,text]]);
+ const packet={evidence:[{message:4,original:{text,complete:true},proofSpans:[{id:'@proof:1',from:0,to:18,preview:text.slice(0,6)},{id:'@proof:2',from:16,to:34,preview:text.slice(16,22)},{id:'@proof:3',from:34,to:text.length,preview:text.slice(34,40)}]}]};
+ assert.equal(resolveAuditProof(packet,{message:4,quote:'@proof:1-3'},rows).quote,text);
+ assert.equal(resolveAuditProof(packet,{message:4,quote:'@proof:1-4'},rows),null);
+ const gap=structuredClone(packet);gap.evidence[0].proofSpans[1]={id:'@proof:2',from:20,to:34,preview:text.slice(20,25)};
+ assert.equal(resolveAuditProof(gap,{message:4,quote:'@proof:1-3'},rows),null);
+});
+
+test('technical bundled current-Anima recovery includes later chronology before the next request',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=[{mes:'<ru>Ada received the parcel.</ru><en>Ada received it.</en>',_memoryRef:refs[0]},{mes:'<ru>Ada returned the parcel.</ru><en>Ada returned it.</en>',_memoryRef:refs[1]}];
+ const c={...candidate(1,'Ada received it.','Ada has the parcel.',{kind:'anima',category:'object',slot:'object:parcel:custody'}),id:'parcel',origin:'model',source:refs[0],knows:[],bundled:true,recoveryPending:true,recoveryReason:'Bundled recap locator requires original primary proof: prior verdict'};
+ const p=await buildAuditInput({async *contextRows(){yield* rows}},{story:'s',context:100000,maxOutput:16000},{method:'fixture',measure:async m=>Math.ceil(JSON.stringify(m).length/3)},{revision:1,messages:2,memory:{candidates:[c],facts:[],entities:[]}});
+ assert.equal(p.candidates.length,1);assert.deepEqual(p.omitted,[]);const data=JSON.parse(p.messages[1].content);assert(data.candidates[0].compactReview);assert.equal(data.records.find(r=>r.message===2).partial,undefined);assert.match(data.records.find(r=>r.message===2).text,/returned/);
+});
+
+test('compact recovery does not offer a generic proof hit across an explicit branch cut',async()=>{
+ const {buildAuditInput}=await import('../lib/evidence-service.js');
+ const rows=[
+  {mes:'<ru>Ada stored the silver lantern in a cupboard.</ru><en>Ada stored the silver lantern in a cupboard.</en>'},
+  {mes:'<ru>A new branch begins.</ru><!--SC_WORLD_DELTA [{"op":"BRANCH"}]-->'},
+  {mes:'<ru>Ada received the silver lantern.</ru><en>Ada received the silver lantern.</en>'},
+  {mes:'<ru>Ada placed the silver lantern on the table.</ru><en>Ada placed the silver lantern on the table.</en>'}
+ ].map((r,i)=>({...r,_memoryRef:{id:'b'+i,hash:'h'+i}}));
+ const c={...candidate(3,'Ada received the silver lantern.','Ada received the silver lantern.',{kind:'anima',category:'object',slot:'object:lantern',hidden:true,knows:['Ada']}),id:'lantern',origin:'model',source:rows[2]._memoryRef,bundled:true,recoveryPending:true,recoveryReason:'Incomplete later timeline; previous proof'};
+ const p=await buildAuditInput({async *contextRows(){yield* rows}},{story:'s',context:100000,maxOutput:16000},{method:'fixture',measure:async m=>Math.ceil(JSON.stringify(m).length/3)},{revision:1,messages:rows.length,memory:{candidates:[c],facts:[],entities:[]}});
+ const claim=JSON.parse(p.messages[1].content).candidates[0];assert(claim.compactReview);assert(!(claim.recoverySources??[]).includes(1));assert(!(claim.continuitySources??[]).includes(1));
+});
